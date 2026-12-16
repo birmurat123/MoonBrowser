@@ -1,8 +1,27 @@
-# MoonBrowser v1.1.16
+<div align="center">
 
-A fast, dark, lightweight privacy browser by **birmurat** for **Windows 11** and **Android 14+**. No extensions required, no cloud accounts, no telemetry, and no background services.
+<img src="docs/assets/logo.png" alt="MoonBrowser Logo" width="96" height="96" />
 
-> **First time installing?** Open [`Getting Started.html`](Getting%20Started.html) in this folder for a short visual setup guide and FAQ.
+# MoonBrowser
+
+**A fast, dark, lightweight privacy browser for Windows 11 and Android.**
+
+[![Latest Release](https://img.shields.io/github/v/release/muratodaci15/MoonBrowser?style=for-the-badge&color=7c8cff)](https://github.com/muratodaci15/MoonBrowser/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/muratodaci15/MoonBrowser/total?style=for-the-badge&color=3ad29f)](https://github.com/muratodaci15/MoonBrowser/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20%7C%20Android-191f30?style=for-the-badge)](https://github.com/muratodaci15/MoonBrowser/releases/latest)
+[![License](https://img.shields.io/badge/License-Freeware-262e45?style=for-the-badge)](LICENSE)
+
+<br />
+
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.17%20(5.43%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/muratodaci15/MoonBrowser/releases/latest/download/MoonBrowser_1.1.17_x64-setup.exe)
+&nbsp;
+[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.17%20(3.42%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/muratodaci15/MoonBrowser/releases/latest/download/MoonBrowser-1.1.17-android.apk)
+
+[Release Notes & SHA-256 Checksums](https://github.com/muratodaci15/MoonBrowser/releases/latest) · [Windows Install Guide](docs/installing-windows.md) · [Android Install Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
+
+</div>
+
+---
 
 ## Screenshots
 
@@ -12,52 +31,76 @@ A fast, dark, lightweight privacy browser by **birmurat** for **Windows 11** and
 
 ---
 
-## What's in This Folder
+## Features
 
-| Platform | File | Size | Notes |
-|---|---|---:|---|
-| **Windows 11 (x64)** | `MoonBrowser_1.1.16_x64-setup.exe` | 5.42 MB | Per-user installer (no admin needed), uses Windows 11 WebView2, bundled Tor for Ghost Windows |
-| **Android 14+ (Phone)** | `MoonBrowser-android.apk` | 3.42 MB | Native Android build (signed by birmurat) |
-| **Quick Guide** | `Getting Started.html` | ~11 KB | One-page offline setup guide, shortcuts, and install FAQ |
-| **Benchmarks & Tests** | `TEST-REPORT.md` | ~8 KB | Privacy, security, speed, and memory test results |
-
----
-
-## Highlights
-
-- **Moon Shield (ON by default):** Blocks ads, trackers, cookie banners, bounce redirects, tracking URL parameters, and WebRTC IP leaks right out of the box (`221,949` built-in rules with daily open-source list updates). Click the shield pill to view live counts or toggle Shield / WebRTC / Force Dark Mode for any single site.
-- **Ghost Window (Built-in Tor):** Press `Ctrl+Shift+G` on Windows (or open a Ghost Tab with Orbot on Android) for a purple-framed private window that routes traffic and DNS through Tor, spoofs Ghost timezone/locale to `America/New_York` (`en-US`) so sites cannot correlate your local clock with Tor exits (normal windows keep your real timezone), fails closed until Tor finishes connecting, and stops Tor completely when closed.
-- **Moon SafeGuard & Hardened Defaults:** Local phishing and malware checks (URLhaus + OpenPhish, zero browsing-history uploads), live OCSP/CRL revoked-certificate blocking, HTTPS-Only mode, sandboxed downloads with dangerous-file warnings, `file://` blocking, and clipboard-read protection.
-- **Local Encrypted Password Vault + 2FA + Passkeys:** AES-256-GCM + Argon2id vault stored only on your device, unlocking with Windows Hello or Android biometrics. Includes a password & passphrase generator, live 2FA TOTP codes, on-demand k-anonymity breach alerts, CSV import, and native passkey support.
-- **Local Wi-Fi Sync (No Cloud):** Pair your PC and phone directly over home Wi-Fi using a one-time AES-256-GCM QR code to merge bookmarks, open tabs, and (when unlocked) passwords. The temporary listener shuts down automatically right after syncing.
-- **Light on RAM & Battery:** Inactive background tabs sleep/suspend automatically (`~0.05%` idle CPU with 10 live tabs; `~265 MB` 1-tab idle RAM on Windows). Includes Moon Control live RAM/CPU monitor, Split Screen, Vertical Tabs, Command Palette (`Ctrl+K`), High-Contrast mode, UI Scale (`90%–125%`), and 30s local crash recovery.
+- **Built for Speed:** Sub-second cold start (`~458 ms` first paint) and smooth hardware-accelerated scrolling at 120 Hz.
+- **Sips RAM & Battery:** Inactive background tabs sleep automatically (`0.05%` idle CPU across 10 live tabs; `265.4 MB` 1-tab idle RAM on Windows) with live **Moon Control** memory monitoring.
+- **Native Ad & Tracker Blocking (Moon Shield):** `221,949` built-in filter rules (`100%` adblock test score), automatic cookie banner rejection, tracking link stripping, WebRTC IP leak protection, and fingerprinting defense — all ON by default with zero extensions.
+- **Ghost Window Over Tor:** Press `Ctrl+Shift+G` on Windows (or open a Ghost Tab with Orbot on Android) for an isolated Tor-routed window that fails closed until Tor connects, spoofs timezone/locale to `America/New_York` (`en-US`) while leaving normal windows untouched, and stops Tor completely on close.
+- **Local Password Vault, 2FA & Passkeys:** AES-256-GCM + Argon2id encrypted vault stored strictly on your device. Unlocks with Windows Hello or Android biometrics, generates strong passwords/passphrases, displays live RFC 6238 2FA TOTP codes, runs on-demand k-anonymity breach checks, supports CSV import, and handles native passkeys.
+- **PC ↔ Phone Sync Over Local Wi-Fi:** Merge bookmarks, open tabs, and (when unlocked) passwords directly between Windows and Android using a one-time AES-256-GCM QR code. No cloud account, no relay server, and automatic port shutdown after sync.
+- **Dark Themes & Layout Control:** Custom dark accent presets, per-site Force Dark Mode, High-Contrast Dark Mode, UI Scale (`90%–125%`), Vertical Tabs, Split Screen, and Command Palette (`Ctrl+K`).
 
 ---
 
-## Install Steps
+## Benchmarks & Tests
 
-### Windows 11
-1. Close MoonBrowser if it is already running.
-2. Run `MoonBrowser_1.1.16_x64-setup.exe` (silent install: `MoonBrowser_1.1.16_x64-setup.exe /S`).
-3. No admin password required. Uninstall cleanly anytime from Windows Settings → Installed Apps.
+Measured on Windows 11 (x64) with clean isolated profiles. See the full [Test & Benchmark Report](TEST-REPORT.md) for methodology and details.
 
-### Android 14+
-1. Copy `MoonBrowser-android.apk` to your phone (USB, Quick Share, or `adb install -r MoonBrowser-android.apk`).
-2. Tap the file in **My Files** and install.
-
----
-
-## FAQ
-
-- **Windows says *"Windows protected your PC — Unknown publisher"* (SmartScreen):**
-  MoonBrowser is an independent free build by birmurat without a paid commercial code-signing certificate, so Windows SmartScreen warns on first run. Click **More info** → confirm the filename is `MoonBrowser_1.1.16_x64-setup.exe` → click **Run anyway**.
-- **Android says *"Your phone isn't allowed to install unknown apps"* or Play Protect prompts:**
-  Since the APK is installed directly rather than from the Play Store, tap **Settings** → enable **Allow from this source** for My Files → go back and tap **Install** (and **More details → Install anyway** if Play Protect asks). You can switch "Allow from this source" back off afterward.
-- **How do I sync bookmarks, tabs, or passwords between PC and phone?**
-  Put both devices on the same Wi-Fi. On PC open **Settings → Local Wi-Fi Sync** (or `Ctrl+K` → *Local Wi-Fi Sync*) to show the QR code, then scan it with your phone's Camera or MoonBrowser Android → Settings → Local Wi-Fi Sync. Everything stays on your local Wi-Fi, end-to-end encrypted.
-- **A video call or website login needs WebRTC or trackers:**
-  Click the **Moon Shield** pill in the toolbar and toggle **Allow WebRTC** or pause Shield just for that site.
+| Metric / Test | MoonBrowser Result |
+|---|---:|
+| **Speedometer 3.1** *(higher is better)* | **`37.0 ± 2.4`** |
+| **JetStream 3.0** *(higher is better)* | **`284.84`** |
+| **MotionMark 1.3** *(higher is better, @ 120fps)* | **`2064.89 ± 1.22%`** |
+| **Cold Start (First Paint)** | **`458 ms`** |
+| **1-Tab Idle Private RAM** *(60s settle)* | **`265.4 MB`** |
+| **10-Tab Idle CPU** *(background tab sleep)* | **`0.05%`** |
+| **Ad & Tracker Block Score** | **`100%`** (`221,949` rules) |
+| **Security & BadSSL Suite** | **`15 / 15 PASS`** |
+| **HTML5 Capabilities (GPUScore Web 4.0)** | **`76 / 76 (100%)`** |
+| **Tor Ghost Window Leak Tests** | **`5 / 5 PASS`** *(0 IP / DNS / WebRTC leaks)* |
 
 ---
 
-*MoonBrowser v1.1.16 · Copyright © 2026 birmurat*
+## System Requirements
+
+| Platform | Requirement | Package Size |
+|---|---|---:|
+| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.43 MB` |
+| **Android** | Android 13 / 14+ (arm64 / universal native APK) | `3.42 MB` |
+
+---
+
+## Guides & Documentation
+
+- [Installing on Windows 11](docs/installing-windows.md) *(includes SmartScreen walkthrough & silent install)*
+- [Installing on Android](docs/installing-android.md) *(includes unknown-apps & Play Protect steps)*
+- [Getting Started & Keyboard Shortcuts](docs/getting-started.md)
+- [Private & Ghost Window (Tor)](docs/private-window.md)
+- [Password Vault, 2FA & Passkeys](docs/password-vault.md)
+- [PC ↔ Phone Sync (Local Wi-Fi QR)](docs/sync.md)
+- [Privacy & Security Architecture](docs/privacy.md)
+- [Frequently Asked Questions](docs/faq.md)
+- [Troubleshooting](docs/troubleshooting.md)
+
+---
+
+## Quick FAQ
+
+- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.17_x64-setup.exe`, and click **Run anyway**.
+- **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
+- **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.
+
+---
+
+## Privacy Statement
+
+MoonBrowser collects **zero telemetry, zero analytics, zero crash uploads, and zero browsing history**. There are no cloud accounts and no background services. Filter lists update once daily from public static lists, and password breach checks or update checks run only when you ask for them.
+
+---
+
+## License
+
+MoonBrowser is freeware — free to use and share. All rights reserved. See [LICENSE](LICENSE).
+
+**Copyright © 2026 birmurat**

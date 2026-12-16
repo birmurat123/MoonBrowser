@@ -1,0 +1,59 @@
+# Changelog
+
+All notable changes to **MoonBrowser** are documented in this file.
+
+## [1.1.17] — 2026-12-16
+- **External Link Opening Fixed:** Opening links from other apps (`https://`, `http://`, `file://`, and local `.html`/`.htm` files) now forwards cleanly to the already-running MoonBrowser window in a new active tab and brings the window to the front.
+- **Cold-Start Link Opening:** Launching MoonBrowser from an external link while closed opens directly to that link in the first tab instead of the new-tab page.
+- **Ghost Isolation Preserved:** Tor Ghost Windows continue running in separate isolated processes alongside normal windows.
+
+## [1.1.16] — 2026-12-16
+- **Windows 11 Default Browser Detection Fixed:** Uses the Windows `IApplicationAssociationRegistration::QueryCurrentDefault` API (with `UserChoiceLatest\ProgId` and legacy `UserChoice` fallbacks) so the "Make MoonBrowser your default browser" bar stays hidden when MoonBrowser is already your default browser.
+- **Zero-Flash Startup Check:** Eagerly checks default-browser status before first paint and refreshes on window focus after changing Windows Default Apps.
+
+## [1.1.15] — 2026-12-16
+- **Ghost Window Timezone & Locale Spoof:** Ghost Windows (Windows) and Ghost Tabs (Android) now spoof timezone to `America/New_York` and locale to `en-US` across `Intl.DateTimeFormat`, `Date`, `navigator.language(s)`, iframes, Web Workers, and `Accept-Language` headers so websites cannot correlate your real timezone with a Tor exit node.
+- **Normal Mode Untouched:** Normal browsing windows continue using your real system timezone.
+
+## [1.1.14] — 2026-12-16
+- **Release Hygiene & Publisher Unification:** Unified publisher, installer metadata, Android release signing certificate, and documentation under **birmurat** with stripped release binaries and clean distribution packaging.
+
+## [1.1.13] — 2026-12-16
+- **100% HTML5 Capabilities Compatibility:** Refined canvas anti-fingerprinting to skip tiny zero-entropy capability probes while keeping real multi-color canvas fingerprinting 100% randomized (`76/76` on GPUScore Web 4.0).
+
+## [1.1.12] — 2026-12-15
+- **Local Wi-Fi QR Sync (PC ↔ Phone):** End-to-end encrypted (`AES-256-GCM`) ephemeral LAN sync for bookmarks, open tabs, and unlocked vault entries — zero cloud accounts, automatic port shutdown after sync.
+- **Documentation & Full Regression Pass:** Added setup guides, screenshots, and full privacy, security, speed, and memory verification (`0` dependency vulnerabilities).
+
+## [1.1.11] — 2026-12-14
+- **Security Hardening:** Tightened internal CSP and IPC permissions, added native origin verification for vault autofill, hardened download filename sanitization and dangerous-file warnings, blocked web-origin `file://` access, denied website clipboard-read requests with 30-second sensitive clipboard auto-clear, and updated dependencies to `0` known advisories.
+
+## [1.1.10] — 2026-12-14
+- **Password Vault Upgrades:** Added built-in RFC 6238 2FA TOTP codes, persistent on-demand k-anonymity breach alerts, weak/reused password indicators, password & passphrase generator with entropy meter, direct CSV import, and native Windows Hello WebAuthn passkeys.
+
+## [1.1.9] — 2026-12-13
+- **UI Polish & Accessibility:** Uniform `15×15` SVG toolbar icons, 120 fps GPU-composited transitions, searchable Settings on Windows and Android, keyboard & screen-reader improvements, High-Contrast Dark Mode, and UI Scale (`90%–125%`).
+
+## [1.1.8] — 2026-12-12
+- **Cold-Start & Idle Efficiency:** Binary filter-list cache for sub-second startup, automatic background tab suspension (`0.05%` 10-tab idle CPU), and compact native Android APK (`~3.4 MB`).
+
+## [1.1.7] — 2026-12-11
+- **Local Crash Safety:** Dirty-checked 30-second atomic session autosave (zero disk writes when idle, skips Ghost and Private tabs), crash-recovery restore bar, and native renderer hang/crash recovery.
+
+## [1.1.6] — 2026-12-10
+- **Signed Auto-Updates:** Ed25519 cryptographically verified update support on Windows and lightweight version checking on Android (HTTPS-only, disabled in Ghost mode, opt-in on startup).
+
+## [1.1.5] — 2026-12-09
+- **First-Run Onboarding & Per-User Installer:** 3-screen dark setup wizard, local bookmark/CSV importer, and per-user Windows 11 NSIS installer with clean uninstall (no admin required).
+
+## [1.1.4] — 2026-12-08
+- **Moon SafeGuard:** Local phishing and malware checks (URLhaus + OpenPhish, zero history uploads), live OCSP/CRL revoked-certificate blocking, HTTPS-Only mode, and dangerous-download warnings.
+
+## [1.1.3] — 2026-12-07
+- **Ghost Window (Built-in Tor):** Fail-closed Tor routing on Windows with zero IP, DNS, or WebRTC leaks and automatic Tor shutdown on window close.
+
+## [1.1.0] — 2026-12-05
+- **MoonBrowser 1.1 Architecture:** Consolidated document-start privacy engine (Moon Shield), 221,949 built-in filter rules, fingerprinting protection, cookie banner auto-reject, Moon Control resource monitor, Split Screen, Vertical Tabs, Command Palette (`Ctrl+K`), and Android 14+ companion app.
+
+## [1.0.0] — 2026-12-01
+- **Initial Release:** Lightweight dark browser for Windows 11 and Android with built-in adblocking, private tabs, and local encrypted password storage.

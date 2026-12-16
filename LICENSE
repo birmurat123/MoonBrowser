@@ -1,23 +1,61 @@
-MoonBrowser Freeware License
+MoonBrowser End-User License Agreement (EULA)
 
 Copyright (c) 2026 birmurat. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining an
-official release binary of MoonBrowser (the "Software") and associated
-documentation files to install, use, and redistribute the unmodified Software
-for personal or non-commercial purposes, subject to the following conditions:
+MoonBrowser, the MoonBrowser name, the moon logo, its user interface, artwork,
+documentation and all program files (together, the "Software") are owned by
+birmurat and are protected by copyright and other intellectual property laws.
+The Software is licensed, not sold.
 
-1. No Source Code License: This license grants rights to the distributed
-   binary releases and documentation only. Source code is not licensed or
-   provided under this agreement.
-2. No Modification or Reverse Engineering: You may not decompile, disassemble,
-   modify, rebrand, or create derivative works from the Software without prior
-   written permission from the copyright holder.
-3. Attribution: Any redistribution of unmodified release packages must retain
-   this copyright notice and license text intact.
-4. No Warranty: THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
-   KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN
-   NO EVENT SHALL THE AUTHOR OR COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
-   DAMAGES, OR OTHER LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION WITH THE
-   SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+1. WHAT YOU MAY DO
+   a. Download, install and use the Software free of charge on any number of
+      your own devices, for personal or internal business use.
+   b. Share the official, unmodified installer or APK with others free of charge,
+      or share a link to the official download page:
+      https://github.com/birmurat123/MoonBrowser/releases
+
+2. WHAT YOU MAY NOT DO
+   Without prior written permission from birmurat, you may not:
+   a. Sell, rent, lease, sublicense or charge any fee for the Software, including
+      bundling it with paid products, paid downloads or "download managers".
+   b. Modify, rebrand, repackage, re-sign or redistribute altered copies of the
+      Software, or remove or change any copyright, author or license notice.
+   c. Claim, imply or present the Software, or any part of it, as your own work,
+      or publish it under another name, author or publisher.
+   d. Reverse engineer, decompile or disassemble the Software, except to the
+      extent applicable law expressly permits it despite this limitation.
+   e. Use the MoonBrowser name or logo for any other product, website, app,
+      domain or account, or in a way that suggests endorsement by birmurat.
+   f. Upload the Software to another store, mirror or marketplace and present it
+      as an official or authorized source.
+
+3. FORKS AND COPIES OF THIS REPOSITORY
+   This repository contains documentation and official release files only. A
+   fork or copy of it on GitHub or anywhere else grants no rights beyond this
+   agreement. All terms above apply to every copy, and every copy must keep this
+   LICENSE file unchanged. Forks may not be used to redistribute modified,
+   renamed or paid versions of the Software.
+
+4. OWNERSHIP AND FEEDBACK
+   birmurat keeps all rights, title and interest in the Software. Suggestions or
+   feedback you send may be used freely without any obligation to you.
+
+5. ENFORCEMENT
+   Any use outside this agreement is copyright infringement and ends your
+   license automatically. birmurat may request removal of infringing copies
+   (including DMCA takedown notices) and pursue any other remedy available by
+   law.
+
+6. NO WARRANTY
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+   NON-INFRINGEMENT.
+
+7. LIMITATION OF LIABILITY
+   TO THE MAXIMUM EXTENT PERMITTED BY LAW, BIRMURAT IS NOT LIABLE FOR ANY
+   DAMAGES ARISING FROM THE USE OF, OR INABILITY TO USE, THE SOFTWARE.
+
+8. GENERAL
+   If any part of this agreement is found unenforceable, the rest stays in
+   effect. Permission requests: open an issue at
+   https://github.com/birmurat123/MoonBrowser/issues

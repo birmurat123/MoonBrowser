@@ -1,7 +1,7 @@
-# MoonBrowser v1.1.20 — Test & Benchmark Report
+# MoonBrowser v1.1.21 — Test & Benchmark Report
 
 **Publisher:** birmurat  
-**Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), installed `moonbrowser.exe` (**v1.1.20**, per-user NSIS installer), Linux x86_64 builds (`moonbrowser_1.1.20_amd64.deb` + `MoonBrowser-1.1.20-x86_64.AppImage`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.20-android.apk`, `versionCode = 22`), clean isolated test profiles.
+**Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), installed `moonbrowser.exe` (**v1.1.21**, per-user NSIS installer), Linux x86_64 builds (`moonbrowser_1.1.21_amd64.deb` + `MoonBrowser-1.1.21-x86_64.AppImage`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.21-android.apk`, `versionCode = 23`), clean isolated test profiles.
 
 ---
 
@@ -57,13 +57,14 @@
 | **1-Tab Idle Private RAM** *(clean profile, lower is better)* | **`237.7–265.4 MB`** | 8 processes, clean profile (`237.7 MB` on v1.1.19 smoke check) |
 | **10 Eager Live Tabs Idle CPU** *(35s settle + 10s sample)* | **`0.01%` system CPU** | Automatic background tab suspension (re-verified on v1.1.19) |
 | **Cold Start (Steady State, Binary Filter Cache)** | Window **`297–314 ms`** · First paint **`458–483 ms`** | `221,949` rules hydrated in `~324 ms` |
-| **Release Package Sizes** | Windows **`5.49 MB`** · Linux `.deb` **`3.95 MB`** / `.AppImage` **`78.61 MB`** · Android APK **`3.42 MB`** | Native builds for all 3 platforms |
+| **Release Package Sizes** | Windows **`5.49 MB`** · Linux `.deb` **`3.95 MB`** / `.AppImage` **`78.61 MB`** · Android APK **`3.43 MB`** | Native builds for all 3 platforms |
 
 ---
 
-## 4. Platform Integration Verification (v1.1.16 – v1.1.20)
+## 4. Platform Integration Verification (v1.1.16 – v1.1.21)
 
 - **Windows 11 Default Browser Detection (v1.1.16):** Detects the effective `https` handler via COM `IApplicationAssociationRegistration::QueryCurrentDefault` (falling back to `UserChoiceLatest\ProgId` and legacy `UserChoice`). Verified across consecutive launches (`default_progid = "MoonBrowserHTML"`, `is_default_browser = true`, banner hidden).
-- **External Link Opening & Single-Instance Forwarding (v1.1.17 – v1.1.20):** Verified on installed `v1.1.20` with cold start + `Start-Process "https://example.org"`: `1` MoonBrowser process before and after external link forwarding, clean 1-tab private RAM **`237.7 MB`** (`0.00%` idle CPU), 10-tab eager idle CPU **`0.01%`**, and OS SQLite DLL confirmed **not loaded** during normal browsing.
-- **One-Click Multi-Browser Local Import (v1.1.19 – v1.1.20):** Tested read-only against 4 real local browser profiles on the Windows 11 test machine (`5` bookmarks with folder hierarchy, `4,713` history entries, `13` locally decrypted passwords + `3` app-bound entries routed cleanly to the CSV fallback, `54` open/pinned tabs, `218` autofill entries, `20` search engines, `0` locked-file errors). Unit tests (`26 / 26 PASS`) also verified newest-password-wins conflict resolution, buffer zeroization, and zero-duplicate re-import.
-- **Linux WebKitGTK 4.1 Headless GUI & Release Verification (v1.1.20):** Built cleanly on Ubuntu 22.04 (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`) producing `moonbrowser_1.1.20_amd64.deb` (`3.95 MB`) and `MoonBrowser-1.1.20-x86_64.AppImage` (`78.61 MB`). Automated `xvfb-run` (`1280×800`) test ran the built AppImage with `https://example.com` for 20s and verified live window mapping (`1240×760`, `visible=true`, `mapped=true`), custom title bar / tab strip / toolbar, and rendered page body (`52,698` bytes PNG, `std=24.49`, `1,218` unique colors, saved at `docs/screenshots/linux.png`); `0` personal path or forbidden strings across all 4 release binaries.
+- **External Link Opening & Single-Instance Forwarding (v1.1.17 – v1.1.21):** Verified on Windows 11 with cold start + `Start-Process "https://example.org"`: `1` MoonBrowser process before and after external link forwarding, clean 1-tab private RAM **`237.7 MB`** (`0.00%` idle CPU), 10-tab eager idle CPU **`0.01%`**, and OS SQLite DLL confirmed **not loaded** during normal browsing.
+- **One-Click Multi-Browser Local Import (v1.1.19 – v1.1.21):** Tested read-only against 4 real local browser profiles on the Windows 11 test machine (`5` bookmarks with folder hierarchy, `4,713` history entries, `13` locally decrypted passwords + `3` app-bound entries routed cleanly to the CSV fallback, `54` open/pinned tabs, `218` autofill entries, `20` search engines, `0` locked-file errors).
+- **True Borderless Fullscreen Video & F11 (v1.1.21):** Verified live on installed Windows 11 `v1.1.21`: entering HTML5 video fullscreen transitions from maximized `(-8,-8)-(1928,1040)` (`viewport=1920×957` with taskbar) to exact full-monitor borderless `(0,0)-(1920,1080)` (`viewport=1920×1080`, zero browser UI, zero taskbar); both `Esc` and `F11` exit cleanly and restore exact `(-8,-8)-(1928,1040)` maximized state (`restored=True`). Linux WebKitGTK fullscreen (`enter-fullscreen`/`leave-fullscreen` + `F11`) and Android immersive `onShowCustomView` fullscreen built cleanly with zero new dependencies.
+- **Linux WebKitGTK 4.1 Headless GUI & Release Verification (v1.1.20 – v1.1.21):** Built cleanly on Ubuntu 22.04 (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`) producing `moonbrowser_1.1.21_amd64.deb` (`3.95 MB`) and `MoonBrowser-1.1.21-x86_64.AppImage` (`78.61 MB`), passing the automated `xvfb-run` (`1280×800`) 20s headless GUI screenshot check (`docs/screenshots/linux.png`); `0` personal path or forbidden strings across all 4 release binaries.

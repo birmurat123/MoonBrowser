@@ -2,6 +2,11 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.21] — 2026-12-16
+- **True Borderless Fullscreen Video & F11 (Windows 11):** Entering HTML5 fullscreen (video players, `element.requestFullscreen`) or pressing `F11` now hides all browser chrome (tab strip, address/toolbar, side panels, title bar), expands the active tab WebView edge-to-edge across the entire monitor (`rcMonitor`, covering the Windows taskbar on both primary and secondary monitors, with zero frame margin), and hides inactive/split tabs. Exiting via `Esc`, page exit, `F11`, tab switch, or closing the tab restores the exact previous window state (maximized or normal bounds) and UI.
+- **True Fullscreen on Linux (WebKitGTK 4.1):** Wired `enter-fullscreen` / `leave-fullscreen` and `F11` / `Esc` to `gtk_window.fullscreen()` / `unfullscreen()` with chrome hiding, full-window overlay sizing for the active tab only, and exact maximized/normal state restoration.
+- **Immersive Fullscreen Video on Android:** Added `WebChromeClient.onShowCustomView` / `onHideCustomView` fullscreen video overlay with hidden system bars (`WindowInsetsControllerCompat`), automatic sensor/landscape rotation, Back-button exit, and clean restoration on exit (`MoonBrowser-1.1.21-android.apk`, `versionCode = 23`).
+
 ## [1.1.20] — 2026-12-16
 - **Linux Window Visibility & GTK Layout Fix:** Fixed an issue on Linux (Ubuntu / X11 / Xvfb / AppImage) where the process stayed alive without showing a visible window. Added `WEBKIT_DISABLE_DMABUF_RENDERER=1` default guard (preventing blank WebKitGTK surfaces under software GL, Xvfb, NVIDIA, and AppImage), switched Linux multi-tab positioning to `gtk::Overlay::connect_get_child_position` with zero re-entrant `RefCell` borrows, ensured explicit `show()` / `present()` on startup with idle, first-load, and 2-second fallback guards, sized Linux windows cleanly to `1240×760`, and silenced AT-SPI bus warnings when no accessibility bus is running.
 - **Automated Headless Linux GUI Verification:** Added a `1280×800` `xvfb-run` runtime test with `ffmpeg` screenshot capture and non-uniform pixel verification to the Linux CI build; verified live rendering of the custom title bar, tab strip, toolbar, and loaded `https://example.com/` page (`docs/screenshots/linux.png`).

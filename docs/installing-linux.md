@@ -2,8 +2,8 @@
 
 MoonBrowser for Linux (x86_64) runs natively on GTK3 + WebKitGTK 4.1 and ships in two formats on the [Latest Release](https://github.com/birmurat123/MoonBrowser/releases/latest):
 
-- **AppImage** (`MoonBrowser-1.1.20-x86_64.AppImage`) — portable single-file executable that works across most Linux distributions.
-- **Debian / Ubuntu package** (`moonbrowser_1.1.20_amd64.deb`) — installs system-wide with desktop menu and URL handler integration.
+- **AppImage** (`MoonBrowser-1.1.21-x86_64.AppImage`) — portable single-file executable that works across most Linux distributions.
+- **Debian / Ubuntu package** (`moonbrowser_1.1.21_amd64.deb`) — installs system-wide with desktop menu and URL handler integration.
 
 ## System Requirements
 
@@ -15,15 +15,15 @@ MoonBrowser for Linux (x86_64) runs natively on GTK3 + WebKitGTK 4.1 and ships i
 
 ## Option 1: Install via `.deb` (Ubuntu / Debian / Mint / Pop!_OS)
 
-1. Download **`moonbrowser_1.1.20_amd64.deb`** from the [Latest Release](https://github.com/birmurat123/MoonBrowser/releases/latest).
+1. Download **`moonbrowser_1.1.21_amd64.deb`** from the [Latest Release](https://github.com/birmurat123/MoonBrowser/releases/latest).
 2. *(Optional)* Verify the SHA-256 checksum against `SHA256SUMS.txt`:
    ```bash
-   sha256sum moonbrowser_1.1.20_amd64.deb
+   sha256sum moonbrowser_1.1.21_amd64.deb
    ```
 3. Install with `apt` (automatically installs any missing GTK / WebKitGTK dependencies):
    ```bash
    sudo apt update
-   sudo apt install ./moonbrowser_1.1.20_amd64.deb
+   sudo apt install ./moonbrowser_1.1.21_amd64.deb
    ```
 4. Launch **MoonBrowser** from your application menu or run `moonbrowser` in a terminal.
 
@@ -37,14 +37,14 @@ sudo apt remove moonbrowser
 
 ## Option 2: Run the Portable `.AppImage` (Any Linux Distro)
 
-1. Download **`MoonBrowser-1.1.20-x86_64.AppImage`** from the [Latest Release](https://github.com/birmurat123/MoonBrowser/releases/latest).
+1. Download **`MoonBrowser-1.1.21-x86_64.AppImage`** from the [Latest Release](https://github.com/birmurat123/MoonBrowser/releases/latest).
 2. Make it executable:
    ```bash
-   chmod +x MoonBrowser-1.1.20-x86_64.AppImage
+   chmod +x MoonBrowser-1.1.21-x86_64.AppImage
    ```
 3. Launch it:
    ```bash
-   ./MoonBrowser-1.1.20-x86_64.AppImage
+   ./MoonBrowser-1.1.21-x86_64.AppImage
    ```
 
 > **Note for Ubuntu 22.04+ / Debian 12+ AppImage users:** If the AppImage asks for FUSE, install `libfuse2` (`sudo apt install libfuse2`), or run with `--appimage-extract-and-run`.

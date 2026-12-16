@@ -9,7 +9,7 @@ MoonBrowser for Android is a compact native APK (~3.4 MB) signed by **birmurat**
 
 ## Step-by-Step Installation
 
-1. Download **`MoonBrowser-1.1.17-android.apk`** from the [Latest Release](https://github.com/muratodaci15/MoonBrowser/releases/latest) on your phone (or transfer it from your PC via USB / Quick Share).
+1. Download **`MoonBrowser-1.1.17-android.apk`** from the [Latest Release](https://github.com/birmurat123/MoonBrowser/releases/latest) on your phone (or transfer it from your PC via USB / Quick Share).
 2. Open your phone's file manager (such as **My Files** or **Files**) and tap `MoonBrowser-1.1.17-android.apk`.
 3. If Android says *"Your phone isn't allowed to install unknown apps from this source"*:
    - Tap **Settings** in the prompt.

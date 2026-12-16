@@ -2,6 +2,12 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.22] — 2026-12-16 *(Linux-only)*
+- **Full Native Ad & Tracker Blocking on Linux (WebKitGTK `UserContentFilterStore`):** Replaced the lightweight Linux JS shim with native WebKitGTK content blocker rules compiled directly from the full set of built-in filter lists (ads, trackers, analytics, error monitoring, social trackers, OEM/telemetry, annoyances, and cookie banners — ~158k compiled rules split safely into cached chunks with `$badfilter` / `@@` unbreak exception support).
+- **Complete Request & Cosmetic Coverage:** Natively blocks subresources, scripts, images, iframes, XHR/fetch, WebSockets, and Web Worker requests while applying pre-paint generic `UserStyleSheet` + domain-scoped CSS hiding (both static and dynamically-injected ad elements) for a **100%** adblock test score and zero ads without breaking everyday sites.
+- **Compiled Once & Cached on Disk:** Compiled binary content-filter DFAs are persisted on disk and memory-mapped on startup (`364.8 MB` 1-tab PSS and `0.06%` idle CPU — lighter than `v1.1.21`).
+- **Platform Note:** This is a Linux-only release (`moonbrowser_1.1.22_amd64.deb`, `4.00 MB` and `MoonBrowser-1.1.22-x86_64.AppImage`, `78.64 MB`). Windows 11 and Android remain on **v1.1.21**.
+
 ## [1.1.21] — 2026-12-16
 - **True Borderless Fullscreen Video & F11 (Windows 11):** Entering HTML5 fullscreen (video players, `element.requestFullscreen`) or pressing `F11` now hides all browser chrome (tab strip, address/toolbar, side panels, title bar), expands the active tab WebView edge-to-edge across the entire monitor (`rcMonitor`, covering the Windows taskbar on both primary and secondary monitors, with zero frame margin), and hides inactive/split tabs. Exiting via `Esc`, page exit, `F11`, tab switch, or closing the tab restores the exact previous window state (maximized or normal bounds) and UI.
 - **True Fullscreen on Linux (WebKitGTK 4.1):** Wired `enter-fullscreen` / `leave-fullscreen` and `F11` / `Esc` to `gtk_window.fullscreen()` / `unfullscreen()` with chrome hiding, full-window overlay sizing for the active tab only, and exact maximized/normal state restoration.

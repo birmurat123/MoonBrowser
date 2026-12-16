@@ -3,7 +3,7 @@
 ### Why does Windows show *"Windows protected your PC — Unknown publisher"* (SmartScreen)?
 MoonBrowser is an independent freeware release by **birmurat** without a paid commercial code-signing certificate, so Windows Defender SmartScreen shows a standard warning on first run.
 1. Click **More info**.
-2. Confirm the filename is `MoonBrowser_1.1.17_x64-setup.exe` (and optionally verify its SHA-256 hash against `SHA256SUMS.txt`).
+2. Confirm the filename is `MoonBrowser_1.1.18_x64-setup.exe` (and optionally verify its SHA-256 hash against `SHA256SUMS.txt`).
 3. Click **Run anyway**.
 
 ### Why does Android ask to allow unknown apps or show Play Protect?

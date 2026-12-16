@@ -4,20 +4,24 @@
 
 # MoonBrowser
 
-**A fast, dark, lightweight privacy browser for Windows 11 and Android.**
+**A fast, dark, lightweight privacy browser for Windows 11, Linux, and Android.**
 
 [![Latest Release](https://img.shields.io/github/v/release/birmurat123/MoonBrowser?style=for-the-badge&color=7c8cff)](https://github.com/birmurat123/MoonBrowser/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/birmurat123/MoonBrowser/total?style=for-the-badge&color=3ad29f)](https://github.com/birmurat123/MoonBrowser/releases)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20%7C%20Android-191f30?style=for-the-badge)](https://github.com/birmurat123/MoonBrowser/releases/latest)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-191f30?style=for-the-badge)](https://github.com/birmurat123/MoonBrowser/releases/latest)
 [![License](https://img.shields.io/badge/License-Freeware-262e45?style=for-the-badge)](LICENSE)
 
 <br />
 
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.17%20(5.43%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.17_x64-setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.18%20(5.43%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.18_x64-setup.exe)
 &nbsp;
-[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.17%20(3.42%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.17-android.apk)
+[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.18%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
+&nbsp;
+[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.18%20(3.42%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.18-android.apk)
 
-[Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Install Guide](docs/installing-windows.md) · [Android Install Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
+**Linux direct downloads:** [`moonbrowser_1.1.18_amd64.deb` (3.86 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.18_amd64.deb) · [`MoonBrowser-1.1.18-x86_64.AppImage` (78.53 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.18-x86_64.AppImage)
+
+[Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Guide](docs/installing-windows.md) · [Linux Guide](docs/installing-linux.md) · [Android Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -33,12 +37,12 @@
 
 ## Features
 
-- **Built for Speed:** Sub-second cold start (`~458 ms` first paint) and smooth hardware-accelerated scrolling at 120 Hz.
-- **Sips RAM & Battery:** Inactive background tabs sleep automatically (`0.05%` idle CPU across 10 live tabs; `265.4 MB` 1-tab idle RAM on Windows) with live **Moon Control** memory monitoring.
+- **Built for Speed:** Sub-second cold start (`~458 ms` first paint on Windows) and smooth hardware-accelerated scrolling at 120 Hz.
+- **Sips RAM & Battery:** Inactive background tabs sleep automatically (`0.05%` idle CPU across 10 live tabs; `243.8–265.4 MB` 1-tab private RAM on Windows) with live **Moon Control** memory monitoring (Win32 on Windows, `/proc` on Linux).
 - **Native Ad & Tracker Blocking (Moon Shield):** `221,949` built-in filter rules (`100%` adblock test score), automatic cookie banner rejection, tracking link stripping, WebRTC IP leak protection, and fingerprinting defense — all ON by default with zero extensions.
-- **Ghost Window Over Tor:** Press `Ctrl+Shift+G` on Windows (or open a Ghost Tab with Orbot on Android) for an isolated Tor-routed window that fails closed until Tor connects, spoofs timezone/locale to `America/New_York` (`en-US`) while leaving normal windows untouched, and stops Tor completely on close.
-- **Local Password Vault, 2FA & Passkeys:** AES-256-GCM + Argon2id encrypted vault stored strictly on your device. Unlocks with Windows Hello or Android biometrics, generates strong passwords/passphrases, displays live RFC 6238 2FA TOTP codes, runs on-demand k-anonymity breach checks, supports CSV import, and handles native passkeys.
-- **PC ↔ Phone Sync Over Local Wi-Fi:** Merge bookmarks, open tabs, and (when unlocked) passwords directly between Windows and Android using a one-time AES-256-GCM QR code. No cloud account, no relay server, and automatic port shutdown after sync.
+- **Ghost Window Over Tor:** Press `Ctrl+Shift+G` on Windows or Linux (or open a Ghost Tab with Orbot on Android) for an isolated Tor-routed window that fails closed until Tor connects, spoofs timezone/locale to `America/New_York` (`en-US`) while leaving normal windows untouched, and stops Tor completely on close.
+- **Local Password Vault, 2FA & Passkeys:** AES-256-GCM + Argon2id encrypted vault stored strictly on your device. Unlocks with Windows Hello, Android biometrics, or master passphrase, generates strong passwords/passphrases, displays live RFC 6238 2FA TOTP codes, runs on-demand k-anonymity breach checks, supports CSV import, and handles native passkeys on Windows.
+- **PC ↔ Phone Sync Over Local Wi-Fi:** Merge bookmarks, open tabs, and (when unlocked) passwords directly between desktop (Windows/Linux) and Android using a one-time AES-256-GCM QR code. No cloud account, no relay server, and automatic port shutdown after sync.
 - **Dark Themes & Layout Control:** Custom dark accent presets, per-site Force Dark Mode, High-Contrast Dark Mode, UI Scale (`90%–125%`), Vertical Tabs, Split Screen, and Command Palette (`Ctrl+K`).
 
 ---
@@ -53,7 +57,7 @@ Measured on Windows 11 (x64) with clean isolated profiles. See the full [Test & 
 | **JetStream 3.0** *(higher is better)* | **`284.84`** |
 | **MotionMark 1.3** *(higher is better, @ 120fps)* | **`2064.89 ± 1.22%`** |
 | **Cold Start (First Paint)** | **`458 ms`** |
-| **1-Tab Idle Private RAM** *(60s settle)* | **`265.4 MB`** |
+| **1-Tab Private RAM** *(clean profile)* | **`243.8–265.4 MB`** |
 | **10-Tab Idle CPU** *(background tab sleep)* | **`0.05%`** |
 | **Ad & Tracker Block Score** | **`100%`** (`221,949` rules) |
 | **Security & BadSSL Suite** | **`15 / 15 PASS`** |
@@ -67,13 +71,24 @@ Measured on Windows 11 (x64) with clean isolated profiles. See the full [Test & 
 | Platform | Requirement | Package Size |
 |---|---|---:|
 | **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.43 MB` |
-| **Android** | Android 13 / 14+ (arm64 / universal native APK) | `3.42 MB` |
+| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`) | `.deb` `3.86 MB` / `.AppImage` `78.53 MB` |
+| **Android** | Android 13 / 14+ (native APK) | `3.42 MB` |
+
+### Linux Platform Notes
+
+MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield, single-instance link opening, `xdg-settings` default-browser integration, Tor Ghost Windows, the local encrypted Password Vault (with 2FA TOTP), Local Wi-Fi QR Sync, `/proc` Moon Control, themes, and tab sleep. A few Windows-specific features differ on Linux:
+
+- **Tor Ghost Window:** Uses your distribution's `tor` package (`sudo apt install tor`) rather than a bundled Tor binary.
+- **Password Vault Unlock:** Unlocks via master passphrase (hardware biometric unlock and platform passkeys are Windows/Android-only).
+- **TLS Certificate Revocation:** Relies on WebKitGTK / system TLS rather than Windows WinHTTP live OCSP/CRL checks.
+- **Full-Page Screenshot Capture:** Use your desktop's built-in screenshot tool on Linux.
 
 ---
 
 ## Guides & Documentation
 
 - [Installing on Windows 11](docs/installing-windows.md) *(includes SmartScreen walkthrough & silent install)*
+- [Installing on Linux](docs/installing-linux.md) *(includes `.deb`, `.AppImage`, `xdg-settings`, and Tor setup)*
 - [Installing on Android](docs/installing-android.md) *(includes unknown-apps & Play Protect steps)*
 - [Getting Started & Keyboard Shortcuts](docs/getting-started.md)
 - [Private & Ghost Window (Tor)](docs/private-window.md)
@@ -87,7 +102,8 @@ Measured on Windows 11 (x64) with clean isolated profiles. See the full [Test & 
 
 ## Quick FAQ
 
-- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.17_x64-setup.exe`, and click **Run anyway**.
+- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.18_x64-setup.exe`, and click **Run anyway**.
+- **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`3.86 MB`).
 - **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
 - **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.
 

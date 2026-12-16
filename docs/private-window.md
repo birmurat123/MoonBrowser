@@ -25,3 +25,9 @@ MoonBrowser offers two privacy modes so you can pick the level of isolation you 
 1. Install and start **Orbot** (or configure a local SOCKS5 proxy at `127.0.0.1:9050` in **Settings → Proxy**).
 2. Open a **Ghost Tab** from the tab switcher.
 3. Ghost Tabs fail closed if the proxy is not reachable, block WebRTC leaks, and spoof timezone/locale to **`America/New_York`** (`en-US`).
+
+## How Ghost Window Works on Linux
+
+1. Install your distribution's `tor` package (for example, `sudo apt install tor`).
+2. Press **`Ctrl+Shift+G`** in MoonBrowser to launch an isolated Ghost Window.
+3. MoonBrowser starts a temporary Tor client on an ephemeral local SOCKS5 port, configures an ephemeral WebKitGTK context routed fail-closed through Tor, forces `TZ=America/New_York` and `en_US` locale for the Ghost process only, and stops Tor automatically when the Ghost Window closes.

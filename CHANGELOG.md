@@ -2,6 +2,10 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.18] — 2026-12-16
+- **Linux Support (`.AppImage` & `.deb`):** Ported MoonBrowser to Linux (x86_64) using GTK3 + WebKitGTK 4.1 with native multi-tab hosting, single-instance Unix-socket link forwarding, `xdg-settings` + `.desktop` default-browser integration, Moon Shield tracker/ad/fingerprinting/cookie-banner protection, fail-closed Tor Ghost Window (`America/New_York` / `en-US` timezone & locale), local encrypted Password Vault (AES-256-GCM + Argon2id + 2FA TOTP), Local Wi-Fi QR Sync, `/proc` Moon Control RAM/CPU monitor, dark themes, and automatic background tab sleep.
+- **Unified v1.1.18 Release:** Rebuilt Windows 11 installer (`MoonBrowser_1.1.18_x64-setup.exe`) and Android APK (`MoonBrowser-1.1.18-android.apk`, `versionCode = 20`) alongside Linux so all three platforms stay in sync.
+
 ## [1.1.17] — 2026-12-16
 - **External Link Opening Fixed:** Opening links from other apps (`https://`, `http://`, `file://`, and local `.html`/`.htm` files) now forwards cleanly to the already-running MoonBrowser window in a new active tab and brings the window to the front.
 - **Cold-Start Link Opening:** Launching MoonBrowser from an external link while closed opens directly to that link in the first tab instead of the new-tab page.

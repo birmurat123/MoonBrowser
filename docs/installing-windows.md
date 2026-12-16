@@ -10,16 +10,16 @@ MoonBrowser installs per-user on Windows 11 (x64) with no administrator password
 
 ## Step-by-Step Installation
 
-1. Download **`MoonBrowser_1.1.17_x64-setup.exe`** from the [Latest Release](https://github.com/birmurat123/MoonBrowser/releases/latest).
+1. Download **`MoonBrowser_1.1.18_x64-setup.exe`** from the [Latest Release](https://github.com/birmurat123/MoonBrowser/releases/latest).
 2. *(Optional)* Verify the SHA-256 checksum against `SHA256SUMS.txt` from the release page:
    ```powershell
-   Get-FileHash .\MoonBrowser_1.1.17_x64-setup.exe -Algorithm SHA256
+   Get-FileHash .\MoonBrowser_1.1.18_x64-setup.exe -Algorithm SHA256
    ```
 3. Close any older running copy of MoonBrowser before upgrading.
-4. Double-click `MoonBrowser_1.1.17_x64-setup.exe`.
+4. Double-click `MoonBrowser_1.1.18_x64-setup.exe`.
 5. If Windows Defender SmartScreen displays **"Windows protected your PC — Unknown publisher"**:
    - Click **More info**.
-   - Confirm the app filename is `MoonBrowser_1.1.17_x64-setup.exe`.
+   - Confirm the app filename is `MoonBrowser_1.1.18_x64-setup.exe`.
    - Click **Run anyway**.
 6. Complete the quick per-user setup wizard.
 
@@ -30,7 +30,7 @@ MoonBrowser installs per-user on Windows 11 (x64) with no administrator password
 For scripted installs or upgrades:
 
 ```powershell
-.\MoonBrowser_1.1.17_x64-setup.exe /S
+.\MoonBrowser_1.1.18_x64-setup.exe /S
 ```
 
 ## Setting MoonBrowser as Your Default Browser

@@ -34,6 +34,17 @@
 ### Ghost Tabs say proxy not ready on Android
 - Install and start **Orbot** (SOCKS5 on `127.0.0.1:9050`), or set your local SOCKS5 proxy address in **Settings → Proxy**.
 
+## Linux
+
+### AppImage will not launch on Ubuntu 22.04+ / Debian 12+
+- Install FUSE 2 (`sudo apt install libfuse2`), or run `./MoonBrowser-1.1.18-x86_64.AppImage --appimage-extract-and-run`, or install the `.deb` package instead.
+
+### Ghost Window says Tor binary not found on Linux
+- Install the system `tor` package (`sudo apt install tor`, `sudo dnf install tor`, or `sudo pacman -S tor`), then reopen Ghost Window with `Ctrl+Shift+G`.
+
+### Links from other apps do not open in MoonBrowser on Linux
+- Run `xdg-settings set default-web-browser moonbrowser.desktop` and ensure MoonBrowser is installed via `.deb` or launched once from its AppImage path.
+
 ## Still Stuck?
 
 Open a [Bug Report](https://github.com/birmurat123/MoonBrowser/issues/new?template=bug_report.md) with your OS version, MoonBrowser version, and steps to reproduce.

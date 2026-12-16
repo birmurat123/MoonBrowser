@@ -2,6 +2,11 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.20] — 2026-12-16
+- **Linux Window Visibility & GTK Layout Fix:** Fixed an issue on Linux (Ubuntu / X11 / Xvfb / AppImage) where the process stayed alive without showing a visible window. Added `WEBKIT_DISABLE_DMABUF_RENDERER=1` default guard (preventing blank WebKitGTK surfaces under software GL, Xvfb, NVIDIA, and AppImage), switched Linux multi-tab positioning to `gtk::Overlay::connect_get_child_position` with zero re-entrant `RefCell` borrows, ensured explicit `show()` / `present()` on startup with idle, first-load, and 2-second fallback guards, sized Linux windows cleanly to `1240×760`, and silenced AT-SPI bus warnings when no accessibility bus is running.
+- **Automated Headless Linux GUI Verification:** Added a `1280×800` `xvfb-run` runtime test with `ffmpeg` screenshot capture and non-uniform pixel verification to the Linux CI build; verified live rendering of the custom title bar, tab strip, toolbar, and loaded `https://example.com/` page (`docs/screenshots/linux.png`).
+- **Unified v1.1.20 Release:** Rebuilt Windows 11 (`MoonBrowser_1.1.20_x64-setup.exe`, `5.49 MB`), Linux (`moonbrowser_1.1.20_amd64.deb`, `3.95 MB` + `MoonBrowser-1.1.20-x86_64.AppImage`, `78.61 MB`), and Android (`MoonBrowser-1.1.20-android.apk`, `3.42 MB`, `versionCode = 22`).
+
 ## [1.1.19] — 2026-12-16
 - **One-Click Multi-Browser Local Import (Windows & Linux):** Available in both first-run onboarding and **Settings → Import**. Automatically detects installed browser profiles on your machine and lets you import bookmarks (preserving folders, grouped by source), browsing history, saved passwords (decrypted locally and saved directly into your encrypted MoonBrowser Vault), open/pinned tabs (opened sleeping for zero extra RAM), autofill entries, search engines, and optional cookies (default OFF) from up to 5 profiles at once — 100% locally with zero network calls.
 - **Smart Deduplication & Protected-Password Fallback:** Re-importing or merging multiple profiles deduplicates bookmarks, history, tabs, and logins automatically (newest password wins on conflict). When an app-bound password store cannot be read directly, MoonBrowser imports all other selected data and offers a one-click export shortcut plus drag-and-drop CSV vault import.

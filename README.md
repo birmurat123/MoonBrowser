@@ -13,13 +13,13 @@
 
 <br />
 
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.18%20(5.43%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.18_x64-setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.19%20(5.49%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.19_x64-setup.exe)
 &nbsp;
-[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.18%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
+[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.19%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
 &nbsp;
-[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.18%20(3.42%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.18-android.apk)
+[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.19%20(3.42%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.19-android.apk)
 
-**Linux direct downloads:** [`moonbrowser_1.1.18_amd64.deb` (3.86 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.18_amd64.deb) · [`MoonBrowser-1.1.18-x86_64.AppImage` (78.53 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.18-x86_64.AppImage)
+**Linux direct downloads:** [`moonbrowser_1.1.19_amd64.deb` (3.86 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.19_amd64.deb) · [`MoonBrowser-1.1.19-x86_64.AppImage` (78.60 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.19-x86_64.AppImage)
 
 [Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Guide](docs/installing-windows.md) · [Linux Guide](docs/installing-linux.md) · [Android Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
 
@@ -38,7 +38,8 @@
 ## Features
 
 - **Built for Speed:** Sub-second cold start (`~458 ms` first paint on Windows) and smooth hardware-accelerated scrolling at 120 Hz.
-- **Sips RAM & Battery:** Inactive background tabs sleep automatically (`0.05%` idle CPU across 10 live tabs; `243.8–265.4 MB` 1-tab private RAM on Windows) with live **Moon Control** memory monitoring (Win32 on Windows, `/proc` on Linux).
+- **Sips RAM & Battery:** Inactive background tabs sleep automatically (`0.01%–0.05%` idle CPU across 10 live tabs; `237.7–265.4 MB` 1-tab private RAM on Windows) with live **Moon Control** memory monitoring (Win32 on Windows, `/proc` on Linux).
+- **One-Click Local Migration:** Automatically detects installed browser profiles on Windows and Linux so you can import bookmarks (preserving folders), history, saved passwords (straight into your encrypted local vault), open/pinned tabs, autofill, search engines, and optional cookies from up to 5 profiles at once — 100% locally with deduplication and zero background overhead. Android supports local bookmark (`.html` / `.json` / `.csv`) and password (`.csv`) import.
 - **Native Ad & Tracker Blocking (Moon Shield):** `221,949` built-in filter rules (`100%` adblock test score), automatic cookie banner rejection, tracking link stripping, WebRTC IP leak protection, and fingerprinting defense — all ON by default with zero extensions.
 - **Ghost Window Over Tor:** Press `Ctrl+Shift+G` on Windows or Linux (or open a Ghost Tab with Orbot on Android) for an isolated Tor-routed window that fails closed until Tor connects, spoofs timezone/locale to `America/New_York` (`en-US`) while leaving normal windows untouched, and stops Tor completely on close.
 - **Local Password Vault, 2FA & Passkeys:** AES-256-GCM + Argon2id encrypted vault stored strictly on your device. Unlocks with Windows Hello, Android biometrics, or master passphrase, generates strong passwords/passphrases, displays live RFC 6238 2FA TOTP codes, runs on-demand k-anonymity breach checks, supports CSV import, and handles native passkeys on Windows.
@@ -57,8 +58,8 @@ Measured on Windows 11 (x64) with clean isolated profiles. See the full [Test & 
 | **JetStream 3.0** *(higher is better)* | **`284.84`** |
 | **MotionMark 1.3** *(higher is better, @ 120fps)* | **`2064.89 ± 1.22%`** |
 | **Cold Start (First Paint)** | **`458 ms`** |
-| **1-Tab Private RAM** *(clean profile)* | **`243.8–265.4 MB`** |
-| **10-Tab Idle CPU** *(background tab sleep)* | **`0.05%`** |
+| **1-Tab Private RAM** *(clean profile)* | **`237.7–265.4 MB`** |
+| **10-Tab Idle CPU** *(background tab sleep)* | **`0.01%`** |
 | **Ad & Tracker Block Score** | **`100%`** (`221,949` rules) |
 | **Security & BadSSL Suite** | **`15 / 15 PASS`** |
 | **HTML5 Capabilities (GPUScore Web 4.0)** | **`76 / 76 (100%)`** |
@@ -70,8 +71,8 @@ Measured on Windows 11 (x64) with clean isolated profiles. See the full [Test & 
 
 | Platform | Requirement | Package Size |
 |---|---|---:|
-| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.43 MB` |
-| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`) | `.deb` `3.86 MB` / `.AppImage` `78.53 MB` |
+| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.49 MB` |
+| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`) | `.deb` `3.86 MB` / `.AppImage` `78.60 MB` |
 | **Android** | Android 13 / 14+ (native APK) | `3.42 MB` |
 
 ### Linux Platform Notes
@@ -102,7 +103,7 @@ MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield,
 
 ## Quick FAQ
 
-- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.18_x64-setup.exe`, and click **Run anyway**.
+- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.19_x64-setup.exe`, and click **Run anyway**.
 - **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`3.86 MB`).
 - **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
 - **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.

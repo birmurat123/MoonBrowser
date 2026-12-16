@@ -1,15 +1,16 @@
 # Getting Started with MoonBrowser
 
-Welcome to **MoonBrowser** — a fast, dark, lightweight privacy browser by **birmurat** for Windows 11 and Android.
+Welcome to **MoonBrowser** — a fast, dark, lightweight privacy browser by **birmurat** for Windows 11, Linux, and Android.
 
 ![MoonBrowser Dark New Tab Page](screenshots/moonbrowser-newtab.png)
 
 ## First Launch
 
-1. Complete the brief 3-screen setup wizard on Windows:
+1. Complete the brief 3-screen setup wizard on Windows or Linux:
    - Pick your favorite dark accent theme.
-   - Optionally import bookmarks or CSV passwords from your local device.
+   - Optionally select up to 5 detected profiles from your previous browser(s) to import bookmarks (with folders), history, saved passwords (into your encrypted local vault), open/pinned tabs, autofill, search engines, and optional cookies — 100% locally with automatic deduplication.
    - Optionally set MoonBrowser as your default browser.
+   - You can also run the importer anytime later from **Settings → Import**. On Android, import exported bookmarks (`.html` / `.json` / `.csv`) and passwords (`.csv`) directly from your phone.
 2. Start browsing right away — **Moon Shield** is already active out of the box with zero extensions required.
 
 ![MoonBrowser Browsing with Moon Shield](screenshots/moonbrowser-browsing.png)

@@ -2,6 +2,12 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.19] — 2026-12-16
+- **One-Click Multi-Browser Local Import (Windows & Linux):** Available in both first-run onboarding and **Settings → Import**. Automatically detects installed browser profiles on your machine and lets you import bookmarks (preserving folders, grouped by source), browsing history, saved passwords (decrypted locally and saved directly into your encrypted MoonBrowser Vault), open/pinned tabs (opened sleeping for zero extra RAM), autofill entries, search engines, and optional cookies (default OFF) from up to 5 profiles at once — 100% locally with zero network calls.
+- **Smart Deduplication & Protected-Password Fallback:** Re-importing or merging multiple profiles deduplicates bookmarks, history, tabs, and logins automatically (newest password wins on conflict). When an app-bound password store cannot be read directly, MoonBrowser imports all other selected data and offers a one-click export shortcut plus drag-and-drop CSV vault import.
+- **Zero Idle Footprint:** Uses the OS-provided SQLite library loaded lazily only while the Import screen is open (unloaded immediately afterward, adding just `+62 KB` to the Windows installer), copies locked source files read-only to a wiped private temp directory, and zeroizes all secret buffers immediately.
+- **Android Bookmark CSV Support:** Expanded local bookmark import on Android (`MoonBrowser-1.1.19-android.apk`, `versionCode = 21`) to support `.csv` alongside `.html` and `.json`.
+
 ## [1.1.18] — 2026-12-16
 - **Linux Support (`.AppImage` & `.deb`):** Ported MoonBrowser to Linux (x86_64) using GTK3 + WebKitGTK 4.1 with native multi-tab hosting, single-instance Unix-socket link forwarding, `xdg-settings` + `.desktop` default-browser integration, Moon Shield tracker/ad/fingerprinting/cookie-banner protection, fail-closed Tor Ghost Window (`America/New_York` / `en-US` timezone & locale), local encrypted Password Vault (AES-256-GCM + Argon2id + 2FA TOTP), Local Wi-Fi QR Sync, `/proc` Moon Control RAM/CPU monitor, dark themes, and automatic background tab sleep.
 - **Unified v1.1.18 Release:** Rebuilt Windows 11 installer (`MoonBrowser_1.1.18_x64-setup.exe`) and Android APK (`MoonBrowser-1.1.18-android.apk`, `versionCode = 20`) alongside Linux so all three platforms stay in sync.

@@ -8,7 +8,7 @@
 3. For broken logins or checkout widgets, pause **Moon Shield** for that site only.
 
 ### Ghost Window stays on "Connecting to Tor..."
-- Wait 10â€“20 seconds for the initial Tor bootstrap; MoonBrowser intentionally fails closed and never falls back to your direct connection.
+- Wait 10–20 seconds for the initial Tor bootstrap; MoonBrowser intentionally fails closed and never falls back to your direct connection.
 - Check that your network or firewall is not blocking outbound Tor connections.
 - If a Tor circuit feels slow, close the Ghost Window (`tor.exe` shuts down cleanly) and open a fresh one with `Ctrl+Shift+G`.
 
@@ -19,11 +19,11 @@
 
 ### Links from other apps don't open in MoonBrowser
 1. Upgrade to **v1.1.17** or newer from [Releases](https://github.com/birmurat123/MoonBrowser/releases/latest).
-2. Open **Settings â†’ Set as Default** and confirm **MoonBrowser** is set as the default app for `HTTP` and `HTTPS` in Windows 11 Default Apps.
+2. Open **Settings → Set as Default** and confirm **MoonBrowser** is set as the default app for `HTTP` and `HTTPS` in Windows 11 Default Apps.
 
 ### Upgrading cleanly on Windows
 1. Close MoonBrowser before running the new installer.
-2. Run the new `MoonBrowser_<version>_x64-setup.exe` â€” your bookmarks, settings, and encrypted vault are preserved automatically.
+2. Run the new `MoonBrowser_<version>_x64-setup.exe` — your bookmarks, settings, and encrypted vault are preserved automatically.
 
 ## Android
 
@@ -32,7 +32,7 @@
 - Ensure **Allow from this source** is enabled for your file manager during installation.
 
 ### Ghost Tabs say proxy not ready on Android
-- Install and start **Orbot** (SOCKS5 on `127.0.0.1:9050`), or set your local SOCKS5 proxy address in **Settings â†’ Proxy**.
+- Install and start **Orbot** (SOCKS5 on `127.0.0.1:9050`), or set your local SOCKS5 proxy address in **Settings → Proxy**.
 
 ## Still Stuck?
 

@@ -17,7 +17,7 @@ MoonBrowser installs per-user on Windows 11 (x64) with no administrator password
    ```
 3. Close any older running copy of MoonBrowser before upgrading.
 4. Double-click `MoonBrowser_1.1.17_x64-setup.exe`.
-5. If Windows Defender SmartScreen displays **"Windows protected your PC â€” Unknown publisher"**:
+5. If Windows Defender SmartScreen displays **"Windows protected your PC — Unknown publisher"**:
    - Click **More info**.
    - Confirm the app filename is `MoonBrowser_1.1.17_x64-setup.exe`.
    - Click **Run anyway**.
@@ -41,6 +41,6 @@ For scripted installs or upgrades:
 
 ## Uninstalling Cleanly
 
-1. Open **Windows Settings â†’ Apps â†’ Installed apps**.
+1. Open **Windows Settings → Apps → Installed apps**.
 2. Search for **MoonBrowser** and click **Uninstall**.
 3. The uninstaller cleans up registry entries and asks whether to keep or remove your local profile data.

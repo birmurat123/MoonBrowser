@@ -1,7 +1,7 @@
-# MoonBrowser v1.1.21 — Test & Benchmark Report
+# MoonBrowser v1.1.23 — Test & Benchmark Report
 
 **Publisher:** birmurat  
-**Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), installed `moonbrowser.exe` (**v1.1.21**, per-user NSIS installer), Linux x86_64 builds (`moonbrowser_1.1.21_amd64.deb` + `MoonBrowser-1.1.21-x86_64.AppImage`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.21-android.apk`, `versionCode = 23`), clean isolated test profiles.
+**Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), installed `moonbrowser.exe` (**v1.1.23**, per-user NSIS installer), Linux x86_64 builds (`moonbrowser_1.1.23_amd64.deb` + `MoonBrowser-1.1.23-x86_64.AppImage`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.21-android.apk`, `versionCode = 23`), clean isolated test profiles.
 
 ---
 
@@ -68,3 +68,17 @@
 - **One-Click Multi-Browser Local Import (v1.1.19 – v1.1.21):** Tested read-only against 4 real local browser profiles on the Windows 11 test machine (`5` bookmarks with folder hierarchy, `4,713` history entries, `13` locally decrypted passwords + `3` app-bound entries routed cleanly to the CSV fallback, `54` open/pinned tabs, `218` autofill entries, `20` search engines, `0` locked-file errors).
 - **True Borderless Fullscreen Video & F11 (v1.1.21):** Verified live on installed Windows 11 `v1.1.21`: entering HTML5 video fullscreen transitions from maximized `(-8,-8)-(1928,1040)` (`viewport=1920×957` with taskbar) to exact full-monitor borderless `(0,0)-(1920,1080)` (`viewport=1920×1080`, zero browser UI, zero taskbar); both `Esc` and `F11` exit cleanly and restore exact `(-8,-8)-(1928,1040)` maximized state (`restored=True`). Linux WebKitGTK fullscreen (`enter-fullscreen`/`leave-fullscreen` + `F11`) and Android immersive `onShowCustomView` fullscreen built cleanly with zero new dependencies.
 - **Linux WebKitGTK 4.1 Headless GUI & Release Verification (v1.1.20 – v1.1.21):** Built cleanly on Ubuntu 22.04 (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`) producing `moonbrowser_1.1.21_amd64.deb` (`3.95 MB`) and `MoonBrowser-1.1.21-x86_64.AppImage` (`78.61 MB`), passing the automated `xvfb-run` (`1280×800`) 20s headless GUI screenshot check (`docs/screenshots/linux.png`); `0` personal path or forbidden strings across all 4 release binaries.
+
+## 5. v1.1.23 Verification
+
+| Area | What was run | Result |
+|---|---|---|
+| Rust unit tests (`cargo test`, Windows) | Updater (semver, drafts/prereleases, skip logic, URL/redirect allowlist, SHA-256 fail-closed, Ghost suppression), popup profile + Ghost containment, sign-in hosts never blocked, protocol-handler blocking, password-export allowlist, downloads history + safe open path, adblock list checks | 36 of 37 pass. The one failure is the live-network test `winhttp_revocation_check_live`: the public revoked-certificate test host could not be reached on this network (it passed earlier the same day, and that code did not change) |
+| Ad/tracker test hosts (Windows lists) | `check_turtlecute_hosts_on_windows_lists` | Pass, no missed hosts |
+| Android unit tests (Gradle) | Updater, skip logic, redirect allowlist, SHA-256 fail-closed, Ghost/proxy suppression, downloads history + safe open | 13 passed, 1 skipped (existing optional test) |
+| Frontend tests (`node --test`) | New tab focuses + selects the address bar after the tab is attached; release notes and download names never use `innerHTML` | 2/2 pass |
+| Real app, Windows release build | New tab → address bar focused; **Check for Updates** against the live GitHub release → "You're up to date."; real file download → panel shows it as completed with size and Open / Show in folder / Copy URL / Remove; history saved | Pass |
+| Linux CI (Ubuntu, WebKitGTK 4.1) | Build `.deb` + `.AppImage` and headless GUI start with screenshot | Pass |
+| Android release build | Signed APK, versionCode 25 / 1.1.23 | Pass |
+
+**Not verified automatically:** a full "Continue with Google" login with a real account (needs an interactive sign-in), a live Linux ad-block page test (the Linux blocker code did not change since v1.1.22), and installing an update end to end (needs a newer public release than 1.1.23).

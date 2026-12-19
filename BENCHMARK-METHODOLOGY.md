@@ -77,3 +77,7 @@ Every benchmark table in [TEST-REPORT.md](TEST-REPORT.md) states the exact MoonB
 ## Reporting Discrepancies
 
 If you reproduce any test on a current release and observe a regression or discrepancy, please open an issue on the public repository with your OS version, MoonBrowser version, and reproduction steps (or use [SECURITY.md](SECURITY.md) for security-sensitive findings).
+
+## Version & Condition Labeling
+
+Every benchmark table in `README.md` and `TEST-REPORT.md` records the exact MoonBrowser version, test date, hardware/OS baseline (Windows 11 x64, Intel Core i9-13900HX, 32 GB RAM, RTX 4080 Laptop GPU, 120 Hz display, AC power), and profile state (clean isolated Minimal profile, default 1 GB memory budget, optional hubs off). Interactive benchmarks from `v1.1.24` (`4094d38`) and `v1.1.23` are explicitly labeled with their original versions and conditions; `v1.1.25` release verification covers 83/83 Rust unit tests, 12-language syntax checks, Linux `Xvfb 1280×800` GUI testing, signed Android APK verification, and Ed25519 manifest signing.

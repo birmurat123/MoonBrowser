@@ -13,13 +13,13 @@
 
 <br />
 
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.24%20(5.67%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.24_x64-setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.25%20(5.71%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.25_x64-setup.exe)
 &nbsp;
-[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.24%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
+[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.25%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
 &nbsp;
-[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.24%20(3.55%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.24-android.apk)
+[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.25%20(3.55%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.25-android.apk)
 
-**Linux direct downloads (v1.1.24):** [`moonbrowser_1.1.24_amd64.deb` (4.09 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.24_amd64.deb) · [`MoonBrowser-1.1.24-x86_64.AppImage` (143.77 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.24-x86_64.AppImage)
+**Linux direct downloads (v1.1.25):** [`moonbrowser_1.1.25_amd64.deb` (4.15 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.25_amd64.deb) · [`MoonBrowser-1.1.25-x86_64.AppImage` (143.82 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.25-x86_64.AppImage)
 
 [Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Guide](docs/installing-windows.md) · [Linux Guide](docs/installing-linux.md) · [Android Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
 
@@ -35,17 +35,13 @@
 
 ---
 
-## New in v1.1.24
+## New in v1.1.25
 
-- **Full-Page Settings With Search:** Settings is now a full page (`Ctrl+,`) with categories on the left and a search bar on top that filters every setting as you type. Built-in features, including the popunder blocker, Moon SafeGuard, video picture-in-picture, password autofill, the memory budget, tab audio indicators and each toolbar button, have their own on/off switch.
-- **12 Interface Languages:** English, Turkish, Spanish, Japanese, Simplified Chinese, Hindi, German, French, Portuguese, Russian, Korean and Italian. Each language loads only when selected.
-- **Optional Gaming Hub & AI Hub:** Both hubs are off by default and cost nothing until you turn them on in Settings. When enabled they are fixed pages pinned to the left of the tab bar: they cannot be moved, closed or navigated away from, and they stay blocked in Ghost Windows.
-- **1 GB Memory Budget:** Least recently used background tabs sleep automatically, so 10 busy tabs stay under 1 GB.
-- **Audio Output Selector (Windows):** Choose the speaker or headphone device for all of MoonBrowser, or per tab.
-- **Popunder Blocker:** Stops click-triggered popunder ads and click hijacks while sign-in popups keep working.
-- **Signed Release Checksums:** `SHA256SUMS.txt` is signed with Ed25519, and the updater rejects unsigned or altered checksum files. See [BUILD-PROVENANCE.md](BUILD-PROVENANCE.md).
-- **Also:** bookmark folders as drop-down menus with a bookmark manager and HTML/JSON import and export, a download folder choice (Windows), New Tab customization, tab reordering by dragging, and on-device page translation from the right-click menu.
-
+- **Stackable User Profiles (`Settings → Profiles`):** Choose **Minimal** (default, everything extra off), **Gamer**, **AI Hobbyist**, **Movie Geek**, **Developer**, or **Focus & Reader** — or stack multiple profiles at once. Turning a profile on enables its relevant tools automatically; every individual switch can still be toggled anytime, and anything turned off uses **zero resources**.
+- **Custom Profiles & Modding:** Build your own custom profile combining any built-in features, hubs, RAM budgets, and installed extensions/mods (toggling a custom profile automatically enables/disables its bundled extensions), plus **Import / Export Profile JSON**.
+- **6 Zero-Overhead Profile Tools:** **Cinema Lights-Off Dimmer (`Alt+L`)**, **Per-Tab Audio Boost (`100%–200%`)**, **Game Audio Focus** (auto-mutes background tabs), **Dark Reader Mode**, **Dark JSON Formatter**, and **Copy Page as Markdown** — strictly gated so disabled features inject zero scripts and consume zero RAM or CPU.
+- **Optional Movie Hub (`moon://movies`):** Off by default, auto-enabled by **Movie Geek**, blocked in Ghost Windows, and locked on the far left like Gaming & AI Hubs. Picks a fresh daily random movie across 10 genres (120 curated films) with **Shuffle Picks**, **Watch Trailer**, and **Where to Watch** opening in normal tabs.
+- **Full-Page Searchable Settings (`Ctrl+,`), 12 Languages & Signed Checksums:** Categorized Settings with live search and individual feature toggles, 12 on-demand interface languages, default 1 GB memory budget, Windows audio output selector, popunder blocker, and Ed25519-signed `SHA256SUMS.txt`.
 ---
 
 ## Features
@@ -66,31 +62,30 @@
 
 ## Benchmarks & Tests
 
-Measured on Windows 11 (x64) with clean isolated profiles. See the full [Test & Benchmark Report](TEST-REPORT.md) for methodology and details.
+Every benchmark below lists the **exact MoonBrowser version**, **test date**, and **measurement conditions** it was taken under. Desktop benchmarks were measured on a Windows 11 (x64) test laptop (Intel Core i9-13900HX, 32 GB RAM, RTX 4080 Laptop GPU, 120 Hz display, AC power) using clean isolated Minimal profiles with default settings (1 GB memory budget, no optional hubs enabled). Full methodology and version history are in [TEST-REPORT.md](TEST-REPORT.md) and [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
 
-| Metric / Test | MoonBrowser Result |
-|---|---:|
-| **Speedometer 3.1** *(higher is better)* | **`37.0 ± 2.4`** |
-| **JetStream 3.0** *(higher is better)* | **`284.84`** |
-| **MotionMark 1.3** *(higher is better, @ 120fps)* | **`2064.89 ± 1.22%`** |
-| **Cold Start (First Paint)** | **`458 ms`** |
-| **1-Tab Private RAM** *(clean profile)* | **`237.7–265.4 MB`** |
-| **10-Tab Idle CPU** *(background tab sleep)* | **`0.01%`** |
-| **Ad & Tracker Block Score** | **`100%`** (`221,949` rules) |
-| **Security & BadSSL Suite** | **`15 / 15 PASS`** |
-| **HTML5 Capabilities (GPUScore Web 4.0)** | **`76 / 76 (100%)`** |
-| **Tor Ghost Window Leak Tests** | **`5 / 5 PASS`** *(0 IP / DNS / WebRTC leaks)* |
+| Metric / Test | MoonBrowser Result | Version & Test Conditions |
+|---|---:|---|
+| **Speedometer 3.1** *(higher is better)* | **`42.5`** *(standalone: `42.9 ± 2.4`)* | **v1.1.24** (Dec 20, 2026) — Windows 11 x64, clean Minimal profile, AC power |
+| **JetStream 3.0** *(higher is better)* | **`311.4`** | **v1.1.24** (Dec 20, 2026) — Windows 11 x64, clean Minimal profile, AC power |
+| **MotionMark 1.3.1** *(higher is better, @ 120fps)* | **`2,234`** | **v1.1.24** (Dec 20, 2026) — Windows 11 x64, 120 Hz display, clean Minimal profile |
+| **Cold / Warm Start (Window Ready)** | **`57 ms`** cold / **`31 ms`** warm | **v1.1.24 final** (`4094d38`, Dec 20, 2026) — median of 3 runs, native window handle ready |
+| **1-Tab Idle Private RAM & CPU** | **`239.7 MB`** / **`0.00%` CPU** *(JP: `236.2 MB`)* | **v1.1.24 final** (`4094d38`, Dec 20, 2026) — Private Working Set, clean Minimal profile, hubs off |
+| **10 Live Busy Tabs RAM & Idle CPU** | **`765.4 MB`** / **`0.05%` CPU** *(lazy: `300.8 MB` / `0.002%`)* | **v1.1.24 final** (`4094d38`, Dec 20, 2026) — 10 live sites, default 1 GB budget (peak `1,083.4 MB`, 3 tabs auto-slept) |
+| **Ad & Tracker Block Score** | **`100%`** (`130 / 130`; `203,128` rules) | **v1.1.24** (Dec 20, 2026) — TurtleCute suite, default Moon Shield (15 lists + OpenPhish) |
+| **Security & BadSSL Suite** | **`15 / 15 PASS`** | **v1.1.24** (Dec 20, 2026) — clean profile, Windows 11 WinHTTP OCSP/CRL + Moon SafeGuard |
+| **HTML5 Capabilities (GPUScore Web 4.0)** | **`76 / 76 (100%)`** | **v1.1.23** (Dec 18, 2026) — Windows 11 x64, clean profile |
+| **Tor Ghost Window Leak Tests** | **`5 / 5 PASS`** *(0 IP / DNS / WebRTC leaks)* | **v1.1.24** (Dec 20, 2026) — `--ghost` mode, 5 live leak-test tabs |
+| **Automated Release Verification** | **83 / 83 Rust PASS · Linux GUI PASS · Ed25519 OK** | **v1.1.25** (Dec 20, 2026) — 83 Rust unit tests, 12-language checks, Ubuntu 22.04 `Xvfb 1280×800` GUI test, Android `versionCode 27` APK & signed `SHA256SUMS.txt` |
 
 ---
-
 ## System Requirements
 
-| Platform | Requirement | Package Size |
+| Platform | Requirement | Package Size (v1.1.25) |
 |---|---|---:|
-| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.67 MB` |
-| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.09 MB` / `.AppImage` `143.77 MB` |
-| **Android** | Android 13 / 14+ (native APK) | `3.55 MB` |
-
+| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.71 MB` (`5,992,428` B) |
+| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.15 MB` / `.AppImage` `143.82 MB` |
+| **Android** | Android 13 / 14+ (native APK, `versionCode 27`) | `3.55 MB` (`3,719,724` B) |
 ### Linux Platform Notes
 
 MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield, single-instance link opening, `xdg-settings` default-browser integration, Tor Ghost Windows, the local encrypted Password Vault (with 2FA TOTP), Local Wi-Fi QR Sync, `/proc` Moon Control, themes, and tab sleep. A few Windows-specific features differ on Linux:
@@ -122,8 +117,8 @@ MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield,
 
 ## Quick FAQ
 
-- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.24_x64-setup.exe`, and click **Run anyway**.
-- **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.09 MB`).
+- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.25_x64-setup.exe`, and click **Run anyway**.
+- **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.15 MB`).
 - **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
 - **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.
 

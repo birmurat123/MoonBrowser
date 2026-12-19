@@ -33,6 +33,7 @@ Welcome to **MoonBrowser** — a fast, dark, lightweight privacy browser by **bi
 | `Ctrl+T` / `Ctrl+W` / `Ctrl+Shift+T` | New tab / Close tab / Reopen last closed tab |
 | `Ctrl+Shift+C` | Copy clean link (tracking parameters stripped) |
 | `Ctrl+M` | Mute or unmute active tab |
+| `Alt+L` | Toggle Cinema Lights-Off Dimmer (when enabled) |
 | `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / Zoom out / Reset zoom |
 | `Ctrl+F` / `Ctrl+H` / `Ctrl+J` | Find in page / History / Downloads |
 
@@ -46,3 +47,6 @@ Open **Settings** (gear icon, or `Ctrl+,`). Since v1.1.24 it opens as a full pag
 - **Vertical Tabs** and **Split Screen**
 - **Interface Language** (12 languages: English, Turkish, Spanish, Japanese, Simplified Chinese, Hindi, German, French, Portuguese, Russian, Korean, Italian)
 - **Optional Gaming Hub & AI Hub** (off by default; when enabled they are fixed pages that cannot be moved, closed, or navigated away from)
+
+- **Stackable User Profiles & Custom Profiles (`Settings → Profiles`):** Pick Minimal (default), Gamer, AI Hobbyist, Movie Geek, Developer, or Focus & Reader — or stack multiple profiles at once. Create Custom Profiles bundling features and extensions/mods, or import/export them as JSON. Disabled features use zero resources.
+- **Optional Movie Hub (`moon://movies`):** Off by default (auto-enabled by Movie Geek). Picks a fresh daily random movie across 10 genres (120 curated films) and stays locked on the far left like Gaming & AI Hubs.

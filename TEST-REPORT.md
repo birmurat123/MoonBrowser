@@ -1,12 +1,24 @@
-# MoonBrowser v1.1.24 — Test & Benchmark Report
+# MoonBrowser v1.1.25 — Test & Benchmark Report
 
 > For exact reproducible steps, hardware/OS baselines, and the separation between independent third-party tests and project-run benchmarks, see [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
 
 **Publisher:** birmurat  
-**Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), installed `moonbrowser.exe` (**v1.1.24**, per-user NSIS installer), Linux x86_64 builds (`moonbrowser_1.1.24_amd64.deb` + `MoonBrowser-1.1.24-x86_64.AppImage`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.24-android.apk`, `versionCode = 26`), clean isolated test profiles.
+**Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), Windows 11 NSIS installer (`MoonBrowser_1.1.25_x64-setup.exe`, `5.71 MB`), Linux x86_64 builds (`moonbrowser_1.1.25_amd64.deb`, `4.15 MB` + `MoonBrowser-1.1.25-x86_64.AppImage`, `143.82 MB`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.25-android.apk`, `3.55 MB`, `versionCode = 27`), clean isolated test profiles. Note: interactive browser benchmarks below list the exact version (`v1.1.24` / `v1.1.23`) and measurement conditions on every row; `v1.1.25` keeps the Minimal default profile identical with all new profile tools and Movie Hub strictly opt-in (zero overhead when off), clean isolated test profiles.
 
 ---
 
+## 0. v1.1.25 Release Verification (Dec 20, 2026)
+
+| Check | Scope & Conditions | Result |
+|---|---|---|
+| **Rust Unit Tests** | `cargo test` on Windows 11 x64 (`v1.1.25`), including stackable profile union, custom profile lifecycle, script-extras zero-overhead gating, Movie Hub opt-in defaults, and Ed25519 fail-closed checks | **83 / 83 PASS** |
+| **Frontend & 12-Language Checks** | `node --check` on `windows/src/features.js` + all 12 locale bundles | **PASS** |
+| **Linux x86_64 CI & GUI Test** | Ubuntu 22.04 WebKitGTK 4.1 `.deb` + `.AppImage` build and `Xvfb 1280×800` headless runtime GUI test | **PASS** |
+| **Android Release APK** | `gradle assembleRelease`, `apksigner verify --print-certs` (`CN=birmurat, O=MoonBrowser`), `aapt2` badging (`versionCode=27`, `versionName=1.1.25`) | **PASS** |
+| **Release Package Sizes (`v1.1.25`)** | Windows `5.71 MB` (`5,992,428` B) · Linux `.deb` `4.15 MB` (`4,349,728` B) · Linux `.AppImage` `143.82 MB` (`150,809,080` B) · Android `.apk` `3.55 MB` (`3,719,724` B) | **Verified** |
+| **Ed25519 Manifest Signature** | `SHA256SUMS.txt` signed with release key (`bbb4af0b...e99`), valid copy verified, tampered copy rejected | **PASS** |
+
+---
 ## 1. Ghost Window (Tor) & Privacy Suite
 
 | Test | Mode | Observed Result | Verdict |

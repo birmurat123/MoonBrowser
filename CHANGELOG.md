@@ -2,6 +2,17 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.25] — 2026-12-20
+
+### Added
+- **Stackable User Profiles (`Settings → Profiles`):** Choose **Minimal** (default, everything extra off), **Gamer**, **AI Hobbyist**, **Movie Geek**, **Developer**, or **Focus & Reader**, or stack multiple profiles at once (union of features + tightest active RAM budget). Every feature can still be toggled individually, and anything turned off uses zero resources.
+- **Custom Profiles & Modding:** Create custom profiles combining built-in features, hubs, RAM budgets, and installed extensions/mods (toggling a custom profile automatically enables/disables its bundled extensions), with **Import / Export Profile JSON**.
+- **6 Zero-Overhead Profile Tools:** **Cinema Lights-Off Dimmer (`Alt+L`)**, **Per-Tab Audio Boost (`100%–200%`)**, **Game Audio Focus** (auto-mutes background tabs), **Dark Reader Mode**, **Dark JSON Formatter**, and **Copy Page as Markdown** — strictly gated in Rust and JS so disabled tools inject zero scripts and use zero RAM/CPU.
+- **Optional Movie Hub (`moon://movies`):** Off by default, auto-enabled by **Movie Geek**, blocked in Ghost Windows, and locked on the far left like Gaming & AI Hubs. Picks a fresh daily random movie across 10 genres (120 curated films) with **Shuffle Picks**, **Watch Trailer**, and **Where to Watch** opening in normal tabs.
+
+### Verified
+- **Tests & CI:** 83/83 Rust unit tests PASS, 12-language locale/syntax checks PASS, Linux x86_64 `Xvfb 1280×800` headless GUI test PASS, Android `versionCode = 27` release APK verified.
+- **Downloads:** Windows 11 (`MoonBrowser_1.1.25_x64-setup.exe`, 5.71 MB), Linux (`moonbrowser_1.1.25_amd64.deb`, 4.15 MB and `MoonBrowser-1.1.25-x86_64.AppImage`, 143.82 MB), and Android (`MoonBrowser-1.1.25-android.apk`, 3.55 MB), with Ed25519-signed `SHA256SUMS.txt`.
 ## [1.1.24] — 2026-12-20
 - **Full-Page Settings With Search (Windows):** Settings is now a full page (`moon://settings`, `Ctrl+,`) with 10 categories on the left and a search bar on top that filters every setting as you type. Changes save automatically.
 - **On/Off Switch for Every Feature:** Built-in features such as the popunder blocker, Moon SafeGuard, video ad blocking, video picture-in-picture, password autofill, the memory budget, tab audio indicators, compact tabs, animations and each toolbar button can be turned on or off in Settings.

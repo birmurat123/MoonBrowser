@@ -1,9 +1,22 @@
-# MoonBrowser v1.1.25 — Test & Benchmark Report
+# MoonBrowser v1.1.26 — Test & Benchmark Report
 
 > For exact reproducible steps, hardware/OS baselines, and the separation between independent third-party tests and project-run benchmarks, see [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
 
 **Publisher:** birmurat  
-**Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), Windows 11 NSIS installer (`MoonBrowser_1.1.25_x64-setup.exe`, `5.71 MB`), Linux x86_64 builds (`moonbrowser_1.1.25_amd64.deb`, `4.15 MB` + `MoonBrowser-1.1.25-x86_64.AppImage`, `143.82 MB`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.25-android.apk`, `3.55 MB`, `versionCode = 27`), clean isolated test profiles. Note: interactive browser benchmarks below list the exact version (`v1.1.24` / `v1.1.23`) and measurement conditions on every row; `v1.1.25` keeps the Minimal default profile identical with all new profile tools and Movie Hub strictly opt-in (zero overhead when off), clean isolated test profiles.
+**Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), Windows 11 NSIS installer (`MoonBrowser_1.1.26_x64-setup.exe`, `5.74 MB`), Linux x86_64 builds (`moonbrowser_1.1.26_amd64.deb`, `4.17 MB` + `MoonBrowser-1.1.26-x86_64.AppImage`, `143.84 MB`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.26-android.apk`, `3.55 MB`, `versionCode = 28`), clean isolated test profiles. Note: interactive browser benchmarks below list the exact version (`v1.1.24` / `v1.1.23`) and measurement conditions on every row; `v1.1.26` keeps the Minimal default profile identical with all new profile tools and Movie Hub strictly opt-in (zero overhead when off), clean isolated test profiles.
+
+---
+
+## 0. v1.1.26 Release Verification (Dec 20, 2026)
+
+| Check | Scope & Conditions | Result |
+|---|---|---|
+| **Rust Unit Tests** | `cargo test` on Windows 11 x64 (`v1.1.26`), including the middle-click background default/round-trip test and Ed25519 fail-closed checks | **84 / 84 PASS** |
+| **Frontend Syntax Checks** | `node --check` on `windows/src/features.js` + `windows/src/menus.js` | **PASS** |
+| **Linux x86_64 CI & GUI Test** | Ubuntu 22.04 WebKitGTK 4.1 `.deb` + `.AppImage` build and `Xvfb 1280×800` headless runtime GUI test (commit `caab0f1`) | **PASS** |
+| **Android Release APK** | `gradle assembleRelease`, `apksigner verify --print-certs` (`CN=birmurat, O=MoonBrowser`), `aapt2` badging (`versionCode=28`, `versionName=1.1.26`) | **PASS** |
+| **Release Package Sizes (`v1.1.26`)** | Windows `5.74 MB` (`6,018,769` B) · Linux `.deb` `4.17 MB` (`4,373,682` B) · Linux `.AppImage` `143.84 MB` (`150,825,464` B) · Android `.apk` `3.55 MB` (`3,719,724` B) | **Verified** |
+| **Ed25519 Manifest Signature** | `SHA256SUMS.txt` signed with release key (`bbb4af0b...e99`), valid copy verified, tampered copy rejected | **PASS** |
 
 ---
 

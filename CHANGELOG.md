@@ -2,6 +2,23 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.26] — 2026-12-20
+
+### Changed
+
+- **Single-Row Bookmarks Bar with Overflow Menu:** The bookmarks bar stays on one tidy row with custom folder icons and clean truncation. When bookmarks overflow, a **»** arrow opens a dark drop-down of the remaining bookmarks where folders expand in place; bar folders open matching dark drop-down menus with nested submenus.
+- **Roomier Dark Right-Click Menus:** The small built-in page menu is replaced by full-size dark context menus with shortcut hints and dividers for pages, selections, links, images, tabs, bookmarks and text fields.
+
+### Added
+
+- **Page Menu Actions:** **Save as PDF**, **Create QR Code** (generated locally, with Copy and Save PNG), **Copy clean link**, **Translate page**, **View page source**, **Inspect element** and **Console**, alongside **Save as**, **Print**, **Add to bookmarks** and **Full screen**.
+- **Selection Menu Actions:** **Search**, **Search in new window**, **Search in Ghost Window**, **Translate selection**, **Go to web address** and **Copy link to highlight**.
+- **Open Middle-Clicked Links in Background:** New setting under `Settings → Tabs & Navigation`, on by default, so middle-clicked links and bookmarks open in background tabs while you stay on the current page.
+
+### Verified
+
+- **Tests & CI:** 84/84 Rust unit tests PASS, frontend syntax checks PASS, Linux x86_64 `Xvfb 1280×800` headless GUI test PASS, Android `versionCode = 28` release APK verified.
+- **Downloads:** Windows 11 (`MoonBrowser_1.1.26_x64-setup.exe`, 5.74 MB), Linux (`moonbrowser_1.1.26_amd64.deb`, 4.17 MB and `MoonBrowser-1.1.26-x86_64.AppImage`, 143.84 MB), and Android (`MoonBrowser-1.1.26-android.apk`, 3.55 MB), with Ed25519-signed `SHA256SUMS.txt`.
 ## [1.1.25] — 2026-12-20
 
 ### Added

@@ -58,7 +58,7 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 **Windows (PowerShell):**
 
 ```powershell
-Get-FileHash .\MoonBrowser_1.1.25_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\MoonBrowser_1.1.26_x64-setup.exe -Algorithm SHA256
 # Compare the lowercase hash against the matching line in SHA256SUMS.txt
 Get-Content .\SHA256SUMS.txt
 ```
@@ -72,5 +72,5 @@ Linux release binaries (`.deb` and `.AppImage`) are compiled on GitHub-hosted Ub
 When attestations are published alongside a release, you can verify them with the GitHub CLI:
 
 ```bash
-gh attestation verify MoonBrowser-1.1.25-x86_64.AppImage --repo birmurat123/MoonBrowser
+gh attestation verify MoonBrowser-1.1.26-x86_64.AppImage --repo birmurat123/MoonBrowser
 ```

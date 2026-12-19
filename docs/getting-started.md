@@ -38,9 +38,11 @@ Welcome to **MoonBrowser** — a fast, dark, lightweight privacy browser by **bi
 
 ## Customizing Appearance & Accessibility
 
-Open **Settings** (gear icon) and use the built-in search bar to quickly adjust:
+Open **Settings** (gear icon, or `Ctrl+,`). Since v1.1.24 it opens as a full page with categories on the left and a search bar on top that filters every setting as you type, and built-in features have their own on/off switch. For example:
 
 - **Theme & Accent Color** (dark presets and custom accent colors)
 - **High-Contrast Dark Mode**
 - **UI Scale** (`90%`, `100%`, `110%`, or `125%`)
 - **Vertical Tabs** and **Split Screen**
+- **Interface Language** (12 languages: English, Turkish, Spanish, Japanese, Simplified Chinese, Hindi, German, French, Portuguese, Russian, Korean, Italian)
+- **Optional Gaming Hub & AI Hub** (off by default; when enabled they are fixed pages that cannot be moved, closed, or navigated away from)

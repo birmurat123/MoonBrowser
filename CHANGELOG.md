@@ -2,6 +2,19 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.24] — 2026-12-20
+- **Full-Page Settings With Search (Windows):** Settings is now a full page (`moon://settings`, `Ctrl+,`) with 10 categories on the left and a search bar on top that filters every setting as you type. Changes save automatically.
+- **On/Off Switch for Every Feature:** Built-in features such as the popunder blocker, Moon SafeGuard, video ad blocking, video picture-in-picture, password autofill, the memory budget, tab audio indicators, compact tabs, animations and each toolbar button can be turned on or off in Settings.
+- **Optional Gaming Hub & AI Hub as Fixed Pages:** Both hubs are off by default and use no resources until enabled. When enabled they are pinned to the left of the tab bar and cannot be moved, dragged out, closed or navigated away from; opening a link or typing an address on a hub opens a new tab instead. They stay blocked in Ghost Windows.
+- **12 Interface Languages:** English, Turkish, Spanish, Japanese, Simplified Chinese, Hindi, German, French, Portuguese, Russian, Korean and Italian, switchable in Settings. Each language loads only when selected.
+- **Default 1 GB Memory Budget & Lower Idle Overhead:** Least recently used background tabs sleep automatically, so 10 busy tabs settle at about `765 MB`. 1-tab idle is about `240 MB` private RAM at `0.00%` CPU.
+- **Audio Output Selector (Windows):** Choose the speaker or headphone device for all of MoonBrowser, or per tab.
+- **Popunder Blocker:** Stops click-triggered popunder ads and click hijacks while sign-in popups keep working.
+- **Signed Release Checksums:** `SHA256SUMS.txt` is signed with Ed25519 (`SHA256SUMS.txt.sig`), and the updater rejects unsigned or altered checksum files.
+- **Security Hardening:** Stronger Ghost Window isolation, stricter settings import, extension path and bookmark import limits, and safer Android bookmark import.
+- **Also:** bookmark folders as drop-down menus with a bookmark manager and HTML/JSON import and export, a download folder choice (Windows), New Tab customization, tab reordering by dragging (Windows), on-device page translation from the right-click menu, and a What's New page after each update.
+- **Downloads:** This release provides the Windows installer and the Android APK. The latest Linux packages remain on the [v1.1.23 release](https://github.com/birmurat123/MoonBrowser/releases/tag/v1.1.23).
+
 ## [1.1.23] — 2026-12-18
 - **Auto-Update With 3 Choices (Windows, Linux, Android):** One quiet check per launch (never in a Ghost Window) plus a **Check for Updates** button. The prompt offers **Update now**, **Skip this version** or **Ask again next time**. Downloads are limited to this project's GitHub releases, checked against `SHA256SUMS.txt` and deleted if the checksum does not match. Windows runs the verified installer, Linux replaces the AppImage in place or installs the `.deb`, Android opens the system installer.
 - **"Continue with Google" Sign-In Fixed:** Sign-in popups now stay connected to the page that opened them and share its cookies, so choosing an account finishes the login. Popups opened from a Ghost Window or private tab stay private.

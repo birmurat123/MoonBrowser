@@ -15,11 +15,11 @@
 
 [![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.24%20(5.67%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.24_x64-setup.exe)
 &nbsp;
-[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.23%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/tag/v1.1.23)
+[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.24%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
 &nbsp;
 [![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.24%20(3.55%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.24-android.apk)
 
-**Linux direct downloads (v1.1.23, the latest Linux build):** [`moonbrowser_1.1.23_amd64.deb` (3.79 MB)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.23/moonbrowser_1.1.23_amd64.deb) · [`MoonBrowser-1.1.23-x86_64.AppImage` (143.50 MB)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.23/MoonBrowser-1.1.23-x86_64.AppImage)
+**Linux direct downloads (v1.1.24):** [`moonbrowser_1.1.24_amd64.deb` (4.09 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.24_amd64.deb) · [`MoonBrowser-1.1.24-x86_64.AppImage` (143.77 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.24-x86_64.AppImage)
 
 [Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Guide](docs/installing-windows.md) · [Linux Guide](docs/installing-linux.md) · [Android Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
 
@@ -88,7 +88,7 @@ Measured on Windows 11 (x64) with clean isolated profiles. See the full [Test & 
 | Platform | Requirement | Package Size |
 |---|---|---:|
 | **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.67 MB` |
-| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.00 MB` / `.AppImage` `143.67 MB` |
+| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.09 MB` / `.AppImage` `143.77 MB` |
 | **Android** | Android 13 / 14+ (native APK) | `3.55 MB` |
 
 ### Linux Platform Notes
@@ -123,7 +123,7 @@ MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield,
 ## Quick FAQ
 
 - **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.24_x64-setup.exe`, and click **Run anyway**.
-- **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.00 MB`).
+- **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.09 MB`).
 - **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
 - **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.
 

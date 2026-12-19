@@ -13,7 +13,7 @@ All notable changes to **MoonBrowser** are documented in this file.
 - **Signed Release Checksums:** `SHA256SUMS.txt` is signed with Ed25519 (`SHA256SUMS.txt.sig`), and the updater rejects unsigned or altered checksum files.
 - **Security Hardening:** Stronger Ghost Window isolation, stricter settings import, extension path and bookmark import limits, and safer Android bookmark import.
 - **Also:** bookmark folders as drop-down menus with a bookmark manager and HTML/JSON import and export, a download folder choice (Windows), New Tab customization, tab reordering by dragging (Windows), on-device page translation from the right-click menu, and a What's New page after each update.
-- **Downloads:** This release provides the Windows installer and the Android APK. The latest Linux packages remain on the [v1.1.23 release](https://github.com/birmurat123/MoonBrowser/releases/tag/v1.1.23).
+- **Downloads:** Windows 11 (`MoonBrowser_1.1.24_x64-setup.exe`, 5.67 MB), Linux (`moonbrowser_1.1.24_amd64.deb`, 4.09 MB and `MoonBrowser-1.1.24-x86_64.AppImage`, 143.77 MB), and Android (`MoonBrowser-1.1.24-android.apk`, 3.55 MB), with Ed25519-signed `SHA256SUMS.txt`.
 
 ## [1.1.23] — 2026-12-18
 - **Auto-Update With 3 Choices (Windows, Linux, Android):** One quiet check per launch (never in a Ghost Window) plus a **Check for Updates** button. The prompt offers **Update now**, **Skip this version** or **Ask again next time**. Downloads are limited to this project's GitHub releases, checked against `SHA256SUMS.txt` and deleted if the checksum does not match. Windows runs the verified installer, Linux replaces the AppImage in place or installs the `.deb`, Android opens the system installer.

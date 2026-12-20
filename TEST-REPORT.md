@@ -1,4 +1,4 @@
-# MoonBrowser v1.1.28 — Test & Benchmark Report
+# MoonBrowser v1.1.29 — Test & Benchmark Report
 
 > For exact reproducible steps, hardware/OS baselines, and the separation between independent third-party tests and project-run benchmarks, see [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
 
@@ -6,6 +6,13 @@
 **Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), Windows 11 NSIS installer (`MoonBrowser_1.1.26_x64-setup.exe`, `5.74 MB`), Linux x86_64 builds (`moonbrowser_1.1.26_amd64.deb`, `4.17 MB` + `MoonBrowser-1.1.26-x86_64.AppImage`, `143.84 MB`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.26-android.apk`, `3.55 MB`, `versionCode = 28`), clean isolated test profiles. Note: interactive browser benchmarks below list the exact version (`v1.1.24` / `v1.1.23`) and measurement conditions on every row; `v1.1.26` keeps the Minimal default profile identical with all new profile tools and Movie Hub strictly opt-in (zero overhead when off), clean isolated test profiles.
 
 ---
+
+## 0a. v1.1.29 Windows Auto-Updater Hotfix Verification (Dec 21, 2026)
+
+| Check | Details | Result |
+|-------|---------|--------|
+| **Windows auto-updater fix** | Detached WMI helper (job breakaway fallback), waits for moonbrowser.exe unlock, silent-install fallback to interactive setup, always relaunches MoonBrowser; logged to %TEMP%\moonbrowser-updater.log | **PASS** (simulated parent-kill and fallback runs) |
+| **Rust Unit & Integration Tests** | cargo test --lib on Windows 11 x64 (v1.1.29) | **120 PASS / 0 FAIL** *(1 ignored)* |
 
 ## 0. v1.1.28 Release Verification & A/B Benchmark (Dec 21, 2026)
 

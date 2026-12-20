@@ -939,6 +939,7 @@ function renderInternalHub() {
 function renderWhatsNew(view) {
   const v = escapeHtml(snapshot.app_version || '');
   const items = [
+    ['🛠️', 'Windows Auto-Updater Hotfix', 'Update and Restart now finishes reliably on Windows: a detached helper keeps running after the browser closes, waits for the program file to unlock, falls back to the interactive setup if silent install fails, and always reopens MoonBrowser afterward.'],
     ['⚡', 'Major Memory & Efficiency Upgrade', 'Up to 5.9x lower active multi-tab RAM, 15.6x lower minimized RAM, and 19.4x lower idle RAM via native Windows Efficiency Mode for background tabs, fast lossless background tab suspension, and a leaner engine footprint.'],
     ['🔖', 'Smart Bookmarks, Local Favicons & Speed Dial Sync', 'Full-page moon://bookmarks Manager (Ctrl+Shift+O) with drag-and-drop folders, one-click Auto-Organize, 100% local visit usage % badges, interactive unused-bookmark cleanup, direct-origin local favicons, and automatic Speed Dial population on import.'],
     ['🌐', 'Opt-In Custom DNS (DoH) & VPN/Proxy Routing', 'Strictly off by default in Settings → Privacy & Shields. Supports Cloudflare, Quad9, Mullvad, AdGuard, custom HTTPS DoH endpoints, local VPN/Tor SOCKS5 bridges, and custom proxies with bypass lists and one-click leak check.'],

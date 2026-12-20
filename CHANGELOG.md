@@ -2,6 +2,12 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.29] â�— 2026-12-21
+
+### Fixed
+
+- **Windows Auto-Updater Hotfix:** The in-app **Update and Restart** on Windows could close the browser without installing the update or reopening it, because the update helper ran inside MoonBrowser's own process tree and ended when the browser exited. The helper now starts outside that process tree (through the Windows WMI service, with a job breakaway fallback), logs each step to %TEMP%\moonbrowser-updater.log, waits for MoonBrowser to exit and release moonbrowser.exe, checks the silent installer result and falls back to the interactive setup if it fails, and always relaunches MoonBrowser afterward. Ed25519 and SHA-256 update verification are unchanged. All v1.1.28 features and benchmark results are included.
+
 ## [1.1.28] — 2026-12-21
 
 ### Added

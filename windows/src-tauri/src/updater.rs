@@ -506,65 +506,218 @@ pub fn install_verified(path: &Path) -> Result<InstallOutcome, String> {
     }
 }
 
-/// Windows: write a hidden helper script that waits for this MoonBrowser process to exit,
-/// runs the verified NSIS installer silently (/S: no wizard, keeps profile, settings, bookmarks
-/// and tabs), then relaunches MoonBrowser and removes the temp update folder.
+/// Quote a path for a batch file. Rejects characters that batch parsing cannot carry safely.
+#[cfg(any(windows, test))]
+fn batch_quote(p: &Path) -> Result<String, String> {
+    let s = p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    if s.contains(['"', '%', '!', '\r', '\n']) {
+        return Err("Unsupported character in update path.".to_string());
+    }
+    Ok(format!("\"{s}\""))
+}
+
+/// Registered per-user install folder (HKCU uninstall key), if it still holds moonbrowser.exe.
+#[cfg(windows)]
+fn registered_install_exe() -> Option<PathBuf> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::Foundation::ERROR_SUCCESS;
+    use windows::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ,
+    };
+    let sub = HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\MoonBrowser");
+    let val = HSTRING::from("InstallLocation");
+    let mut buf = vec![0u16; 1024];
+    let mut len = (buf.len() * 2) as u32;
+    let rc = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            PCWSTR(sub.as_ptr()),
+            PCWSTR(val.as_ptr()),
+            RRF_RT_REG_SZ,
+            None,
+            Some(buf.as_mut_ptr().cast()),
+            Some(&mut len),
+        )
+    };
+    if rc != ERROR_SUCCESS {
+        return None;
+    }
+    let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let dir = String::from_utf16_lossy(&buf[..n]).trim().trim_matches('"').to_string();
+    if dir.is_empty() {
+        return None;
+    }
+    let exe = PathBuf::from(dir).join("moonbrowser.exe");
+    exe.is_file().then_some(exe)
+}
+
+/// Build the detached update helper script.
+///
+/// The helper logs every step to %TEMP%\moonbrowser-updater.log, waits for the MoonBrowser
+/// process (pid) to exit, waits until the installed executable is no longer locked, runs the
+/// verified NSIS installer silently (/S /UPDATE), checks its exit code (falling back to the
+/// interactive installer when the silent install fails), and finally relaunches MoonBrowser so
+/// the browser never stays closed.
+#[cfg(any(windows, test))]
+#[allow(clippy::too_many_arguments)]
+fn build_update_helper_script(
+    pid: u32,
+    setup: &Path,
+    dir: &Path,
+    relaunch: &Path,
+    current: &Path,
+    install_dir: &Path,
+) -> Result<String, String> {
+    let setup_q = batch_quote(setup)?;
+    let relaunch_q = batch_quote(relaunch)?;
+    let current_q = batch_quote(current)?;
+    let dir_q = batch_quote(dir)?;
+    let install_q = batch_quote(install_dir)?;
+    let lines = [
+        "@echo off".to_string(),
+        "setlocal EnableExtensions DisableDelayedExpansion".to_string(),
+        "set \"LOG=%TEMP%\\moonbrowser-updater.log\"".to_string(),
+        format!("call :log \"helper started (waiting for MoonBrowser PID {pid})\""),
+        "rem Wait (max ~90 s) for MoonBrowser to exit.".to_string(),
+        "set /a TRIES=0".to_string(),
+        ":mb_wait".to_string(),
+        format!("tasklist /FI \"PID eq {pid}\" /NH 2>nul | find \"{pid}\" >nul || goto mb_gone"),
+        "set /a TRIES+=1".to_string(),
+        "if %TRIES% GEQ 180 goto mb_gone".to_string(),
+        "ping -n 1 -w 500 127.0.0.1 >nul".to_string(),
+        "goto mb_wait".to_string(),
+        ":mb_gone".to_string(),
+        "rem Wait (max ~30 s) until the installed executable is no longer locked.".to_string(),
+        "set /a TRIES=0".to_string(),
+        ":mb_unlock".to_string(),
+        format!("if not exist {relaunch_q} goto mb_unlocked"),
+        format!(">>{relaunch_q} rem 2>nul && goto mb_unlocked"),
+        "set /a TRIES+=1".to_string(),
+        "if %TRIES% GEQ 60 goto mb_unlocked".to_string(),
+        "ping -n 1 -w 500 127.0.0.1 >nul".to_string(),
+        "goto mb_unlock".to_string(),
+        ":mb_unlocked".to_string(),
+        "rem Silent in-place update: no wizard pages, no prompts.".to_string(),
+        format!("call :log \"running silent installer: {setup_q}\""),
+        format!("start \"\" /wait {setup_q} /S /UPDATE"),
+        "set \"RC=%ERRORLEVEL%\"".to_string(),
+        "call :log \"silent installer exit code %RC%\"".to_string(),
+        "if \"%RC%\"==\"0\" goto mb_installed".to_string(),
+        "rem Silent install failed: show the interactive installer instead of silently vanishing.".to_string(),
+        "call :log \"silent install failed, starting interactive installer\"".to_string(),
+        format!("start \"\" /wait {setup_q}"),
+        "call :log \"interactive installer exit code %ERRORLEVEL%\"".to_string(),
+        ":mb_installed".to_string(),
+        "rem Give the installer a moment to release files, then relaunch.".to_string(),
+        "ping -n 2 127.0.0.1 >nul".to_string(),
+        format!("if exist {relaunch_q} goto mb_relaunch_installed"),
+        format!("if exist {current_q} goto mb_relaunch_current"),
+        format!("call :log \"nothing to relaunch in {install_q}\""),
+        "goto mb_cleanup".to_string(),
+        ":mb_relaunch_installed".to_string(),
+        format!("call :log \"relaunching {relaunch_q}\""),
+        format!("start \"\" /D {install_q} {relaunch_q}"),
+        "goto mb_cleanup".to_string(),
+        ":mb_relaunch_current".to_string(),
+        format!("call :log \"relaunching {current_q}\""),
+        format!("start \"\" {current_q}"),
+        ":mb_cleanup".to_string(),
+        "cd /d \"%TEMP%\"".to_string(),
+        format!("rmdir /s /q {dir_q}"),
+        "call :log \"helper finished\"".to_string(),
+        "exit /b 0".to_string(),
+        "".to_string(),
+        ":log".to_string(),
+        ">>\"%LOG%\" echo [%DATE% %TIME%] %~1".to_string(),
+        "exit /b 0".to_string(),
+        "".to_string(),
+    ];
+    Ok(lines.join("\r\n"))
+}
+
+/// Windows: write the helper script and start it so that it survives MoonBrowser exiting.
+///
+/// MoonBrowser (like most GUI apps started from the shell) can run inside a Windows job object
+/// that terminates all child processes when the browser exits. A helper started as a normal
+/// child is therefore killed together with the browser before it can run the installer.
+/// The helper is started through the WMI provider service, which creates it outside this
+/// process tree and job. If WMI is unavailable, it is started directly with breakaway flags.
 #[cfg(windows)]
 fn spawn_silent_update_helper(setup: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
 
     let setup = setup.canonicalize().unwrap_or_else(|_| setup.to_path_buf());
     let dir = setup.parent().ok_or("Invalid update folder.")?.to_path_buf();
     let current = std::env::current_exe().map_err(|e| e.to_string())?;
-    // Relaunch the installed copy when it exists, otherwise whatever is running now.
-    let installed = dirs::data_local_dir()
-        .map(|d| d.join("MoonBrowser").join("moonbrowser.exe"))
-        .filter(|p| p.is_file())
+    // Relaunch the registered install, else the per-user default folder, else the running exe.
+    let installed = registered_install_exe()
+        .or_else(|| {
+            dirs::data_local_dir()
+                .map(|d| d.join("MoonBrowser").join("moonbrowser.exe"))
+                .filter(|p| p.is_file())
+        })
         .unwrap_or_else(|| current.clone());
-    let clean = |p: &Path| p.to_string_lossy().trim_start_matches(r"\\?\").to_string();
-    let q = |s: String| -> Result<String, String> {
-        if s.contains('"') || s.contains('%') {
-            return Err("Unsupported character in update path.".to_string());
-        }
-        Ok(format!("\"{s}\""))
-    };
-    let setup_q = q(clean(&setup))?;
-    let relaunch_q = q(clean(&installed))?;
-    let current_q = q(clean(&current))?;
-    let dir_q = q(clean(&dir))?;
-    let pid = std::process::id();
-    let script = format!(
-        "@echo off\r\n\
-         setlocal\r\n\
-         rem Wait (max ~20 s) for MoonBrowser (PID {pid}) to exit.\r\n\
-         for /L %%i in (1,1,40) do (\r\n\
-           tasklist /FI \"PID eq {pid}\" /NH 2>nul | find \"{pid}\" >nul || goto mb_gone\r\n\
-           ping -n 1 -w 500 127.0.0.1 >nul\r\n\
-         )\r\n\
-         :mb_gone\r\n\
-         rem Silent in-place update: no wizard pages, no prompts.\r\n\
-         start \"\" /wait {setup_q} /S /UPDATE\r\n\
-         rem Give the installer a moment to release files, then relaunch.\r\n\
-         ping -n 2 127.0.0.1 >nul\r\n\
-         if exist {relaunch_q} (start \"\" {relaunch_q}) else (start \"\" {current_q})\r\n\
-         cd /d \"%TEMP%\"\r\n\
-         rmdir /s /q {dir_q}\r\n\
-         exit\r\n"
-    );
+    let install_dir = installed.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| dir.clone());
+    let script = build_update_helper_script(
+        std::process::id(),
+        &setup,
+        &dir,
+        &installed,
+        &current,
+        &install_dir,
+    )?;
     let script_path = dir.join("apply-update.cmd");
     std::fs::write(&script_path, script).map_err(|e| format!("Could not prepare the update: {e}"))?;
-    std::process::Command::new("cmd.exe")
-        .arg("/D")
-        .arg("/C")
-        .arg(&script_path)
+    let script_s = script_path.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    if script_s.contains(['"', '\'']) {
+        return Err("Unsupported character in update path.".to_string());
+    }
+
+    // 1) Preferred: WMI creates the helper outside this process's job and tree.
+    let ps = format!(
+        "$ErrorActionPreference='SilentlyContinue';\
+         $si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{{ShowWindow=[uint16]0}};\
+         $r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='cmd.exe /D /C \"\"{script_s}\"\"'; ProcessStartupInformation=$si}};\
+         if ($r -and $r.ReturnValue -eq 0) {{ exit 0 }} else {{ exit 1 }}"
+    );
+    let wmi_ok = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &ps])
         .current_dir(std::env::temp_dir())
-        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
-        .spawn()
-        .map_err(|e| format!("Could not start the silent update: {e}"))?;
-    Ok(())
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if wmi_ok {
+        return Ok(());
+    }
+
+    // 2) Fallback: direct child that asks to break away from any job object.
+    let direct = |flags: u32| {
+        std::process::Command::new("cmd.exe")
+            .arg("/D")
+            .arg("/C")
+            .arg(&script_path)
+            .current_dir(std::env::temp_dir())
+            .creation_flags(flags)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+    };
+    if direct(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB).is_ok() {
+        return Ok(());
+    }
+    direct(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+        .map(|_| ())
+        .map_err(|e| format!("Could not start the silent update: {e}"))
 }
+
 
 #[cfg(not(windows))]
 fn spawn_silent_update_helper(_setup: &Path) -> Result<(), String> {
@@ -858,4 +1011,58 @@ mod tests {
         if let Some(d) = path.parent() {
             let _ = std::fs::remove_dir_all(d);
         }
-    }}
+    }
+
+    #[test]
+    fn update_helper_script_waits_installs_checks_and_relaunches() {
+        let dir = Path::new(r"C:\Temp Dir\moonbrowser-update-1.1.29-42");
+        let setup = dir.join("MoonBrowser_1.1.29_x64-setup.exe");
+        let install = Path::new(r"C:\Test User\AppData\Local\MoonBrowser");
+        let exe = install.join("moonbrowser.exe");
+        let s = build_update_helper_script(4242, &setup, dir, &exe, &exe, install).unwrap();
+        // Waits for the exact parent PID, with a bounded loop (no goto out of a block).
+        assert!(s.contains(r#"tasklist /FI "PID eq 4242" /NH 2>nul | find "4242" >nul || goto mb_gone"#));
+        assert!(s.contains("if %TRIES% GEQ 180 goto mb_gone"));
+        // Silent install with exit-code check and interactive fallback.
+        assert!(s.contains(r#"start "" /wait "C:\Temp Dir\moonbrowser-update-1.1.29-42\MoonBrowser_1.1.29_x64-setup.exe" /S /UPDATE"#));
+        assert!(s.contains(r#"set "RC=%ERRORLEVEL%""#));
+        assert!(s.contains(r#"if "%RC%"=="0" goto mb_installed"#));
+        assert!(s.lines().any(|l| l == r#"start "" /wait "C:\Temp Dir\moonbrowser-update-1.1.29-42\MoonBrowser_1.1.29_x64-setup.exe""#), "interactive fallback line missing");
+        // Explicit relaunch of the installed exe, and diagnostics log.
+        assert!(s.contains(r#"start "" /D "C:\Test User\AppData\Local\MoonBrowser" "C:\Test User\AppData\Local\MoonBrowser\moonbrowser.exe""#));
+        assert!(s.contains(r#"set "LOG=%TEMP%\moonbrowser-updater.log""#));
+        // Order: wait -> silent install -> check -> relaunch -> cleanup.
+        let pos = |needle: &str| s.find(needle).unwrap_or_else(|| panic!("missing {needle}"));
+        assert!(pos(":mb_wait") < pos("/S /UPDATE"));
+        assert!(pos("/S /UPDATE") < pos(r#"if "%RC%"=="0""#));
+        assert!(pos(r#"if "%RC%"=="0""#) < pos(":mb_relaunch_installed"));
+        assert!(pos(":mb_relaunch_installed") < pos("rmdir /s /q"));
+        // Every label jumped to exists, and CRLF line endings are used.
+        for label in ["mb_gone", "mb_unlocked", "mb_installed", "mb_relaunch_installed", "mb_relaunch_current", "mb_cleanup", "log"] {
+            assert!(s.contains(&format!("\r\n:{label}\r\n")), "label {label}");
+        }
+        assert!(!s.replace("\r\n", "").contains('\n'));
+    }
+
+    #[test]
+    fn update_helper_script_falls_back_to_running_exe_and_rejects_bad_chars() {
+        let dir = Path::new(r"C:\Temp\upd");
+        let setup = dir.join("setup.exe");
+        let missing = Path::new(r"D:\Apps\Moon Browser\moonbrowser.exe");
+        let current = Path::new(r"D:\Portable Moon\moonbrowser.exe");
+        let s = build_update_helper_script(7, &setup, dir, missing, current, Path::new(r"D:\Apps\Moon Browser")).unwrap();
+        assert!(s.contains(r#"start "" "D:\Portable Moon\moonbrowser.exe""#));
+        assert!(s.contains(r#"if exist "D:\Apps\Moon Browser\moonbrowser.exe" goto mb_relaunch_installed"#));
+        let bad = dir.join("bad%name.exe");
+        assert!(build_update_helper_script(1, &bad, dir, missing, current, dir).is_err());
+        let bang = Path::new(r"C:\a!b");
+        assert!(build_update_helper_script(1, &setup, bang, missing, current, dir).is_err());
+        // Verbatim prefix from canonicalize is stripped.
+        let verb = Path::new(r"\\?\C:\Temp\upd\setup.exe");
+        let s2 = build_update_helper_script(1, verb, dir, missing, current, dir).unwrap();
+        assert!(s2.contains(r#""C:\Temp\upd\setup.exe" /S /UPDATE"#));
+        assert!(!s2.contains(r"\\?\"));
+    }
+
+
+}

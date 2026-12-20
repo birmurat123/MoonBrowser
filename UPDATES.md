@@ -66,3 +66,7 @@ Create a GitHub Release tagged `v<version>` (e.g. `v1.1.6`) and upload these 3 f
 - **HTTPS-only endpoints**: Non-HTTPS update URLs are rejected (except `127.0.0.1` / `localhost` for local testing).
 - **Ghost Window / Proxy isolation**: Update checks are strictly blocked inside Ghost Windows and proxy mode so zero non-Tor traffic ever leaves your device.
 - **Opt-in startup check**: Startup update checks are **OFF by default**; users can check manually in **Settings → Updates** or enable startup checks if they prefer.
+
+## Current Release: v1.1.29 (Windows Auto-Updater Hotfix)
+
+v1.1.29 fixes the Windows in-app update: the update helper now runs outside the browser's process tree, waits for MoonBrowser to close, falls back to the interactive setup if the silent install fails, and relaunches MoonBrowser afterward. Because installed v1.1.27/v1.1.28 copies still use the earlier helper, install v1.1.29 once by running MoonBrowser_1.1.29_x64-setup.exe manually; later in-app updates use the fixed helper. Signed SHA256SUMS.txt and SHA256SUMS.txt.sig are attached to the release as before.

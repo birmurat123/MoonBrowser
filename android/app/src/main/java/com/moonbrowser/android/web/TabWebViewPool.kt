@@ -1,0 +1,942 @@
+package com.moonbrowser.android.web
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.DownloadManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.MutableContextWrapper
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.provider.MediaStore
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.URLUtil
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.ProfileStore
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
+import androidx.webkit.ScriptHandler
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import androidx.webkit.WebViewRenderProcess
+import androidx.webkit.WebViewRenderProcessClient
+import com.moonbrowser.android.adblock.AdBlockEngine
+import com.moonbrowser.android.adblock.PopupGuard
+import com.moonbrowser.android.privacy.BlockCategory
+import com.moonbrowser.android.privacy.PrivacyUtils
+import com.moonbrowser.android.privacy.SafeGuardEngine
+import com.moonbrowser.android.privacy.SafeGuardHit
+import java.io.ByteArrayInputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+interface WebTabCallbacks {
+    fun onPageStarted(tabId: String, url: String)
+    fun onPageFinished(tabId: String, url: String, title: String, canGoBack: Boolean, canGoForward: Boolean)
+    fun onProgressChanged(tabId: String, progress: Int)
+    fun onTitleChanged(tabId: String, title: String)
+    fun onShowCustomView(tabId: String, view: View, callback: WebChromeClient.CustomViewCallback)
+    fun onHideCustomView(tabId: String)
+    fun onResourceBlocked(tabId: String, category: BlockCategory)
+    fun onHttpsBlocked(tabId: String, url: String, host: String)
+    fun onSafeGuardBlocked(tabId: String, url: String, host: String, hit: SafeGuardHit)
+    fun onTabUnresponsive(tabId: String, url: String, title: String)
+    fun onTabResponsive(tabId: String)
+    fun onTabRendererCrashed(tabId: String, url: String, title: String)
+    fun onLoginDetected(tabId: String, incognito: Boolean, origin: String, username: String, password: String)
+    fun onAutofillRequested(tabId: String, origin: String)
+    fun onDownloadStarted(downloadId: Long, filename: String, url: String, tabId: String)
+    fun onFindMatches(activeOrdinal: Int, count: Int)
+    fun isHttpsOnlyEnabled(): Boolean
+    fun isHttpHostAllowed(host: String): Boolean
+    fun isSafeGuardHostAllowed(host: String): Boolean
+    fun isDirectConnectionMode(): Boolean
+    fun isFingerprintingProtected(): Boolean
+    fun isCookieBannerBlockingEnabled(): Boolean
+    fun isTrackingParamStripEnabled(): Boolean
+    fun isAmpRedirectEnabled(): Boolean
+    fun isAutoplayBlocked(): Boolean
+    fun isHoverConverterEnabled(): Boolean
+    fun isForceDarkForHost(host: String): Boolean
+    fun getZoomForHost(host: String): Int
+    fun isTabMuted(tabId: String): Boolean
+    fun isGhostProxyReady(): Boolean
+    fun webrtcAllowedDomains(): Set<String>
+    fun sessionFarbleSeed(): Int
+    /** window.open() from [openerTabId]: create a tab for the popup and return its id (null = block). */
+    fun onPopupTabRequested(openerTabId: String): String?
+    /** window.close() from a script-opened popup tab. */
+    fun onPopupCloseRequested(tabId: String)
+}
+
+class TabWebViewPool(
+    private val appContext: Context,
+    private val adBlock: AdBlockEngine,
+    private val safeGuard: SafeGuardEngine,
+    private val callbacks: WebTabCallbacks,
+    private val userscripts: UserscriptManager? = null
+) {
+    companion object {
+        private val CHROME_VERSION_REGEX = Regex("Chrome/(\\d+)(?:\\.(\\d+\\.\\d+\\.\\d+))?")
+        private val LEADING_VERSION_REGEX = Regex("^(\\d+)(?:\\.(\\d+\\.\\d+\\.\\d+))?")
+
+        fun buildMobileChromeUserAgent(
+            defaultUa: String?,
+            webViewPackageVersion: String? = null
+        ): String {
+            val major = extractChromeMajorVersion(defaultUa, webViewPackageVersion)
+            val isMobile = defaultUa == null || defaultUa.contains("Mobile", ignoreCase = true)
+            val mobileToken = if (isMobile) "Mobile " else ""
+            return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 ${mobileToken}Safari/537.36"
+        }
+
+        fun extractHttpOrigin(rawUrl: String?): String? {
+            if (rawUrl.isNullOrBlank()) return null
+            return try {
+                val u = Uri.parse(rawUrl)
+                val scheme = u.scheme?.lowercase() ?: return null
+                val host = u.host?.takeIf { it.isNotBlank() } ?: return null
+                if (scheme != "http" && scheme != "https") return null
+                val port = if (u.port > 0 && u.port != 80 && u.port != 443) ":${u.port}" else ""
+                "$scheme://$host$port"
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private val RESERVED_DOWNLOAD_NAMES = setOf(
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+        )
+
+        fun isBlockedScheme(rawUrl: String): Boolean {
+            // Strip ASCII control characters and surrounding whitespace to prevent scheme smuggling
+            val sb = StringBuilder(rawUrl.length)
+            for (ch in rawUrl) {
+                if (ch.code > 0x20) sb.append(ch.lowercaseChar())
+            }
+            val l = sb.toString()
+            return l.startsWith("file:") ||
+                l.startsWith("content:") ||
+                l.startsWith("javascript:") ||
+                l.startsWith("vbscript:") ||
+                l.startsWith("intent:") ||
+                l.startsWith("android-app:") ||
+                l.startsWith("data:text/html") ||
+                l.startsWith("data:application/xhtml") ||
+                l.startsWith("data:image/svg+xml")
+        }
+
+        fun sanitizeDownloadFilename(raw: String): String {
+            var leaf = raw.substringAfterLast('/').substringAfterLast('\\')
+            // Strip drive-letter prefixes such as "C:secret.txt" for cross-platform safety
+            if (leaf.length >= 2 && leaf[0].isLetter() && leaf[1] == ':') {
+                leaf = leaf.substring(2)
+            }
+            val sb = StringBuilder(leaf.length)
+            for (ch in leaf) {
+                val code = ch.code
+                if (Character.isISOControl(ch) ||
+                    code in 0x202A..0x202E ||
+                    code in 0x2066..0x2069 ||
+                    code == 0x200E || code == 0x200F || code == 0xFEFF ||
+                    ch == '<' || ch == '>' || ch == ':' || ch == '"' ||
+                    ch == '/' || ch == '\\' || ch == '|' || ch == '?' || ch == '*'
+                ) continue
+                sb.append(ch)
+            }
+            val trimmed = sb.toString().trim { it.isWhitespace() || it == '.' }
+            var safe = if (trimmed.isEmpty() || trimmed == "..") "download" else trimmed
+
+            // Cap length at 180 chars while preserving extension (up to 16 chars)
+            val maxLen = 180
+            if (safe.length > maxLen) {
+                val dot = safe.lastIndexOf('.')
+                val extLen = if (dot >= 0) safe.length - dot else 0
+                safe = if (dot > 0 && extLen in 2..16) {
+                    val ext = safe.substring(dot)
+                    val keep = (maxLen - extLen).coerceAtLeast(0)
+                    val stem = safe.substring(0, minOf(dot, keep)).trimEnd { it.isWhitespace() || it == '.' }
+                    if (stem.isEmpty()) "download$ext" else "$stem$ext"
+                } else {
+                    safe.take(maxLen).trimEnd { it.isWhitespace() || it == '.' }.ifEmpty { "download" }
+                }
+            }
+
+            val stemUpper = safe.substringBefore('.').trim().uppercase()
+            if (stemUpper in RESERVED_DOWNLOAD_NAMES) {
+                safe = "_$safe"
+            }
+            return safe
+        }
+
+        fun extractChromeMajorVersion(
+            defaultUa: String?,
+            webViewPackageVersion: String? = null
+        ): String {
+            val fromUa = defaultUa?.let { CHROME_VERSION_REGEX.find(it)?.groupValues?.getOrNull(1) }
+            if (!fromUa.isNullOrEmpty()) return fromUa
+            val fromPkg = webViewPackageVersion?.trim()
+                ?.let { LEADING_VERSION_REGEX.find(it)?.groupValues?.getOrNull(1) }
+            if (!fromPkg.isNullOrEmpty()) return fromPkg
+            return "134"
+        }
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val revocationExecutor = Executors.newSingleThreadExecutor()
+    private val activeViews = HashMap<String, WebView>()
+    private val hungRenderers = ConcurrentHashMap<String, WebViewRenderProcess>()
+    private val ghostTabIds = ConcurrentHashMap.newKeySet<String>()
+    private val docStartHandlers = HashMap<String, ScriptHandler>()
+    private val contextWrappers = HashMap<String, MutableContextWrapper>()
+    private val savedBundles = HashMap<String, Bundle>()
+    private val tabCurrentUrls = ConcurrentHashMap<String, String>()
+    private val popupOpenerUrls = ConcurrentHashMap<String, String>()
+
+    fun applyProxyOverride(mode: String, host: String, port: Int): Boolean {
+        return try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return false
+            val ctrl = ProxyController.getInstance()
+            val cleanHost = host.trim()
+            if (mode == "off" || cleanHost.isBlank() || port <= 0) {
+                ctrl.clearProxyOverride({ it.run() }, {})
+                true
+            } else {
+                val proxyUrl = when (mode.lowercase()) {
+                    "socks5" -> "socks5://$cleanHost:$port"
+                    "http" -> "http://$cleanHost:$port"
+                    else -> return false
+                }
+                val cfg = ProxyConfig.Builder()
+                    .addProxyRule(proxyUrl)
+                    .addBypassRule("127.0.0.1")
+                    .addBypassRule("localhost")
+                    .build()
+                ctrl.setProxyOverride(cfg, { it.run() }, {})
+                true
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun attachDocumentStartPrivacyScript(tabId: String, wv: WebView, isGhost: Boolean = tabId in ghostTabIds) {
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                docStartHandlers.remove(tabId)?.remove()
+                val script = BrowserScripts.buildPrivacyShieldScript(
+                    sessionSeed = callbacks.sessionFarbleSeed(),
+                    fpOn = callbacks.isFingerprintingProtected(),
+                    cookieOn = callbacks.isCookieBannerBlockingEnabled(),
+                    stripOn = callbacks.isTrackingParamStripEnabled(),
+                    ampOn = callbacks.isAmpRedirectEnabled(),
+                    disabledDomains = adBlock.disabledDomainsSnapshot(),
+                    webrtcAllowedDomains = callbacks.webrtcAllowedDomains(),
+                    isGhost = isGhost
+                )
+                docStartHandlers[tabId] = WebViewCompat.addDocumentStartJavaScript(wv, script, setOf("*"))
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun refreshDocumentStartScripts(reloadTabId: String? = null) {
+        for ((tid, wv) in activeViews) {
+            attachDocumentStartPrivacyScript(tid, wv)
+            if (tid == reloadTabId) {
+                wv.reload()
+            }
+        }
+    }
+
+    fun hasView(tabId: String): Boolean = activeViews.containsKey(tabId)
+    fun activeWebViewCount(): Int = activeViews.size
+
+    fun detachActivityContext() {
+        for (wrapper in contextWrappers.values) {
+            wrapper.baseContext = appContext
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun getOrCreate(tabId: String, url: String, incognito: Boolean, uiContext: Context? = null, isGhost: Boolean = false): WebView {
+        if (isGhost) ghostTabIds.add(tabId)
+        activeViews[tabId]?.let { existing ->
+            if (uiContext != null) {
+                contextWrappers[tabId]?.baseContext = uiContext
+            }
+            return existing
+        }
+
+        val wrapper = MutableContextWrapper(uiContext ?: appContext)
+        contextWrappers[tabId] = wrapper
+
+        val wv = WebView(wrapper).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(Color.parseColor("#0B0D14"))
+        }
+
+        val effectiveIncognito = incognito || isGhost
+        if (effectiveIncognito) {
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    WebViewCompat.setProfile(wv, if (isGhost) "Ghost" else "Incognito")
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        val pkgVersion = try {
+            WebViewCompat.getCurrentWebViewPackage(appContext)?.versionName
+        } catch (_: Throwable) {
+            null
+        }
+        wv.settings.apply {
+            val rawUa = userAgentString
+            val majorVer = extractChromeMajorVersion(rawUa, pkgVersion)
+            val fullVer = pkgVersion?.takeIf { it.startsWith("$majorVer.") } ?: "$majorVer.0.0.0"
+            val isMobile = rawUa == null || rawUa.contains("Mobile", ignoreCase = true)
+            userAgentString = buildMobileChromeUserAgent(rawUa, pkgVersion)
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+                    val brands = listOf(
+                        UserAgentMetadata.BrandVersion.Builder()
+                            .setBrand("Chromium").setMajorVersion(majorVer).setFullVersion(fullVer).build(),
+                        UserAgentMetadata.BrandVersion.Builder()
+                            .setBrand("Google Chrome").setMajorVersion(majorVer).setFullVersion(fullVer).build(),
+                        UserAgentMetadata.BrandVersion.Builder()
+                            .setBrand("Not:A-Brand").setMajorVersion("24").setFullVersion("24.0.0.0").build()
+                    )
+                    val meta = UserAgentMetadata.Builder()
+                        .setBrandVersionList(brands)
+                        .setFullVersion(fullVer)
+                        .setPlatform("Android")
+                        .setPlatformVersion("${Build.VERSION.RELEASE}.0.0")
+                        .setMobile(isMobile)
+                        .setModel("")
+                        .build()
+                    WebSettingsCompat.setUserAgentMetadata(this, meta)
+                }
+            } catch (_: Throwable) {
+            }
+            // Strip X-Requested-With app-identity leakage header when supported
+            try {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                    WebSettingsCompat.setRequestedWithHeaderOriginAllowList(this, emptySet())
+                }
+            } catch (_: Throwable) {
+            }
+            javaScriptEnabled = true
+            domStorageEnabled = !effectiveIncognito
+            databaseEnabled = !effectiveIncognito
+            allowFileAccess = false
+            allowContentAccess = false
+            @Suppress("DEPRECATION")
+            allowFileAccessFromFileURLs = false
+            @Suppress("DEPRECATION")
+            allowUniversalAccessFromFileURLs = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            // Real popups (OAuth / sign-in) need multi-window support so window.opener survives;
+            // onCreateWindow only honors user-gesture popups (popup blocker).
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = true
+            safeBrowsingEnabled = true
+            mediaPlaybackRequiresUserGesture = callbacks.isAutoplayBlocked()
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            cacheMode = if (effectiveIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+            if (effectiveIncognito) {
+                @Suppress("DEPRECATION")
+                saveFormData = false
+            }
+        }
+
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, false)
+
+        // Inject Privacy Shield (WebRTC block + session+site farbling + storage-access block)
+        // at document start in ALL frames before any page JS runs!
+        attachDocumentStartPrivacyScript(tabId, wv, isGhost)
+
+        wv.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            mainHandler.post { callbacks.onFindMatches(activeMatchOrdinal, numberOfMatches) }
+        }
+
+        wv.addJavascriptInterface(object {
+            @JavascriptInterface
+            fun onLoginSubmit(origin: String, username: String, password: String) {
+                // Security: ALWAYS derive authentic origin from native tracked WebView URL, never trust JS string
+                val nativeOrigin = extractHttpOrigin(tabCurrentUrls[tabId]) ?: return
+                if (password.isNotBlank()) {
+                    mainHandler.post {
+                        callbacks.onLoginDetected(tabId, incognito, nativeOrigin, username, password)
+                    }
+                }
+            }
+
+            @JavascriptInterface
+            fun onAutofillReady(origin: String) {
+                // Security: prevent cross-origin credential spoofing via native URL origin verification
+                val nativeOrigin = extractHttpOrigin(tabCurrentUrls[tabId]) ?: return
+                mainHandler.post {
+                    callbacks.onAutofillRequested(tabId, nativeOrigin)
+                }
+            }
+
+            @JavascriptInterface
+            fun onFingerprintBlocked(api: String) {
+                mainHandler.post {
+                    callbacks.onResourceBlocked(tabId, BlockCategory.FINGERPRINTER)
+                }
+            }
+
+            @JavascriptInterface
+            fun onCookieBannerBlocked() {
+                mainHandler.post {
+                    callbacks.onResourceBlocked(tabId, BlockCategory.COOKIE_BANNER)
+                }
+            }
+        }, "MoonVaultBridge")
+
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                callbacks.onProgressChanged(tabId, newProgress)
+            }
+
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                if (!title.isNullOrBlank()) {
+                    callbacks.onTitleChanged(tabId, title)
+                }
+            }
+
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view != null && callback != null) {
+                    callbacks.onShowCustomView(tabId, view, callback)
+                } else {
+                    super.onShowCustomView(view, callback)
+                }
+            }
+
+            override fun onHideCustomView() {
+                callbacks.onHideCustomView(tabId)
+                super.onHideCustomView()
+            }
+
+            override fun onCreateWindow(view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?): Boolean {
+                if (!isUserGesture || resultMsg == null) return false
+                val transport = resultMsg.obj as? WebView.WebViewTransport ?: return false
+                val popupId = callbacks.onPopupTabRequested(tabId) ?: return false
+                popupOpenerUrls[popupId] = tabCurrentUrls[tabId].orEmpty()
+                // Same profile / cookie jar (and Ghost proxy) as the opener; WebView keeps window.opener.
+                val popup = getOrCreate(popupId, "", incognito, contextWrappers[tabId]?.baseContext, tabId in ghostTabIds)
+                transport.webView = popup
+                resultMsg.sendToTarget()
+                return true
+            }
+
+            override fun onCloseWindow(window: WebView?) {
+                mainHandler.post { callbacks.onPopupCloseRequested(tabId) }
+            }
+        }
+
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val targetUrl = request?.url?.toString() ?: return false
+                if (isBlockedScheme(targetUrl)) {
+                    return true
+                }
+                val openerUrl = popupOpenerUrls.remove(tabId)
+                if (openerUrl != null && PopupGuard.shouldBlockPopup(targetUrl, openerUrl, adBlock)) {
+                    mainHandler.post { callbacks.onPopupCloseRequested(tabId) }
+                    return true
+                }
+                // Ghost Tab fail-closed: NEVER navigate directly if proxy/Tor is not ready
+                if (tabId in ghostTabIds && !callbacks.isGhostProxyReady()) {
+                    return true
+                }
+                if (targetUrl.startsWith("http://", ignoreCase = true) ||
+                    targetUrl.startsWith("https://", ignoreCase = true)
+                ) {
+                    val sgHost = AdBlockEngine.extractHost(targetUrl)
+                    if (sgHost.isNotEmpty() && !callbacks.isSafeGuardHostAllowed(sgHost)) {
+                        val hit = safeGuard.checkNavigation(targetUrl)
+                        if (hit != null) {
+                            callbacks.onSafeGuardBlocked(tabId, targetUrl, sgHost, hit)
+                            return true
+                        }
+                        if (targetUrl.startsWith("https://", ignoreCase = true)) {
+                            scheduleRevocationCheckIfDirect(tabId, targetUrl)
+                        }
+                    }
+                    if (adBlock.isActiveForUrl(targetUrl)) {
+                        val cleaned = PrivacyUtils.sanitizeNavigationUrl(
+                            targetUrl,
+                            callbacks.isTrackingParamStripEnabled(),
+                            callbacks.isAmpRedirectEnabled()
+                        )
+                        if (cleaned != targetUrl && view != null) {
+                            loadUrlChecked(tabId, view, cleaned)
+                            return true
+                        }
+                    }
+                }
+                if (targetUrl.startsWith("http://", ignoreCase = true) && callbacks.isHttpsOnlyEnabled()) {
+                    val host = AdBlockEngine.extractHost(targetUrl)
+                    if (!callbacks.isHttpHostAllowed(host)) {
+                        callbacks.onHttpsBlocked(tabId, targetUrl, host)
+                        return true
+                    }
+                }
+                return false
+            }
+
+            override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: Bitmap?) {
+                val u = pageUrl ?: return
+                tabCurrentUrls[tabId] = u
+                callbacks.onPageStarted(tabId, u)
+                if (adBlock.isActiveForUrl(u)) {
+                    // Fallback if WebView runtime doesn't support DOCUMENT_START_SCRIPT
+                    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                        val privJs = BrowserScripts.buildPrivacyShieldScript(
+                            sessionSeed = callbacks.sessionFarbleSeed(),
+                            fpOn = callbacks.isFingerprintingProtected(),
+                            cookieOn = callbacks.isCookieBannerBlockingEnabled(),
+                            stripOn = callbacks.isTrackingParamStripEnabled(),
+                            ampOn = callbacks.isAmpRedirectEnabled(),
+                            disabledDomains = adBlock.disabledDomainsSnapshot(),
+                            webrtcAllowedDomains = callbacks.webrtcAllowedDomains()
+                        )
+                        view?.evaluateJavascript(privJs, null)
+                    }
+                    view?.evaluateJavascript(BrowserScripts.GOOGLE_PROMO_BLOCK_SCRIPT, null)
+                    view?.evaluateJavascript(BrowserScripts.YOUTUBE_ADBLOCK_SCRIPT, null)
+                }
+            }
+
+            override fun onPageFinished(view: WebView?, pageUrl: String?) {
+                val u = pageUrl ?: return
+                tabCurrentUrls[tabId] = u
+                val title = view?.title?.ifBlank { u } ?: u
+                callbacks.onPageFinished(
+                    tabId,
+                    u,
+                    title,
+                    view?.canGoBack() ?: false,
+                    view?.canGoForward() ?: false
+                )
+                val host = AdBlockEngine.extractHost(u)
+                if (host.isNotEmpty()) {
+                    view?.settings?.textZoom = callbacks.getZoomForHost(host)
+                    if (callbacks.isForceDarkForHost(host)) {
+                        view?.evaluateJavascript(BrowserScripts.buildForceDarkJs(true), null)
+                    }
+                }
+                if (adBlock.isActiveForUrl(u)) {
+                    val sels = adBlock.cosmeticSelectorsForUrl(u)
+                    val cosJs = BrowserScripts.buildCosmeticInjectJs(sels)
+                    if (cosJs.isNotEmpty()) view?.evaluateJavascript(cosJs, null)
+                    view?.evaluateJavascript(BrowserScripts.GOOGLE_PROMO_BLOCK_SCRIPT, null)
+                    view?.evaluateJavascript(BrowserScripts.YOUTUBE_ADBLOCK_SCRIPT, null)
+                }
+                if (callbacks.isHoverConverterEnabled()) {
+                    view?.evaluateJavascript(BrowserScripts.HOVER_CONVERTER_SCRIPT, null)
+                }
+                if (callbacks.isTabMuted(tabId)) {
+                    view?.evaluateJavascript(BrowserScripts.buildMuteMediaJs(true), null)
+                }
+                if (!incognito && userscripts != null && userscripts.hasEnabledScripts()) {
+                    for (usJs in userscripts.scriptsForUrl(u, false)) {
+                        view?.evaluateJavascript(usJs, null)
+                    }
+                }
+                view?.evaluateJavascript(BrowserScripts.PASSWORD_BRIDGE_SCRIPT, null)
+            }
+
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                val reqUrl = request?.url?.toString() ?: return null
+                // Defense-in-depth: block file:// and content:// subresources from web content
+                if (reqUrl.startsWith("file:", ignoreCase = true) || reqUrl.startsWith("content:", ignoreCase = true)) {
+                    return emptyBlockedResponse()
+                }
+                // Ghost Tab fail-closed: block ALL network requests if Tor/proxy is not ready
+                if (tabId in ghostTabIds && !callbacks.isGhostProxyReady()) {
+                    return emptyBlockedResponse()
+                }
+                val isMain = request.isForMainFrame
+                val pageUrl = tabCurrentUrls[tabId] ?: reqUrl
+
+                if (!isMain && pageUrl.startsWith("https://") && reqUrl.startsWith("http://")) {
+                    return emptyBlockedResponse()
+                }
+
+                val cat = adBlock.checkRequest(reqUrl, pageUrl, isMain)
+                if (cat != null) {
+                    mainHandler.post { callbacks.onResourceBlocked(tabId, cat) }
+                    return emptyBlockedResponse()
+                }
+                return null
+            }
+
+            override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                val url = tabCurrentUrls[tabId] ?: view?.url.orEmpty()
+                val title = view?.title.orEmpty()
+                mainHandler.post {
+                    activeViews.remove(tabId)?.let { dead ->
+                        try {
+                            (dead.parent as? ViewGroup)?.removeView(dead)
+                            dead.destroy()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                    docStartHandlers.remove(tabId)
+                    hungRenderers.remove(tabId)
+                    callbacks.onTabRendererCrashed(tabId, url, title)
+                }
+                // Return true so Android never crashes the whole MoonBrowser process!
+                return true
+            }
+        }
+
+        // Native zero-polling Android WebView hung-tab detection (no telemetry)
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_CLIENT_BASIC_USAGE)) {
+                WebViewCompat.setWebViewRenderProcessClient(wv, object : WebViewRenderProcessClient() {
+                    override fun onRenderProcessUnresponsive(view: WebView, renderer: WebViewRenderProcess?) {
+                        if (renderer != null) hungRenderers[tabId] = renderer
+                        val url = tabCurrentUrls[tabId] ?: view.url.orEmpty()
+                        val title = view.title.orEmpty()
+                        mainHandler.post { callbacks.onTabUnresponsive(tabId, url, title) }
+                    }
+
+                    override fun onRenderProcessResponsive(view: WebView, renderer: WebViewRenderProcess?) {
+                        hungRenderers.remove(tabId)
+                        mainHandler.post { callbacks.onTabResponsive(tabId) }
+                    }
+                })
+            }
+        } catch (_: Throwable) {
+        }
+
+        wv.setDownloadListener { dlUrl, userAgent, contentDisposition, mimetype, _ ->
+            try {
+                // Only allow http/https downloads (block file://, content://, javascript:) and respect Ghost fail-closed
+                if (!dlUrl.startsWith("http://", ignoreCase = true) && !dlUrl.startsWith("https://", ignoreCase = true)) {
+                    return@setDownloadListener
+                }
+                if (tabId in ghostTabIds && !callbacks.isGhostProxyReady()) {
+                    return@setDownloadListener
+                }
+                val rawName = URLUtil.guessFileName(dlUrl, contentDisposition, mimetype)
+                val filename = sanitizeDownloadFilename(rawName)
+                val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                val req = DownloadManager.Request(Uri.parse(dlUrl)).apply {
+                    setMimeType(mimetype)
+                    addRequestHeader("User-Agent", userAgent)
+                    setTitle(filename)
+                    setDescription("Downloading via MoonBrowser")
+                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
+                }
+                val id = dm.enqueue(req)
+                callbacks.onDownloadStarted(id, filename, dlUrl, tabId)
+            } catch (_: Exception) {
+            }
+        }
+
+        activeViews[tabId] = wv
+
+        val saved = savedBundles.remove(tabId)
+        if (saved != null) {
+            wv.restoreState(saved)
+        } else if (url.isNotBlank() && url != "moon://newtab") {
+            loadUrlChecked(tabId, wv, url)
+        }
+        return wv
+    }
+
+    fun navigate(tabId: String, url: String) {
+        if (url == "moon://newtab") return
+        val wv = activeViews[tabId] ?: return
+        loadUrlChecked(tabId, wv, url)
+    }
+
+    private fun loadUrlChecked(tabId: String, wv: WebView, rawUrl: String) {
+        if (isBlockedScheme(rawUrl)) return
+        if (tabId in ghostTabIds && !callbacks.isGhostProxyReady()) return
+        val url = if (adBlock.isActiveForUrl(rawUrl) && (rawUrl.startsWith("http://") || rawUrl.startsWith("https://"))) {
+            PrivacyUtils.sanitizeNavigationUrl(
+                rawUrl,
+                callbacks.isTrackingParamStripEnabled(),
+                callbacks.isAmpRedirectEnabled()
+            )
+        } else {
+            rawUrl
+        }
+        if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+            val sgHost = AdBlockEngine.extractHost(url)
+            if (sgHost.isNotEmpty() && !callbacks.isSafeGuardHostAllowed(sgHost)) {
+                val hit = safeGuard.checkNavigation(url)
+                if (hit != null) {
+                    callbacks.onSafeGuardBlocked(tabId, url, sgHost, hit)
+                    return
+                }
+                if (url.startsWith("https://", ignoreCase = true)) {
+                    scheduleRevocationCheckIfDirect(tabId, url)
+                }
+            }
+        }
+        if (url.startsWith("http://", ignoreCase = true) && callbacks.isHttpsOnlyEnabled()) {
+            val host = AdBlockEngine.extractHost(url)
+            if (!callbacks.isHttpHostAllowed(host)) {
+                callbacks.onHttpsBlocked(tabId, url, host)
+                return
+            }
+        }
+        tabCurrentUrls[tabId] = url
+        val isGhost = tabId in ghostTabIds
+        if (isGhost) {
+            wv.loadUrl(url, mapOf("Sec-GPC" to "1", "Accept-Language" to "en-US,en;q=0.9"))
+        } else if (adBlock.isActiveForUrl(url)) {
+            wv.loadUrl(url, mapOf("Sec-GPC" to "1"))
+        } else {
+            wv.loadUrl(url)
+        }
+    }
+
+    private fun scheduleRevocationCheckIfDirect(tabId: String, url: String) {
+        if (tabId in ghostTabIds || !callbacks.isDirectConnectionMode()) return
+        val claim = safeGuard.claimRevocationCheck(url) ?: return
+        val (revHost, revPort, revKey) = claim
+        revocationExecutor.execute {
+            val revoked = safeGuard.runRevocationCheckBlocking(revHost, revPort, revKey)
+            if (revoked && !callbacks.isSafeGuardHostAllowed(revHost)) {
+                val hit = SafeGuardHit(
+                    kind = "revoked_cert",
+                    title = "Certificate Revoked (Unsafe Connection)",
+                    detail = "The TLS certificate for $revHost has been revoked by its Certificate Authority (verified via live OCSP/CRL check).",
+                    code = "ERR_CERT_REVOKED"
+                )
+                mainHandler.post {
+                    val wv = activeViews[tabId]
+                    val curUrl = tabCurrentUrls[tabId] ?: wv?.url.orEmpty()
+                    if (AdBlockEngine.extractHost(curUrl) == revHost || curUrl.isEmpty()) {
+                        wv?.stopLoading()
+                        wv?.loadUrl("about:blank")
+                    }
+                    callbacks.onSafeGuardBlocked(tabId, url, revHost, hit)
+                }
+            }
+        }
+    }
+
+    fun goBack(tabId: String) { activeViews[tabId]?.let { if (it.canGoBack()) it.goBack() } }
+    fun goForward(tabId: String) { activeViews[tabId]?.let { if (it.canGoForward()) it.goForward() } }
+    fun reload(tabId: String) { activeViews[tabId]?.reload() }
+    fun stop(tabId: String) { activeViews[tabId]?.stopLoading() }
+
+    fun terminateHungRenderer(tabId: String) {
+        try {
+            hungRenderers.remove(tabId)?.terminate()
+        } catch (_: Throwable) {
+        }
+        docStartHandlers.remove(tabId)?.remove()
+        contextWrappers.remove(tabId)
+        popupOpenerUrls.remove(tabId)
+        tabCurrentUrls.remove(tabId)
+        activeViews.remove(tabId)?.let { dead ->
+            try {
+                dead.stopLoading()
+                dead.onPause()
+                (dead.parent as? ViewGroup)?.removeView(dead)
+                dead.destroy()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    fun recreateTab(tabId: String, url: String, incognito: Boolean, isGhost: Boolean) {
+        terminateHungRenderer(tabId)
+        if (url.isNotBlank() && url != "moon://newtab") {
+            getOrCreate(tabId, url, incognito, isGhost = isGhost)
+        }
+    }
+    fun setZoom(tabId: String, zoomPercent: Int) { activeViews[tabId]?.settings?.textZoom = zoomPercent.coerceIn(50, 200) }
+    fun setForceDark(tabId: String, enable: Boolean) { activeViews[tabId]?.evaluateJavascript(BrowserScripts.buildForceDarkJs(enable), null) }
+    fun setMuted(tabId: String, muted: Boolean) { activeViews[tabId]?.evaluateJavascript(BrowserScripts.buildMuteMediaJs(muted), null) }
+    fun toggleReaderMode(tabId: String) { activeViews[tabId]?.evaluateJavascript(BrowserScripts.READER_MODE_TOGGLE_JS, null) }
+    fun findInPage(tabId: String, query: String) {
+        val wv = activeViews[tabId] ?: return
+        if (query.isBlank()) wv.clearMatches() else wv.findAllAsync(query)
+    }
+    fun findNext(tabId: String, forward: Boolean) { activeViews[tabId]?.findNext(forward) }
+    fun clearFind(tabId: String) { activeViews[tabId]?.clearMatches() }
+
+    fun printPage(tabId: String, activity: Activity) {
+        val wv = activeViews[tabId] ?: return
+        val pm = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+        val jobName = "MoonBrowser - ${wv.title ?: "Page"}"
+        val adapter = wv.createPrintDocumentAdapter(jobName)
+        pm.print(jobName, adapter, PrintAttributes.Builder().build())
+    }
+
+    fun captureScreenshotToGallery(tabId: String, fullPage: Boolean): Boolean {
+        val wv = activeViews[tabId] ?: return false
+        return try {
+            val width = wv.width.coerceAtLeast(1)
+            val height = if (fullPage) {
+                (wv.contentHeight * wv.scale).toInt().coerceIn(wv.height.coerceAtLeast(1), 8000)
+            } else {
+                wv.height.coerceAtLeast(1)
+            }
+            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            if (fullPage) {
+                val oldY = wv.scrollY
+                wv.scrollTo(0, 0)
+                wv.draw(canvas)
+                wv.scrollTo(0, oldY)
+            } else {
+                canvas.translate(0f, -wv.scrollY.toFloat())
+                wv.draw(canvas)
+            }
+            val filename = "MoonBrowser_${System.currentTimeMillis()}.png"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MoonBrowser")
+            }
+            val uri = appContext.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return false
+            appContext.contentResolver.openOutputStream(uri)?.use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            bmp.recycle()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun autofill(tabId: String, username: String, password: String) {
+        val js = BrowserScripts.buildAutofillJs(username, password)
+        activeViews[tabId]?.evaluateJavascript(js, null)
+    }
+
+    fun sleepTab(tabId: String) {
+        docStartHandlers.remove(tabId)?.remove()
+        val wv = activeViews.remove(tabId) ?: return
+        contextWrappers.remove(tabId)
+        val bundle = Bundle()
+        wv.saveState(bundle)
+        savedBundles[tabId] = bundle
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        wv.stopLoading()
+        wv.onPause()
+        wv.destroy()
+    }
+
+    fun destroyTab(
+        tabId: String,
+        wasIncognito: Boolean,
+        anyIncognitoRemaining: Boolean,
+        wasGhost: Boolean = false,
+        anyGhostRemaining: Boolean = false
+    ) {
+        docStartHandlers.remove(tabId)?.remove()
+        val trackedGhost = ghostTabIds.remove(tabId)
+        val effectiveGhost = wasGhost || trackedGhost
+        val effectiveIncognito = wasIncognito || effectiveGhost
+        savedBundles.remove(tabId)
+        tabCurrentUrls.remove(tabId)
+        popupOpenerUrls.remove(tabId)
+        hungRenderers.remove(tabId)
+        contextWrappers.remove(tabId)
+        activeViews.remove(tabId)?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.stopLoading()
+            if (effectiveIncognito) {
+                wv.clearCache(true)
+                wv.clearHistory()
+                wv.clearFormData()
+            }
+            wv.onPause()
+            wv.destroy()
+        }
+        if (effectiveGhost && !anyGhostRemaining && ghostTabIds.isEmpty()) {
+            clearIsolatedProfile("Ghost")
+        }
+        if (wasIncognito && !effectiveGhost && !anyIncognitoRemaining) {
+            clearIsolatedProfile("Incognito")
+        }
+    }
+
+    private fun clearIsolatedProfile(profileName: String) {
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                ProfileStore.getInstance().deleteProfile(profileName)
+                return
+            }
+        } catch (_: Exception) {
+        }
+        // Only clear global WebStorage if no normal tabs are active so normal tabs are never wiped.
+        if (activeViews.isEmpty()) {
+            try {
+                WebStorage.getInstance().deleteAllData()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun destroyAll() {
+        for (h in docStartHandlers.values) h.remove()
+        docStartHandlers.clear()
+        for (wv in activeViews.values) {
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.stopLoading()
+            wv.onPause()
+            wv.destroy()
+        }
+        activeViews.clear()
+        contextWrappers.clear()
+        savedBundles.clear()
+        ghostTabIds.clear()
+        tabCurrentUrls.clear()
+        popupOpenerUrls.clear()
+        hungRenderers.clear()
+    }
+
+    private fun emptyBlockedResponse(): WebResourceResponse =
+        WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+}

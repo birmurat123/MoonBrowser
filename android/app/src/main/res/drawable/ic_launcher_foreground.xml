@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crescent moon -->
+    <path
+        android:fillColor="#E2E8FF"
+        android:pathData="M56,28 C41.6,28 30,39.6 30,54 C30,68.4 41.6,80 56,80 C65.8,80 74.3,74.6 78.7,66.6 C75.2,68.1 71.3,69 67.2,69 C53.4,69 42.2,57.8 42.2,44 C42.2,37.8 44.5,32.1 48.3,27.7 C50.8,27.9 53.4,28 56,28 Z" />
+    <!-- Sparkle star -->
+    <path
+        android:fillColor="#93A0FF"
+        android:pathData="M72,34 L73.8,38.2 L78,40 L73.8,41.8 L72,46 L70.2,41.8 L66,40 L70.2,38.2 Z" />
+</vector>

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=MoonBrowser
+Comment=Fast, dark, lightweight privacy browser
+Exec=moonbrowser %U
+Icon=moonbrowser
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;application/xhtml+xml;
+StartupNotify=true
+StartupWMClass=moonbrowser

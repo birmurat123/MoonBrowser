@@ -1,0 +1,15 @@
+{
+  "name": "moonbrowser-windows",
+  "version": "1.1.28",
+  "author": "birmurat",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "build": "tauri build",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

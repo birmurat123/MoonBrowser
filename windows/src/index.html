@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MoonBrowser</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="chrome-top">
+    <!-- Merged Title + Tab Strip (single compact top row) -->
+    <div id="tab-bar">
+      <button id="btn-moon-menu" class="moon-menu-btn" title="MoonBrowser Menu" aria-label="MoonBrowser Menu">
+        <svg viewBox="0 0 18 18" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M13.9 11.4A6.2 6.2 0 0 1 6.6 4.1a6.2 6.2 0 1 0 7.3 7.3Z" fill="currentColor"/>
+        </svg>
+      </button>
+
+      <button id="btn-workspace" class="ws-pill-btn hidden" title="Workspaces" aria-label="Workspaces"></button>
+
+      <span id="ghost-badge" class="ghost-badge hidden" title="Ghost Window — Routed via Tor, WebRTC disabled, zero persistent storage">👻 Ghost · Tor</span>
+
+      <div id="tabs-list" role="tablist" aria-label="Open tabs"></div>
+
+      <button id="btn-new-tab" class="tab-action-btn" title="New Tab (Ctrl+T)" aria-label="New Tab">
+        <svg viewBox="0 0 14 14" width="12" height="12" fill="none" aria-hidden="true">
+          <path d="M7 2.2v9.6M2.2 7h9.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+
+      <button id="btn-new-incognito" class="tab-action-btn incognito-btn" title="New Private Tab (Ctrl+Shift+N)" aria-label="New Private Tab">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" aria-hidden="true">
+          <path d="M2 7.5h12M4.3 7.5l1.1-3.3a1 1 0 0 1 .95-.7h3.3a1 1 0 0 1 .95.7l1.1 3.3" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="5.4" cy="10.8" r="1.8" stroke="currentColor" stroke-width="1.25"/>
+          <circle cx="10.6" cy="10.8" r="1.8" stroke="currentColor" stroke-width="1.25"/>
+          <path d="M7.2 10.6h1.6" stroke="currentColor" stroke-width="1.25"/>
+        </svg>
+      </button>
+
+      <div id="tab-drag-spacer" aria-hidden="true">
+        <span id="vertical-title-brand" class="hidden">MoonBrowser</span>
+      </div>
+
+      <div id="win-controls">
+        <button id="btn-win-min" class="win-btn" title="Minimize" aria-label="Minimize">
+          <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+            <path d="M0 5h10" stroke="currentColor" stroke-width="1"/>
+          </svg>
+        </button>
+        <button id="btn-win-max" class="win-btn" title="Maximize" aria-label="Maximize">
+          <svg class="icon-maximize" viewBox="0 0 10 10" width="10" height="10" fill="none" aria-hidden="true">
+            <rect x="0.5" y="0.5" width="9" height="9" stroke="currentColor" stroke-width="1"/>
+          </svg>
+          <svg class="icon-restore" viewBox="0 0 10 10" width="10" height="10" fill="none" aria-hidden="true">
+            <rect x="0.5" y="2.5" width="7" height="7" stroke="currentColor" stroke-width="1"/>
+            <path d="M2.5 2.5V0.5h7v7h-2" stroke="currentColor" stroke-width="1"/>
+          </svg>
+        </button>
+        <button id="btn-win-close" class="win-btn win-btn-close" title="Close" aria-label="Close">
+          <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true">
+            <path d="M0.5 0.5l9 9M9.5 0.5l-9 9" stroke="currentColor" stroke-width="1.1"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Compact Navigation Toolbar -->
+    <div id="toolbar" role="navigation" aria-label="Browser navigation">
+      <button id="btn-back" class="icon-btn" title="Back (Alt+Left)" aria-label="Back">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M13 8H3.5M7.5 3.8 3.2 8l4.3 4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button id="btn-forward" class="icon-btn" title="Forward (Alt+Right)" aria-label="Forward">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M3 8h9.5M8.5 3.8 12.8 8l-4.3 4.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button id="btn-reload" class="icon-btn" title="Reload (Ctrl+R)" aria-label="Reload page">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.5M13.2 2.8v2.6h-2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+
+      <div id="omnibox-wrap">
+        <span id="security-icon" title="Connection security" aria-label="Connection security">🔒</span>
+        <span id="container-pill" class="mini-pill container-pill hidden" title="Container Tab"></span>
+        <input id="omnibox" type="text" spellcheck="false" autocomplete="off" aria-label="Address and search bar" placeholder="Search or enter URL..." />
+        <button id="btn-zoom-badge" class="mini-pill hidden" title="Reset Zoom (Ctrl+0)" aria-label="Current page zoom, click to reset to 100%">100%</button>
+        <button id="btn-reader-mode" class="mini-btn hidden" title="Reader Mode (Ctrl+Shift+R)" aria-label="Toggle Reader Mode">📖</button>
+        <button id="btn-cinema-dimmer" class="mini-btn hidden" title="Cinema Lights-Off (Alt+L)" aria-label="Toggle Cinema Lights-Off Dimmer">🎬</button>
+        <button id="btn-audio-boost" class="mini-pill hidden" title="Tab Audio Boost (100%–200%)" aria-label="Tab Audio Boost">🔊 100%</button>
+        <button id="btn-copy-markdown" class="mini-btn hidden" title="Copy Page as Markdown" aria-label="Copy Page as Markdown">📝</button>
+        <button id="btn-copy-clean" class="mini-btn" title="Copy Clean Link (Ctrl+Shift+C)" aria-label="Copy clean link without tracking parameters">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true">
+            <path d="M6.7 9.3a3.2 3.2 0 0 0 4.5 0l1.6-1.6a3.2 3.2 0 0 0-4.5-4.5L7.3 4.2M9.3 6.7a3.2 3.2 0 0 0-4.5 0L3.2 8.3a3.2 3.2 0 0 0 4.5 4.5l1-1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button id="btn-add-ext" class="mini-pill ext-add-chip hidden" title="Add this extension to MoonBrowser" aria-label="Add to MoonBrowser">＋ Add to MoonBrowser</button>
+        <button id="btn-bookmark-star" class="mini-btn" title="Bookmark this page (Ctrl+D)" aria-label="Bookmark this page">☆</button>
+      </div>
+
+      <button id="btn-shield" class="pill-btn shield-on" title="Moon Shield — Privacy &amp; Tracker Blocker" aria-label="Moon Shield privacy panel">
+        <svg viewBox="0 0 16 16" width="14" height="14" fill="none" class="shield-ico" aria-hidden="true">
+          <path d="M8 1.8 3 3.8v4c0 3.1 2.1 5.4 5 6.4 2.9-1 5-3.3 5-6.4v-4L8 1.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+        <span id="shield-count">0</span>
+      </button>
+      <button id="btn-audio-pop" class="icon-btn" title="Tab Audio, Volume &amp; Picture-in-Picture" aria-label="Tab Audio and Picture-in-Picture">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M2.5 6h2.6l3.2-2.6v9.2L5.1 10H2.5V6Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+          <path d="M10.8 5.4a3.4 3.4 0 0 1 0 5.2M12.7 3.8a5.6 5.6 0 0 1 0 8.4" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button id="btn-cmd-palette" class="icon-btn" title="Quick Search &amp; Commands (Ctrl+K)" aria-label="Quick search and commands">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <circle cx="7" cy="7" r="4.3" stroke="currentColor" stroke-width="1.5"/>
+          <path d="m10.4 10.4 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button id="btn-split-screen" class="icon-btn" title="Split Screen (two tabs side by side)" aria-label="Toggle split screen">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <rect x="2" y="2.6" width="12" height="10.8" rx="1.8" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M8 2.6v10.8" stroke="currentColor" stroke-width="1.4"/>
+        </svg>
+      </button>
+      <button id="btn-panel-control" class="icon-btn" title="Moon Control — Live RAM/CPU &amp; Tab Reaper" aria-label="Moon Control performance monitor">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M2.2 10.5a5.8 5.8 0 1 1 11.6 0M8 10.5l2.6-3.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="8" cy="10.5" r="1.2" fill="currentColor"/>
+        </svg>
+      </button>
+      <button id="btn-sleep-now" class="icon-btn" title="Sleep inactive tabs to free RAM" aria-label="Sleep inactive tabs">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M12.4 10.3A5.2 5.2 0 0 1 5.7 3.6a5.4 5.4 0 1 0 6.7 6.7Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button id="btn-panel-bookmarks" class="icon-btn" title="Bookmarks" aria-label="Bookmarks panel">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M4 2.5h8a.8.8 0 0 1 .8.8v10.5L8 10.7l-4.8 3.1V3.3a.8.8 0 0 1 .8-.8Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button id="btn-panel-history" class="icon-btn" title="History (Ctrl+H)" aria-label="History panel">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M8 5v3.2l2.2 1.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button id="btn-panel-downloads" class="icon-btn" title="Downloads (Ctrl+J)" aria-label="Downloads panel">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <path d="M8 2.5v7.8M5.2 7.6 8 10.5l2.8-2.9M3 13h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button id="btn-panel-vault" class="icon-btn has-badge" title="Password Vault" aria-label="Password vault panel">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <rect x="3.2" y="7.2" width="9.6" height="6.3" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M5.4 7.2V5.4a2.6 2.6 0 1 1 5.2 0v1.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+        <span id="vault-breach-badge" class="toolbar-badge hidden" aria-label="Breached passwords alert">0</span>
+      </button>
+      <button id="net-status-pill" class="net-status-pill hidden" title="Active network privacy — click to configure Custom DNS or VPN/Proxy" aria-label="Network privacy status"></button>
+      <button id="btn-panel-settings" class="icon-btn" title="Settings" aria-label="Settings panel">
+        <svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.3" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Bookmarks Bar (optional) -->
+    <div id="bookmarks-bar" class="hidden"></div>
+
+    <!-- Find In Page Bar (Ctrl+F) -->
+    <div id="find-bar" class="hidden">
+      <input id="find-input" type="text" placeholder="Find in page..." />
+      <span id="find-count" class="muted">0 matches</span>
+      <button id="btn-find-prev" class="btn-secondary btn-sm" title="Previous">▲</button>
+      <button id="btn-find-next" class="btn-secondary btn-sm" title="Next">▼</button>
+      <button id="btn-find-close" class="icon-btn" title="Close (Esc)">✕</button>
+    </div>
+
+    <!-- Optional Tab Hover Preview Strip (OFF by default) -->
+    <div id="tab-hover-preview" class="hidden"></div>
+
+    <!-- Ghost Window Tor Bootstrap Banner -->
+    <div id="ghost-tor-banner" class="hidden">
+      <span id="ghost-tor-text">👻 Connecting to Tor network...</span>
+    </div>
+
+    <!-- Save Password Banner -->
+    <div id="save-pwd-banner" class="hidden">
+      <span id="save-pwd-text">Save password?</span>
+      <div class="banner-actions">
+        <button id="btn-save-pwd-confirm" class="btn-primary btn-sm">Save</button>
+        <button id="btn-save-pwd-dismiss" class="btn-ghost btn-sm">Dismiss</button>
+      </div>
+    </div>
+
+    <!-- Default Browser Prompt Banner (non-intrusive, dismissible) -->
+    <div id="default-browser-banner" class="hidden">
+      <span id="default-browser-text">☾ Make MoonBrowser your default browser for links and web pages?</span>
+      <div class="banner-actions">
+        <button id="btn-def-browser-set" class="btn-primary btn-sm">Set as Default</button>
+        <button id="btn-def-browser-later" class="btn-secondary btn-sm">Not Now</button>
+        <button id="btn-def-browser-never" class="btn-ghost btn-sm">Don't Ask Again</button>
+      </div>
+    </div>
+
+
+    <!-- Local Crash Recovery Banner (zero telemetry) -->
+    <div id="crash-recovery-banner" class="hidden">
+      <span id="crash-recovery-text">⚠ MoonBrowser closed unexpectedly. Restore your previous tabs?</span>
+      <div class="banner-actions">
+        <button id="btn-crash-restore" class="btn-primary btn-sm">Restore Session</button>
+        <button id="btn-crash-dismiss" class="btn-ghost btn-sm">Start Fresh</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Optional Left Vertical Tab Rail (OFF by default) -->
+  <aside id="vertical-tab-rail" class="hidden">
+    <div class="vrail-header">
+      <button id="btn-vrail-ws" class="btn-secondary btn-sm hidden" title="Workspaces"></button>
+      <button id="btn-vrail-new" class="btn-secondary btn-sm" style="flex:1;">+ Tab</button>
+      <button id="btn-vrail-incog" class="btn-secondary btn-sm" title="Private Tab">🕶</button>
+      <button id="btn-vrail-search" class="btn-secondary btn-sm" title="Search Tabs (Ctrl+Shift+A)">🔍</button>
+    </div>
+    <div id="vrail-tabs"></div>
+  </aside>
+
+  <!-- Zero-RAM Smooth Dark New Tab Page (shown when active tab is moon://newtab) -->
+  <main id="ntp-view" class="hidden">
+    <div class="ntp-container">
+      <div class="ntp-clock" id="ntp-clock">00:00</div>
+      <div class="ntp-date" id="ntp-date">MoonBrowser</div>
+      <div class="ntp-search-wrap">
+        <input id="ntp-search" type="text" spellcheck="false" autocomplete="off" placeholder="Search the web or enter a URL..." />
+        <button id="btn-ntp-go" class="btn-primary btn-sm">Go</button>
+      </div>
+      <div class="ntp-sd-grid" id="ntp-sd-grid"></div>
+      <div id="ntp-add-box" class="card hidden" style="max-width:380px;width:100%;">
+        <strong>Add Speed Dial Shortcut</strong>
+        <input id="ntp-add-title" type="text" placeholder="Title (e.g. Twitch)" />
+        <input id="ntp-add-url" type="text" placeholder="URL (e.g. twitch.tv)" />
+        <div class="row">
+          <button id="btn-ntp-add-save" class="btn-primary btn-sm">Add</button>
+          <button id="btn-ntp-add-cancel" class="btn-ghost btn-sm">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <main id="hub-view" class="hidden" aria-live="polite"></main>
+
+  <!-- Right Drawer Panel -->
+  <aside id="side-panel" class="hidden" role="complementary" aria-label="Side panel">
+    <div class="panel-header">
+      <h2 id="panel-title">Panel</h2>
+      <button id="btn-close-panel" class="icon-btn" title="Close panel (Esc)" aria-label="Close panel">✕</button>
+    </div>
+    <div id="panel-body"></div>
+  </aside>
+
+  <!-- Command Palette & Tab Search Overlay (Ctrl+K / Ctrl+Shift+A) -->
+  <div id="cmd-palette-overlay" class="hidden" role="dialog" aria-modal="true" aria-label="Quick search and commands">
+    <div class="palette-card">
+      <div class="palette-input-row">
+        <span class="palette-ico">⌘</span>
+        <input id="palette-input" type="text" spellcheck="false" autocomplete="off" placeholder="Search tabs, bookmarks, history, commands, or enter URL..." />
+        <span class="muted">Esc</span>
+      </div>
+      <div id="palette-results"></div>
+    </div>
+  </div>
+
+  <!-- HTTPS-Only Interstitial Overlay -->
+  <div id="https-overlay" class="hidden">
+    <div class="interstitial-card">
+      <div class="interstitial-icon">⚠</div>
+      <h2>Connection Is Not Secure (HTTP)</h2>
+      <p>MoonBrowser's HTTPS-Only mode blocked an unencrypted connection to:</p>
+      <code id="https-warn-url"></code>
+      <p class="muted">Passwords, cookies, and page contents can be seen or modified on HTTP connections.</p>
+      <div class="interstitial-actions">
+        <button id="btn-https-upgrade" class="btn-primary">Try HTTPS Instead</button>
+        <button id="btn-https-proceed" class="btn-warn">Proceed to HTTP Anyway</button>
+        <button id="btn-https-back" class="btn-ghost">Go Back</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Ghost Window Fail-Closed Tor Connecting Overlay -->
+  <div id="ghost-connecting-overlay" class="hidden">
+    <div class="interstitial-card ghost-card">
+      <div class="interstitial-icon">👻</div>
+      <h2 id="ghost-ov-title">Connecting to Tor...</h2>
+      <p id="ghost-ov-msg">Ghost Window fails closed: no pages or DNS queries are sent until Tor finishes bootstrapping.</p>
+      <div class="ghost-progress-track"><div id="ghost-ov-bar" class="ghost-progress-fill" style="width:10%;"></div></div>
+      <p class="muted" id="ghost-ov-sub">All tabs routed through Tor SOCKS5 · Remote DNS · WebRTC disabled · Zero persistent storage</p>
+    </div>
+  </div>
+
+  <!-- Moon SafeGuard Interstitial Overlay (Phishing / Malware / Revoked Certificate) -->
+  <div id="safeguard-overlay" class="hidden">
+    <div class="interstitial-card safeguard-card">
+      <div class="interstitial-icon safeguard-icon">⛔</div>
+      <h2 id="safeguard-title">Dangerous Site Blocked</h2>
+      <p id="safeguard-detail">Moon SafeGuard blocked this site to protect your security and privacy.</p>
+      <code id="safeguard-url"></code>
+      <p class="muted" id="safeguard-code"></p>
+      <div class="interstitial-actions">
+        <button id="btn-safeguard-back" class="btn-primary">Go Back to Safety (Recommended)</button>
+        <button id="btn-safeguard-proceed" class="btn-warn">Proceed Anyway (Unsafe)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Update Available Modal (Update now / Skip this version / Ask again next time) -->
+  <div id="update-overlay" class="hidden" role="dialog" aria-modal="true" aria-labelledby="upd-title">
+    <div class="interstitial-card update-card">
+      <button id="btn-upd-x" class="icon-btn upd-x" title="Close (ask again next time)" aria-label="Close">✕</button>
+      <h2 id="upd-title">Update available</h2>
+      <p class="upd-versions"><span id="upd-cur"></span> → <strong id="upd-new"></strong></p>
+      <pre id="upd-notes" class="upd-notes"></pre>
+      <div id="upd-progress" class="upd-progress hidden">
+        <div class="upd-bar"><div id="upd-bar-fill"></div></div>
+        <span id="upd-progress-text" class="muted"></span>
+      </div>
+      <p id="upd-error" class="upd-error hidden"></p>
+      <div class="interstitial-actions" id="upd-actions">
+        <button id="btn-upd-now" class="btn-primary">Update now</button>
+        <button id="btn-upd-skip" class="btn-secondary">Skip this version</button>
+        <button id="btn-upd-later" class="btn-ghost">Ask again next time</button>
+        <button id="btn-upd-cancel" class="btn-danger hidden">Cancel</button>
+        <button id="btn-upd-page" class="btn-secondary hidden">Open release page</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dangerous Download Warning Overlay -->
+  <div id="danger-dl-overlay" class="hidden">
+    <div class="interstitial-card">
+      <div class="interstitial-icon">🛡</div>
+      <h2>Potentially Dangerous Download Blocked</h2>
+      <p>MoonBrowser blocked an executable or script file from an untrusted site:</p>
+      <code id="danger-dl-file"></code>
+      <p class="muted" id="danger-dl-url" style="word-break:break-all;"></p>
+      <p class="muted">Executable files (.exe, .scr, .bat, .msi, .ps1, .vbs) can harm your PC or steal data. Only download if you trust this source.</p>
+      <div class="interstitial-actions">
+        <button id="btn-danger-dl-keep-blocked" class="btn-primary">Keep Blocked (Recommended)</button>
+        <button id="btn-danger-dl-allow" class="btn-warn">Download Anyway</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab Hang / Crash Prompt Overlay (Reload / Kill / Wait) -->
+  <div id="tab-hang-overlay" class="hidden">
+    <div class="interstitial-card">
+      <div class="interstitial-icon">⚡</div>
+      <h2 id="tab-hang-title">This Tab Is Unresponsive</h2>
+      <p id="tab-hang-detail">This page stopped responding. You can reload it cleanly, kill it to free CPU &amp; RAM, or wait.</p>
+      <code id="tab-hang-url"></code>
+      <p class="muted">100% local recovery — no crash reports or telemetry are ever sent.</p>
+      <div class="interstitial-actions">
+        <button id="btn-tab-hang-reload" class="btn-primary">Reload Tab</button>
+        <button id="btn-tab-hang-kill" class="btn-warn">Kill Tab</button>
+        <button id="btn-tab-hang-wait" class="btn-ghost">Wait</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-Run 3-Screen Dark Onboarding Overlay (lazy-mounted, zero idle RAM when closed) -->
+  <div id="onboarding-overlay" class="hidden"></div>
+
+  <!-- Toast notification -->
+  <div id="toast" class="hidden" role="status" aria-live="polite"></div>
+
+  <script src="features.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="menus.js" defer></script>
+</body>
+</html>

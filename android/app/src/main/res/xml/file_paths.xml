@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Narrow roots only: QR photo capture and verified update APKs. -->
+    <cache-path name="qr_capture" path="qr/" />
+    <cache-path name="updates" path="updates/" />
+</paths>

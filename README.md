@@ -9,7 +9,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/birmurat123/MoonBrowser?style=for-the-badge&color=7c8cff)](https://github.com/birmurat123/MoonBrowser/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/birmurat123/MoonBrowser/total?style=for-the-badge&color=3ad29f)](https://github.com/birmurat123/MoonBrowser/releases)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20Android-191f30?style=for-the-badge)](https://github.com/birmurat123/MoonBrowser/releases/latest)
-[![License](https://img.shields.io/badge/License-Freeware-262e45?style=for-the-badge)](LICENSE)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-262e45?style=for-the-badge)](LICENSE)
 
 <br />
 
@@ -130,7 +130,7 @@ MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield,
 
 ## Quick FAQ
 
-- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.28_x64-setup.exe`, and click **Run anyway**.
+- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent open-source release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.28_x64-setup.exe`, and click **Run anyway**.
 - **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.38 MB`).
 - **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
 - **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.
@@ -143,8 +143,44 @@ MoonBrowser collects **zero telemetry, zero analytics, zero crash uploads, and z
 
 ---
 
+## Building from Source
+
+MoonBrowser is open source. The full source code for Windows, Linux, and Android lives in this repository.
+
+**Windows 11 (Tauri 2 + Rust)** — requires [Rust](https://rustup.rs) (stable, MSVC toolchain), Visual Studio Build Tools with the C++ workload and Windows SDK, and [Node.js](https://nodejs.org) 20+:
+
+~~~powershell
+cd windows
+npm install
+npm run tauri build
+~~~
+
+The NSIS installer is written to `windows/src-tauri/target/release/bundle/nsis/`.
+
+**Linux (Tauri 2 + Rust / WebKitGTK 4.1)** — on Ubuntu 22.04 or newer, install `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf` plus Rust and Node.js 20+, then:
+
+~~~bash
+cd windows
+npm install
+npx tauri build --config src-tauri/tauri.linux.conf.json
+~~~
+
+The `.deb` and `.AppImage` packages are written to `windows/src-tauri/target/release/bundle/`. The GitHub Actions workflow `.github/workflows/build-linux.yml` builds the same packages.
+
+**Android (Kotlin / Gradle)** — requires JDK 17 and the Android SDK (compileSdk 35):
+
+~~~bash
+cd android
+./gradlew assembleRelease
+~~~
+
+Release signing is optional: place your own `moonbrowser-release.jks` in `android/` and supply `MOON_STORE_PASS`, `MOON_KEY_PASS` (and optionally `MOON_KEY_ALIAS`) as Gradle properties or environment variables. Without them, the release APK is built unsigned. Use `./gradlew testDebugUnitTest` to run the Android unit tests, and `cargo test` in `windows/src-tauri` to run the desktop tests.
+
+---
+
 ## License
 
-MoonBrowser is freeware — free to use and share. All rights reserved. See [LICENSE](LICENSE).
+MoonBrowser is free and open-source software, released under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
 
-**Copyright © 2026 birmurat**
+Copyright © 2026 birmurat
+

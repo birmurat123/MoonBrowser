@@ -1,6 +1,6 @@
 # Build Provenance & Release Verification
 
-MoonBrowser source code is maintained privately by **birmurat**, while all official installers are published publicly on GitHub Releases (`https://github.com/birmurat123/MoonBrowser/releases`). Every release ships with cryptographic verification artifacts so users can verify integrity and authenticity end-to-end before installing or updating.
+MoonBrowser is free and open-source software by **birmurat**, released under the GNU General Public License v3.0; the source code and all official installers are published publicly on GitHub (`https://github.com/birmurat123/MoonBrowser/releases`). Every release ships with cryptographic verification artifacts so users can verify integrity and authenticity end-to-end before installing or updating.
 
 ---
 

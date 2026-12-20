@@ -1,0 +1,252 @@
+name: Build Linux Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "windows/**"
+      - ".github/workflows/build-linux.yml"
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK / WebKitGTK 4.1 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-libav \
+            gstreamer1.0-gl \
+            patchelf \
+            xdg-utils \
+            file \
+            squashfs-tools \
+            fuse \
+            libfuse2 \
+            xvfb \
+            ffmpeg \
+            x11-utils \
+            python3-pil
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            windows/src-tauri/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('windows/src-tauri/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Install Node packages
+        working-directory: windows
+        run: npm install
+
+      - name: Build MoonBrowser Linux (.AppImage and .deb)
+        working-directory: windows
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/src --remap-path-prefix=/home/runner/.cargo=/cargo --remap-path-prefix=/home/runner=/user"
+          NO_STRIP: "true"
+        run: |
+          rm -rf src-tauri/target/release/bundle
+          npx tauri build --config src-tauri/tauri.linux.conf.json
+
+      - name: Trim AppDir and repack lean AppImage
+        run: |
+          APPDIR=$(find windows/src-tauri/target/release/bundle/appimage -maxdepth 1 -type d -name "*.AppDir" | head -n 1)
+          APPIMAGE=$(find windows/src-tauri/target/release/bundle/appimage -maxdepth 1 -name "*.AppImage" | head -n 1)
+          if [ -z "$APPDIR" ] || [ -z "$APPIMAGE" ]; then
+            echo "AppDir or AppImage not found; skipping trim."
+            exit 0
+          fi
+          BEFORE_DIR_MB=$(du -sm "$APPDIR" | awk '{print $1}')
+          BEFORE_IMG_MB=$(du -sm "$APPIMAGE" | awk '{print $1}')
+          echo "AppDir size before trim: ${BEFORE_DIR_MB} MB (AppImage: ${BEFORE_IMG_MB} MB)"
+
+          # Remove documentation, headers, static archives, and build metadata
+          rm -rf "$APPDIR/usr/share/doc"                  "$APPDIR/usr/share/man"                  "$APPDIR/usr/share/info"                  "$APPDIR/usr/share/gtk-doc"                  "$APPDIR/usr/share/gir-1.0"                  "$APPDIR/usr/share/vala"                  "$APPDIR/usr/include"
+          find "$APPDIR" -type f \( -name "*.a" -o -name "*.la" -o -name "*.cmake" \) -delete || true
+          find "$APPDIR" -type d -name "pkgconfig" -exec rm -rf {} + || true
+
+          # Prune unused locales outside MoonBrowser's 12 supported languages
+          if [ -d "$APPDIR/usr/share/locale" ]; then
+            find "$APPDIR/usr/share/locale" -mindepth 1 -maxdepth 1 -type d | while read -r ldir; do
+              base=$(basename "$ldir")
+              case "$base" in
+                en|en_*|de|de_*|es|es_*|fr|fr_*|hi|hi_*|it|it_*|ja|ja_*|ko|ko_*|pt|pt_*|ru|ru_*|tr|tr_*|zh|zh_*) ;;
+                *) rm -rf "$ldir" ;;
+              esac
+            done
+          fi
+
+          # Prune extra icon themes (keep hicolor and Adwaita essentials)
+          if [ -d "$APPDIR/usr/share/icons" ]; then
+            find "$APPDIR/usr/share/icons" -mindepth 1 -maxdepth 1 -type d | while read -r idir; do
+              base=$(basename "$idir")
+              case "$base" in
+                hicolor|Adwaita) ;;
+                *) rm -rf "$idir" ;;
+              esac
+            done
+          fi
+
+          # Remove non-essential GStreamer debug/test/exotic plugins while preserving
+          # H.264/VP8/VP9/AV1/AAC/Opus/MP3/PulseAudio/PipeWire/TLS/WebKitGTK/GL playback
+          find "$APPDIR" -type f \(             -name "libgstdebug*" -o             -name "libgsttest*" -o             -name "libgstcheck*" -o             -name "libgstdvd*" -o             -name "libgstcacasink*" -o             -name "libgstaasink*" -o             -name "libgstshout2*" -o             -name "libgstjack*" -o             -name "libgstoss*" -o             -name "libgstv4l2*" -o             -name "libgstgoom*" -o             -name "libgstmonoscope*" -o             -name "libgstvisual*"           \) -delete || true
+
+          AFTER_DIR_MB=$(du -sm "$APPDIR" | awk '{print $1}')
+          echo "AppDir size after trim: ${AFTER_DIR_MB} MB (saved $((BEFORE_DIR_MB - AFTER_DIR_MB)) MB)"
+
+          APPIMAGETOOL=$(command -v appimagetool || find "$HOME/.cache/tauri" -maxdepth 3 -type f -name "appimagetool*.AppImage" 2>/dev/null | head -n 1 || true)
+          if [ -n "$APPIMAGETOOL" ]; then
+            chmod +x "$APPIMAGETOOL"
+            ARCH=x86_64 "$APPIMAGETOOL" --appimage-extract-and-run --no-appstream "$APPDIR" "$APPIMAGE.trimmed" ||             ARCH=x86_64 "$APPIMAGETOOL" --no-appstream "$APPDIR" "$APPIMAGE.trimmed" || true
+            if [ -f "$APPIMAGE.trimmed" ]; then
+              mv "$APPIMAGE.trimmed" "$APPIMAGE"
+              chmod +x "$APPIMAGE"
+              AFTER_IMG_MB=$(du -sm "$APPIMAGE" | awk '{print $1}')
+              echo "Trimmed AppImage size: ${AFTER_IMG_MB} MB (saved $((BEFORE_IMG_MB - AFTER_IMG_MB)) MB)"
+            fi
+          else
+            echo "appimagetool not found in PATH or ~/.cache/tauri; keeping original AppImage."
+          fi
+
+      - name: Stage normalized Linux artifacts
+        run: |
+          mkdir -p linux-artifacts
+          VERSION=$(node -p "require('./windows/src-tauri/tauri.conf.json').version")
+          APPIMAGE=$(find windows/src-tauri/target/release/bundle/appimage -maxdepth 1 -name "*${VERSION}*.AppImage" | head -n 1)
+          DEB=$(find windows/src-tauri/target/release/bundle/deb -maxdepth 1 -name "*${VERSION}*.deb" | head -n 1)
+          echo "Found AppImage: $APPIMAGE"
+          echo "Found DEB: $DEB"
+          test -n "$APPIMAGE"
+          test -n "$DEB"
+          cp "$APPIMAGE" "linux-artifacts/MoonBrowser-${VERSION}-x86_64.AppImage"
+          cp "$DEB" "linux-artifacts/moonbrowser_${VERSION}_amd64.deb"
+          chmod +x "linux-artifacts/MoonBrowser-${VERSION}-x86_64.AppImage"
+          (cd linux-artifacts && sha256sum "MoonBrowser-${VERSION}-x86_64.AppImage" "moonbrowser_${VERSION}_amd64.deb" > SHA256SUMS-linux.txt)
+          ls -lh linux-artifacts/
+
+      - name: Generate SLSA build provenance attestation
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            linux-artifacts/*.AppImage
+            linux-artifacts/*.deb
+
+      - name: Headless runtime GUI test (Xvfb 1280x800 + screenshot)
+        run: |
+          mkdir -p linux-screenshot
+          VERSION=$(node -p "require('./windows/src-tauri/tauri.conf.json').version")
+          APPIMAGE="$PWD/linux-artifacts/MoonBrowser-${VERSION}-x86_64.AppImage"
+          TMP_PROF=$(mktemp -d)
+          trap 'rm -rf "$TMP_PROF"' EXIT
+
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c '
+            set -e
+            APPIMAGE="$1"
+            TMP_PROF="$2"
+            OUT_PNG="$3"
+            export MOON_DATA_DIR="$TMP_PROF/data"
+            export MOON_USER_DATA_DIR="$TMP_PROF/webkit"
+            export MOON_DEBUG_LINUX=1
+            export LIBGL_ALWAYS_SOFTWARE=1
+
+            "$APPIMAGE" --appimage-extract-and-run "https://example.com" >"$TMP_PROF/app.log" 2>&1 &
+            APP_PID=$!
+            sleep 20
+
+            echo "=== Process check ==="
+            if ! kill -0 "$APP_PID" 2>/dev/null; then
+              echo "ERROR: MoonBrowser exited before 20s!"
+              cat "$TMP_PROF/app.log" || true
+              exit 1
+            fi
+            ps -o pid,ppid,rss,comm --forest -g "$(ps -o pgid= -p "$APP_PID" | tr -d " ")" || true
+
+            echo "=== X11 window tree ==="
+            xwininfo -root -tree || true
+
+            echo "=== App log ==="
+            cat "$TMP_PROF/app.log" || true
+
+            echo "=== Capturing 1280x800 screenshot ==="
+            ffmpeg -loglevel error -f x11grab -video_size 1280x800 -i "$DISPLAY" -frames:v 1 -y "$OUT_PNG"
+
+            kill "$APP_PID" 2>/dev/null || true
+            sleep 1
+            kill -9 "$APP_PID" 2>/dev/null || true
+          ' _ "$APPIMAGE" "$TMP_PROF" "$PWD/linux-screenshot/linux.png"
+
+          python3 - "$PWD/linux-screenshot/linux.png" <<'PY'
+          import os, sys
+          from PIL import Image, ImageStat
+
+          path = sys.argv[1]
+          assert os.path.isfile(path), f"Screenshot missing: {path}"
+          size = os.path.getsize(path)
+          im = Image.open(path).convert("RGB")
+          w, h = im.size
+          stat = ImageStat.Stat(im)
+          std_avg = sum(stat.stddev) / 3.0
+          mean_rgb = tuple(round(x, 1) for x in stat.mean)
+          colors = im.getcolors(maxcolors=200000)
+          uniq = len(colors) if colors is not None else 200000
+
+          top_stat = ImageStat.Stat(im.crop((0, 0, w, 90)))
+          top_std = sum(top_stat.stddev) / 3.0
+          body_stat = ImageStat.Stat(im.crop((0, 90, w, h)))
+          body_std = sum(body_stat.stddev) / 3.0
+          body_mean = sum(body_stat.mean) / 3.0
+
+          print(f"SCREENSHOT: {w}x{h} bytes={size} mean={mean_rgb} std={std_avg:.2f} uniq={uniq} top_std={top_std:.2f} body_std={body_std:.2f} body_mean={body_mean:.1f}")
+          assert size >= 8000, f"Screenshot file too small ({size} bytes) â€” likely blank/uniform"
+          assert std_avg >= 10.0, f"Screenshot near-uniform (std={std_avg:.2f}) â€” window likely not visible"
+          assert uniq >= 40, f"Too few unique colors ({uniq}) â€” UI likely not rendered"
+          assert top_std >= 4.0, f"Top chrome bar appears uniform/blank (top_std={top_std:.2f})"
+          assert body_std >= 4.0 or body_mean >= 80.0, f"Page body appears blank/black (body_std={body_std:.2f}, body_mean={body_mean:.1f})"
+          print("HEADLESS_LINUX_GUI_TEST=PASS")
+          PY
+
+      - name: Upload Linux runtime screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-screenshot
+          path: linux-screenshot/
+          retention-days: 14
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: moonbrowser-linux
+          path: linux-artifacts/
+          retention-days: 14

@@ -1,7 +1,7 @@
 # Frequently Asked Questions
 
 ### Why does Windows show *"Windows protected your PC — Unknown publisher"* (SmartScreen)?
-MoonBrowser is an independent freeware release by **birmurat** without a paid commercial code-signing certificate, so Windows Defender SmartScreen shows a standard warning on first run.
+MoonBrowser is an independent open-source release by **birmurat** without a paid commercial code-signing certificate, so Windows Defender SmartScreen shows a standard warning on first run.
 1. Click **More info**.
 2. Confirm the filename is `MoonBrowser_1.1.28_x64-setup.exe` (and optionally verify its SHA-256 hash against `SHA256SUMS.txt`).
 3. Click **Run anyway**.
@@ -22,4 +22,4 @@ Open **Settings** (gear icon), type `scale` or `contrast` into the settings sear
 Ghost Windows intentionally spoof timezone to `America/New_York` and locale to `en-US` so websites cannot fingerprint you by comparing your real system timezone against a Tor exit node. Your normal browsing windows continue using your real system timezone.
 
 ### Is MoonBrowser open source?
-MoonBrowser is distributed as freeware (free to use and share). Public releases, documentation, and verification reports are published here, while source code remains private.
+Yes. MoonBrowser is free and open-source software under the [GNU General Public License v3.0](../LICENSE). The full source code, public releases, documentation, and verification reports are published here. See [Building from Source](../README.md#building-from-source).

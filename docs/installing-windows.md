@@ -23,7 +23,7 @@ MoonBrowser installs per-user on Windows 11 (x64) with no administrator password
    - Click **Run anyway**.
 6. Complete the quick per-user setup wizard.
 
-> **Why does SmartScreen appear?** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial code-signing certificate. Windows displays SmartScreen for new unsigned executables until they build reputation.
+> **Why does SmartScreen appear?** MoonBrowser is an independent open-source release by **birmurat** without a paid commercial code-signing certificate. Windows displays SmartScreen for new unsigned executables until they build reputation.
 
 ## Silent Install & Upgrade
 

@@ -1,0 +1,28 @@
+{
+  "bundle": {
+    "targets": ["appimage", "deb"],
+    "resources": [],
+    "category": "Utility",
+    "shortDescription": "Fast, dark, lightweight privacy browser",
+    "longDescription": "MoonBrowser is a fast, dark, lightweight privacy browser by birmurat with built-in tracker blocking, Tor Ghost Window, local encrypted password vault, and local Wi-Fi QR sync.",
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0",
+          "xdg-utils",
+          "gstreamer1.0-plugins-good",
+          "gstreamer1.0-gl"
+        ],
+        "recommends": [
+          "gstreamer1.0-plugins-bad",
+          "gstreamer1.0-libav"
+        ],
+        "desktopTemplate": "./linux/moonbrowser.desktop"
+      },
+      "appimage": {
+        "bundleMediaFramework": true
+      }
+    }
+  }
+}

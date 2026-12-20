@@ -2,6 +2,22 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.28] — 2026-12-21
+
+### Added
+
+- **Major Memory & Efficiency Upgrade:** Native Windows 11 Efficiency Mode for background WebView2 processes, fast lossless background tab suspension (`TrySuspend`), bounded Tokio runtime (`47` → `21` idle threads), and leaner engine defaults — cutting active 4-tab Working Set RAM **5.9x** (`490.07 MB` → `83.01 MB`), minimized 4-tab RAM **15.6x** (`429.37 MB` → `27.53 MB`), and idle `moon://newtab` RAM **19.4x** (`349.50 MB` → `17.98 MB`), with faster startup (`364 ms` → `330 ms`).
+- **Smart Bookmarks, Local Favicons & Speed Dial Sync:** Full-page `moon://bookmarks` Manager (`Ctrl+Shift+O`) with drag-and-drop folders, one-click Auto-Organize, 100% local visit usage `%` badges, interactive unused-bookmark cleanup, privacy-first direct-origin local favicons (SSRF-hardened, raster-validated, 7-day cache, disabled in Ghost Windows), and automatic Speed Dial population on bookmark import.
+- **Opt-In Custom DNS (DoH) & VPN/Proxy Routing:** Strictly off by default in `Settings → Privacy & Shields`. Supports Cloudflare, Quad9, Mullvad, AdGuard, validated custom HTTPS DoH endpoints, local VPN/Tor SOCKS5 bridges, and custom proxies with bypass lists and one-click IP/DNS leak check.
+
+### Fixed
+
+- **Tab-Strip Reliability:** Newly opened background tabs on heavy pages stay visible immediately without getting overwritten by stale snapshots.
+
+### Verified
+
+- **Tests & CI:** `118` Rust unit/integration tests PASS (`0` failed, `1` ignored; `0` release compiler warnings), all 12 locales verified (`0` missing keys, `0` clipped elements), live multi-tab smoke test PASS (tab suspend/resume, WebGL2, MP4 playback, `moon://bookmarks`, `moon://settings`), security/opt-in audit PASS, Android signed `assembleRelease` (`versionCode = 30`) PASS, Linux x86_64 `Xvfb 1280×800` headless GUI test PASS, and Ed25519 signature + SHA-256 checksums verified on all release assets.
+
 ## [1.1.27] — 2026-12-20
 
 ### Added

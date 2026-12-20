@@ -13,13 +13,13 @@
 
 <br />
 
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.27%20(5.85%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.27_x64-setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.28%20(5.91%20MB)-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.28_x64-setup.exe)
 &nbsp;
-[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.27%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
+[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.28%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
 &nbsp;
-[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.27%20(3.58%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.27-android.apk)
+[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.28%20(3.58%20MB)-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.28-android.apk)
 
-**Linux direct downloads (v1.1.27):** [`moonbrowser_1.1.27_amd64.deb` (4.31 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.27_amd64.deb) · [`MoonBrowser-1.1.27-x86_64.AppImage` (143.98 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.27-x86_64.AppImage)
+**Linux direct downloads (v1.1.28):** [`moonbrowser_1.1.28_amd64.deb` (4.38 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.28_amd64.deb) · [`MoonBrowser-1.1.28-x86_64.AppImage` (144.04 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.28-x86_64.AppImage)
 
 [Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Guide](docs/installing-windows.md) · [Linux Guide](docs/installing-linux.md) · [Android Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
 
@@ -35,15 +35,12 @@
 
 ---
 
-## New in v1.1.27
+## New in v1.1.28
 
-- **One-Click Silent Verified Auto-Updater (`Settings → About`):** Check and install updates on demand with fail-closed Ed25519 + SHA-256 verification on Windows and Linux (no background startup update popups).
-- **Dark Reader Mode, Custom Filter Lists & Visual Element Picker:** Clean dark reading view with typography controls, HTTPS-only custom adblock filter subscriptions with SSRF protection, and a visual picker to hide page elements.
-- **Per-Tab Media Controls:** Quick popover with per-tab volume slider, mute toggle, and Picture-in-Picture support.
-- **Workspaces, Collapsible Tab Groups & Container Tabs:** Organize tabs into auto-sleeping Workspaces, color-coded collapsible Tab Groups, and isolated Container Tabs.
-- **Userscripts (`.user.js`) & Opt-In LAN Sync Peer Discovery:** Run lightweight local userscripts on Desktop and Android (lazy-cached, zero disk I/O in Ghost Windows), plus optional paired-device LAN Sync discovery over HMAC-authenticated UDP (off by default, active only while the sync panel is open).
-- **Security, Localization & Memory Hardening:** Auto-zeroizing Vault master keys and decrypted secrets, unified strict download filename sanitization, Android `FLAG_SECURE` + dedicated Ghost profile teardown, 100% 12-language parity (557 keys × 11 non-English locales), and leaner idle RAM (~210–212 MB with 0% idle CPU).
-
+- **Major Memory & Efficiency Upgrade:** Up to **5.9x lower** active multi-tab RAM (`490.07 MB` → `83.01 MB`), **15.6x lower** minimized RAM (`429.37 MB` → `27.53 MB`), and **19.4x lower** idle RAM (`349.50 MB` → `17.98 MB`) via native Windows 11 Efficiency Mode for background tabs, fast lossless background tab suspension, and a leaner engine footprint.
+- **Smart Bookmarks, Local Favicons & Speed Dial Sync:** New full-page `moon://bookmarks` Manager (`Ctrl+Shift+O`) with drag-and-drop folders, one-click Auto-Organize, 100% local visit usage `%` badges, interactive unused-bookmark cleanup, privacy-first direct-origin local favicons (disabled in Ghost Windows), and automatic Speed Dial population on bookmark import.
+- **Opt-In Custom DNS (DoH) & VPN/Proxy Routing:** Strictly off by default in `Settings → Privacy & Shields`. Supports Cloudflare, Quad9, Mullvad, AdGuard, validated custom HTTPS DoH endpoints, local VPN/Tor SOCKS5 bridges, and custom proxies with bypass lists and one-click IP/DNS leak check.
+- **Tab-Strip Reliability Fix:** Newly opened background tabs on heavy pages stay visible immediately without getting overwritten by stale snapshots.
 ---
 
 ## Features
@@ -78,16 +75,30 @@ Every benchmark below lists the **exact MoonBrowser version**, **test date**, an
 | **Security & BadSSL Suite** | **`15 / 15 PASS`** | **v1.1.24** (Dec 20, 2026) — clean profile, Windows 11 WinHTTP OCSP/CRL + Moon SafeGuard |
 | **HTML5 Capabilities (GPUScore Web 4.0)** | **`76 / 76 (100%)`** | **v1.1.23** (Dec 18, 2026) — Windows 11 x64, clean profile |
 | **Tor Ghost Window Leak Tests** | **`5 / 5 PASS`** *(0 IP / DNS / WebRTC leaks)* | **v1.1.24** (Dec 20, 2026) — `--ghost` mode, 5 live leak-test tabs |
-| **Automated Release Verification** | **106 / 106 Rust PASS · Linux GUI PASS · Ed25519 OK** | **v1.1.27** (Dec 20, 2026) — 106 Rust unit tests, frontend syntax checks, Ubuntu 22.04 `Xvfb 1280×800` GUI test, Android `versionCode 29` APK & signed `SHA256SUMS.txt` |
+| **Automated Release Verification** | **118 / 118 Rust PASS · Linux GUI PASS · Ed25519 OK** | **v1.1.28** (Dec 21, 2026) — 118 Rust unit/integration tests (`0` failed, `1` ignored), `0` release compiler warnings, all 12 locales verified (`0` missing keys, `0` clipped elements), live multi-tab smoke test, Ubuntu 22.04 `Xvfb 1280×800` GUI test, Android `versionCode 30` APK & signed `SHA256SUMS.txt` |
+
+### v1.1.27 vs v1.1.28 Memory & Startup Comparison
+
+Measured on Windows 11 (x64) with clean isolated profiles and the same 4-tab workload:
+
+| Metric | `v1.1.27` | `v1.1.28` | Improvement |
+|---|---:|---:|---:|
+| **Active 4-Tab Total Working Set** | `490.07 MB` | **`83.01 MB`** | **5.9x lower (-83.1%)** |
+| **Active 4-Tab WebView2 Working Set** | `450.53 MB` | **`80.17 MB`** | **5.6x lower (-82.2%)** |
+| **Minimized 4-Tab Total Working Set** | `429.37 MB` | **`27.53 MB`** | **15.6x lower (-93.6%)** |
+| **Minimized 4-Tab WebView2 Working Set** | `389.82 MB` | **`26.85 MB`** | **14.5x lower (-93.1%)** |
+| **Idle `moon://newtab` Working Set** | `349.50 MB` | **`17.98 MB`** | **19.4x lower (-94.9%)** |
+| **Startup (ready)** | `364 ms` | **`330 ms`** | **34 ms faster** |
+| **Idle Tokio Threads** | `47` | **`21`** | **-26 threads** |
 
 ---
 ## System Requirements
 
-| Platform | Requirement | Package Size (v1.1.27) |
+| Platform | Requirement | Package Size (v1.1.28) |
 |---|---|---:|
-| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.85 MB` (`6,136,159` B) |
-| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.31 MB` / `.AppImage` `143.98 MB` |
-| **Android** | Android 13 / 14+ (native APK, `versionCode 29`) | `3.58 MB` (`3,752,492` B) |
+| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.91 MB` (`6,198,704` B) |
+| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.38 MB` / `.AppImage` `144.04 MB` |
+| **Android** | Android 13 / 14+ (native APK, `versionCode 30`) | `3.58 MB` (`3,752,488` B) |
 ### Linux Platform Notes
 
 MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield, single-instance link opening, `xdg-settings` default-browser integration, Tor Ghost Windows, the local encrypted Password Vault (with 2FA TOTP), Local Wi-Fi QR Sync, `/proc` Moon Control, themes, and tab sleep. A few Windows-specific features differ on Linux:
@@ -119,8 +130,8 @@ MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield,
 
 ## Quick FAQ
 
-- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.27_x64-setup.exe`, and click **Run anyway**.
-- **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.31 MB`).
+- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent freeware release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.28_x64-setup.exe`, and click **Run anyway**.
+- **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.38 MB`).
 - **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
 - **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.
 

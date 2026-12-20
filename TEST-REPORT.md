@@ -1,4 +1,4 @@
-# MoonBrowser v1.1.27 — Test & Benchmark Report
+# MoonBrowser v1.1.28 — Test & Benchmark Report
 
 > For exact reproducible steps, hardware/OS baselines, and the separation between independent third-party tests and project-run benchmarks, see [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
 
@@ -7,7 +7,23 @@
 
 ---
 
-## 0. v1.1.27 Release Verification (Dec 20, 2026)
+## 0. v1.1.28 Release Verification & A/B Benchmark (Dec 21, 2026)
+
+| Check | Scope & Conditions | Result |
+|---|---|---|
+| **Rust Unit & Integration Tests** | `cargo test --lib` on Windows 11 x64 (`v1.1.28`), `0` release compiler warnings | **118 PASS / 0 FAIL** *(1 ignored)* |
+| **Active 4-Tab Working Set (`v1.1.27` vs `v1.1.28`)** | Windows 11 x64, clean isolated profiles, same 4-tab workload | **`490.07 MB` → `83.01 MB` (5.9x lower, -83.1%)** *(WebView2: `450.53 MB` → `80.17 MB`)* |
+| **Minimized 4-Tab Working Set (`v1.1.27` vs `v1.1.28`)** | Windows 11 x64, clean isolated profiles, same 4-tab workload | **`429.37 MB` → `27.53 MB` (15.6x lower, -93.6%)** *(WebView2: `389.82 MB` → `26.85 MB`)* |
+| **Idle `moon://newtab` Working Set (`v1.1.27` vs `v1.1.28`)** | Windows 11 x64, clean isolated profile | **`349.50 MB` → `17.98 MB` (19.4x lower, -94.9%)** |
+| **Startup (ready) & Idle Tokio Threads** | Windows 11 x64, clean isolated profile | **`364 ms` → `330 ms`** · **`47` → `21` threads** |
+| **Localization & Live Smoke Tests** | All 12 locales (`0` missing keys, `0` clipped elements), tab suspend/resume, WebGL2, MP4 playback, `moon://bookmarks`, `moon://settings`, DoH & VPN/Proxy defaults OFF | **PASS** |
+| **Linux x86_64 CI & GUI Test** | Ubuntu 22.04 WebKitGTK 4.1 `.deb` + `.AppImage` build and `Xvfb 1280×800` headless runtime GUI test (run `50656143021`) | **PASS** |
+| **Android Release APK** | `gradle assembleRelease` (`versionCode=30`, `versionName=1.1.28`), signed release keystore | **PASS** |
+| **Release Package Sizes (`v1.1.28`)** | Windows `5.91 MB` (`6,198,704` B) · Linux `.deb` `4.38 MB` (`4,592,348` B) · Linux `.AppImage` `144.04 MB` (`151,038,456` B) · Android `.apk` `3.58 MB` (`3,752,488` B) | **Verified** |
+| **Ed25519 Manifest Signature** | `SHA256SUMS.txt` signed with release key (`bbb4af0b...e99`), valid copy verified, tampered copy rejected | **PASS** |
+
+---
+## 0a. v1.1.27 Release Verification (Dec 20, 2026)
 
 | Check | Scope & Conditions | Result |
 |---|---|---|

@@ -2,6 +2,28 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.27] — 2026-12-20
+
+### Added
+
+- **One-Click Silent Verified Auto-Updater:** Check and install updates directly from `Settings → About` with fail-closed Ed25519 + SHA-256 verification on Windows and Linux (startup background update check removed).
+- **Dark Reader Mode & Per-Tab Media Popover:** Distraction-free dark reading mode with font/width controls, plus per-tab volume slider, mute, and Picture-in-Picture controls.
+- **Custom Filter Lists & Visual Element Picker:** Subscribe to custom HTTPS filter lists (with SSRF and redirect protection) and hide unwanted page elements visually (hardened against CSS selector injection).
+- **Workspaces, Collapsible Tab Groups & Container Tabs:** Group tabs into auto-sleeping Workspaces, collapsible color-coded Tab Groups, and isolated Container Tabs.
+- **Userscripts (`.user.js`) on Desktop & Android:** Run local userscripts with filename traversal guards, a 100-script cap, lazy in-memory caching, and zero disk I/O in Ghost Windows.
+- **Opt-In LAN Sync Peer Discovery & Android Ghost Tab Status:** Optional "Remember paired device" toggle (off by default) with HMAC-SHA256-authenticated UDP discovery active only while the Local Wi-Fi Sync panel is open, plus an expandable Android Ghost Tab Privacy Status bar with one-tap leak check.
+- **Reproducible Benchmark Script:** Added `scripts/run-benchmarks.ps1` for isolated cold/warm start and 1-tab idle RAM/CPU measurements.
+
+### Security, Localization & Performance
+
+- **Vault & Download Hardening:** Upgraded Vault master keys to auto-zeroizing memory, wiped decrypted payloads/buffers on lock and drop, unified strict download filename sanitization (blocking traversal, BiDi/RLO spoofing, and reserved names), and added Android `FLAG_SECURE` + dedicated Ghost profile teardown.
+- **100% 12-Language Parity & UI Polish:** Fixed address-bar focus-ring alignment, fixed updater string encoding, and localized all toasts and new UI strings across all 11 non-English locales (557 keys each, 0 missing).
+- **Startup & Idle Memory Optimization:** Deferred non-essential startup filter-list network fetches, reduced hot-path adblock/privacy allocations, and trimmed 1-tab idle RAM to ~210–212 MB with 0% idle CPU.
+
+### Verified
+
+- **Tests & CI:** 106/106 Rust unit tests PASS (0 compiler warnings), Android `testDebugUnitTest` & signed `assembleRelease` (`versionCode = 29`) PASS, Linux x86_64 `Xvfb 1280×800` headless GUI test PASS.
+- **Downloads:** Windows 11 (`MoonBrowser_1.1.27_x64-setup.exe`, 5.85 MB), Linux (`moonbrowser_1.1.27_amd64.deb`, 4.31 MB and `MoonBrowser-1.1.27-x86_64.AppImage`, 143.98 MB), and Android (`MoonBrowser-1.1.27-android.apk`, 3.58 MB), with Ed25519-signed `SHA256SUMS.txt`.
 ## [1.1.26] — 2026-12-20
 
 ### Changed

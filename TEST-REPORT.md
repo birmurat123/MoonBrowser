@@ -1,4 +1,4 @@
-# MoonBrowser v1.1.26 — Test & Benchmark Report
+# MoonBrowser v1.1.27 — Test & Benchmark Report
 
 > For exact reproducible steps, hardware/OS baselines, and the separation between independent third-party tests and project-run benchmarks, see [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
 
@@ -7,7 +7,19 @@
 
 ---
 
-## 0. v1.1.26 Release Verification (Dec 20, 2026)
+## 0. v1.1.27 Release Verification (Dec 20, 2026)
+
+| Check | Scope & Conditions | Result |
+|---|---|---|
+| **Rust Unit Tests** | `cargo test` on Windows 11 x64 (`v1.1.27`), 0 release compiler warnings, including Ed25519 fail-closed, SSRF, userscript, Vault zeroization & download filename checks | **106 / 106 PASS** |
+| **Linux x86_64 CI & GUI Test** | Ubuntu 22.04 WebKitGTK 4.1 `.deb` + `.AppImage` build and `Xvfb 1280×800` headless runtime GUI test (commit `662e98b`) | **PASS** |
+| **Android Release APK** | `gradle assembleRelease` (`versionCode=29`, `versionName=1.1.27`), signed release keystore | **PASS** |
+| **Reproducible Benchmark (`v1.1.27`)** | `scripts/run-benchmarks.ps1` (clean Minimal profile, 1 GB budget, hubs OFF): 1-tab idle Private Working Set **210.5–212.4 MB**, **0% idle CPU** | **Verified** |
+| **Release Package Sizes (`v1.1.27`)** | Windows `5.85 MB` (`6,136,159` B) · Linux `.deb` `4.31 MB` (`4,522,718` B) · Linux `.AppImage` `143.98 MB` (`150,972,920` B) · Android `.apk` `3.58 MB` (`3,752,492` B) | **Verified** |
+| **Ed25519 Manifest Signature** | `SHA256SUMS.txt` signed with release key (`bbb4af0b...e99`), valid copy verified, tampered copy rejected | **PASS** |
+
+---
+## 0b. v1.1.26 Release Verification (Dec 20, 2026)
 
 | Check | Scope & Conditions | Result |
 |---|---|---|

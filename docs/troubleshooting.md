@@ -37,7 +37,7 @@
 ## Linux
 
 ### AppImage will not launch on Ubuntu 22.04+ / Debian 12+
-- Install FUSE 2 (`sudo apt install libfuse2`), or run `./MoonBrowser-1.1.29-x86_64.AppImage --appimage-extract-and-run`, or install the `.deb` package instead.
+- Install FUSE 2 (`sudo apt install libfuse2`), or run `./MoonBrowser-1.1.30-x86_64.AppImage --appimage-extract-and-run`, or install the `.deb` package instead.
 
 ### Ghost Window says Tor binary not found on Linux
 - Install the system `tor` package (`sudo apt install tor`, `sudo dnf install tor`, or `sudo pacman -S tor`), then reopen Ghost Window with `Ctrl+Shift+G`.

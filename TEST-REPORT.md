@@ -1,4 +1,4 @@
-# MoonBrowser v1.1.29 — Test & Benchmark Report
+# MoonBrowser v1.1.30 — Test & Benchmark Report
 
 > For exact reproducible steps, hardware/OS baselines, and the separation between independent third-party tests and project-run benchmarks, see [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
 
@@ -7,7 +7,15 @@
 
 ---
 
-## 0a. v1.1.29 Windows Auto-Updater Hotfix Verification (Dec 21, 2026)
+## 0a. v1.1.30 Verification (Dec 22, 2026)
+
+| Check | Details | Result |
+|-------|---------|--------|
+| **Rust Unit & Integration Tests** | cargo test on Windows 11 x64 (v1.1.30) | **123 PASS / 0 FAIL** *(1 ignored, 0 warnings)* |
+| **JavaScript syntax** | node --check on all modified and new JS files | **PASS** |
+| **Source hygiene** | Scan of the v1.1.30 diff for personal paths, secrets, debug flags and third-party browser names | **PASS** |
+
+## 0b. v1.1.29 Windows Auto-Updater Hotfix Verification (Dec 21, 2026)
 
 | Check | Details | Result |
 |-------|---------|--------|

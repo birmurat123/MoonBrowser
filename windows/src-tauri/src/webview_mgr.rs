@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions,
     ICoreWebView2, ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Deferral,
+    ICoreWebView2DevToolsProtocolEventReceiver,
     ICoreWebView2DownloadOperation, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Environment, ICoreWebView2Environment10,
     ICoreWebView2Environment2, ICoreWebView2Profile3, ICoreWebView2Profile7, ICoreWebView2Settings2,
     ICoreWebView2Settings4, ICoreWebView2Settings8, ICoreWebView2Settings9,
@@ -26,16 +27,21 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
     COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
     COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT,
-    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
-    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
-    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA,
-    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_CSP_VIOLATION_REPORT,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MANIFEST,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SIGNED_EXCHANGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET,
+    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_TEXT_TRACK, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET,
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
 };
 use webview2_com::{
     take_pwstr, AcceleratorKeyPressedEventHandler,
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, BytesReceivedChangedEventHandler,
     CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler,
+    DevToolsProtocolEventReceivedEventHandler,
     CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler,
     DocumentTitleChangedEventHandler, DownloadStartingEventHandler, HistoryChangedEventHandler,
@@ -124,6 +130,16 @@ struct WebViewHost {
     html_fullscreen_tab_id: Option<String>,
     browser_fullscreen: bool,
     saved_window_state: Option<SavedWindowState>,
+    devtools: DevToolsSession,
+}
+
+#[derive(Default)]
+struct DevToolsSession {
+    open: bool,
+    attached_tab_id: Option<String>,
+    panel_tab: String,
+    width_px: u32,
+    event_tokens: Vec<(ICoreWebView2DevToolsProtocolEventReceiver, i64)>,
 }
 
 impl WebViewHost {
@@ -560,6 +576,7 @@ fn build_tab_init_script(state: &SharedState) -> String {
         extras,
     );
     script.push_str(MIDDLE_CLICK_SCRIPT);
+    script.push_str(TRANSFER_ACTIVITY_SCRIPT);
     script
 }
 
@@ -882,7 +899,12 @@ fn compute_rect(host: &WebViewHost) -> RECT {
     };
     let left_px = (host.insets.left * host.scale_factor).round() as i32;
     let top_px = (effective_top * host.scale_factor).round() as i32;
-    let right_px = (host.insets.right * host.scale_factor).round() as i32;
+    let devtools_right = if host.devtools.open {
+        host.devtools.width_px as f64
+    } else {
+        0.0
+    };
+    let right_px = ((host.insets.right + devtools_right) * host.scale_factor).round() as i32;
     RECT {
         left: left_px.min(rc.right),
         top: top_px.min(rc.bottom),
@@ -1160,7 +1182,7 @@ fn apply_bounds_to_active(host: &WebViewHost) {
                 // Minimized (zero-size client area) also counts as idle: nothing is painted.
                 let minimized = width == 0 || height == 0;
                 let chrome_idle = minimized
-                    || (host.insets.right <= 0.0 && !host.insets.overlay_open && !host.active_is_ntp);
+                    || (host.insets.right <= 0.0 && !host.devtools.open && !host.insets.overlay_open && !host.active_is_ntp);
                 let level = if chrome_idle {
                     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
                 } else {
@@ -1271,6 +1293,13 @@ pub fn activate_tab(app: &AppHandle, state: Arc<SharedState>, tab_id: String) {
             exit_html_fullscreen_js_in_tab(&prev_tid);
             sync_fullscreen_window_on_main_thread(&app_clone);
         }
+
+        HOST.with(|h| {
+            let mut host = h.borrow_mut();
+            if host.devtools.open {
+                sync_devtools_attachment_on_main_thread(&app_clone, &mut host);
+            }
+        });
 
         if woke_up {
             let _ = app_clone.emit("tabs-changed", ());
@@ -1692,6 +1721,9 @@ pub fn close_tab_controller(app: &AppHandle, tab_id: String) {
                     schedule_trim_after_close();
                 }
             }
+            if host.devtools.attached_tab_id.as_deref() == Some(tab_id.as_str()) {
+                detach_devtools_on_main_thread(&mut host, false);
+            }
             if host.active_tab_id.as_deref() == Some(tab_id.as_str()) {
                 host.active_tab_id = None;
             }
@@ -1761,6 +1793,7 @@ pub fn suspend_background_tabs(app: &AppHandle, state: Arc<SharedState>) {
                     && active_id.as_deref() != Some(t.id.as_str())
                     && sec_id.as_deref() != Some(t.id.as_str())
                     && !crate::state::is_internal_page(&t.url)
+                    && !state.is_tab_transfer_active(&t.id)
                     && (now - t.last_active_ts) >= 15
             })
             .map(|t| t.id.clone())
@@ -1835,7 +1868,7 @@ fn schedule_trim_after_close() {
 
 /// Window minimized: drop the UI shell and every tab to the lowest memory target and
 /// suspend all tabs that are not playing audio.
-pub fn suspend_tabs_on_minimize(app: &AppHandle, _state: Arc<SharedState>) {
+pub fn suspend_tabs_on_minimize(app: &AppHandle, state: Arc<SharedState>) {
     let _ = app.run_on_main_thread(move || {
         HOST.with(|h| {
             let host = h.borrow();
@@ -1845,7 +1878,10 @@ pub fn suspend_tabs_on_minimize(app: &AppHandle, _state: Arc<SharedState>) {
                         let _ = cw19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
                     }
                 }
-                for tc in host.tabs.values() {
+                for (tid, tc) in &host.tabs {
+                    if state.is_tab_transfer_active(tid) {
+                        continue;
+                    }
                     if let Ok(wv19) = tc.webview.cast::<ICoreWebView2_19>() {
                         let _ = wv19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
                     }
@@ -1876,7 +1912,7 @@ pub fn sleep_tab_controller(app: &AppHandle, state: Arc<SharedState>, tab_id: St
     let app_clone = app.clone();
     let _ = app.run_on_main_thread(move || {
         let is_pinned = state.tabs.lock().unwrap().iter().any(|t| t.id == tab_id && t.pinned);
-        if is_pinned {
+        if is_pinned || state.is_tab_transfer_active(&tab_id) {
             return;
         }
         let should_sleep = HOST.with(|h| {
@@ -2307,6 +2343,9 @@ fn create_tab_controller_inner(
                         incognito,
                     },
                 );
+                if host.devtools.open && host.active_tab_id.as_deref() == Some(tab_id_cb.as_str()) {
+                    sync_devtools_attachment_on_main_thread(&app_cb, &mut host);
+                }
                 apply_bounds_to_active(&host);
             });
             if !incognito {
@@ -2464,7 +2503,10 @@ fn attach_accelerator_shortcuts(controller: &ICoreWebView2Controller, app: AppHa
             (true, false, false, 0x44) => Some("bookmark"),         // Ctrl+D
             (true, false, false, 0x50) => Some("print"),            // Ctrl+P
             (true, false, false, 0x4D) => Some("mute_tab"),         // Ctrl+M
-            (true, true, false, 0x43) => Some("copy_clean_url"),    // Ctrl+Shift+C
+            (false, false, false, 0x7B) => Some("devtools_toggle"),   // F12
+            (true, true, false, 0x49) => Some("devtools_elements"),   // Ctrl+Shift+I
+            (true, true, false, 0x4A) => Some("devtools_console"),    // Ctrl+Shift+J
+            (true, true, false, 0x43) => Some("devtools_picker"),     // Ctrl+Shift+C
             (true, true, false, 0x52) => Some("reader_mode"),       // Ctrl+Shift+R
             (true, false, false, 0x52) => Some("reload"),           // Ctrl+R
             (false, false, false, 0x74) => Some("reload"),          // F5
@@ -2720,8 +2762,44 @@ fn configure_webview_security_and_handlers(
         }
 
         // 1. Network Ad/Tracker/Fingerprinter/Cookie-Banner Blocker (matched off UI thread via deferral!)
-        //    + Sec-GPC (NO DNT) + Referrer Trim + Client Hints cleanup
-        let _ = webview.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+        //    + Sec-GPC (NO DNT) + Referrer Trim + Client Hints cleanup.
+        //    In Normal windows we register "*" on every non-XHR/Fetch context plus targeted
+        //    ad/tracker/telemetry XHR/Fetch filters. Avoiding a blanket wildcard on XHR/Fetch prevents
+        //    WebView2 from serializing multi-megabyte upload bodies over COM/Mojo IPC on the UI thread,
+        //    restoring full native upload throughput. Ghost windows keep ALL for Tor fail-closed.
+        if state.is_ghost_window {
+            let _ = webview.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+        } else {
+            for ctx in [
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_TEXT_TRACK,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_EVENT_SOURCE,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MANIFEST,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SIGNED_EXCHANGE,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_CSP_VIOLATION_REPORT,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER,
+            ] {
+                let _ = webview.AddWebResourceRequestedFilter(w!("*"), ctx);
+            }
+            for pat in AD_TRACKER_XHR_FILTERS {
+                let hpat = HSTRING::from(*pat);
+                let _ = webview.AddWebResourceRequestedFilter(
+                    &hpat,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
+                );
+                let _ = webview.AddWebResourceRequestedFilter(
+                    &hpat,
+                    COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
+                );
+            }
+        }
         let state_wr = state.clone();
         let tab_wr = tab_id.clone();
         let app_wr = app.clone();
@@ -3588,6 +3666,14 @@ fn configure_webview_security_and_handlers(
             };
             let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
             match msg_type {
+                "moon_transfer_active" => {
+                    let active = val.get("active").and_then(|v| v.as_bool()).unwrap_or(false);
+                    state_wm.set_tab_transfer_active(&tab_wm, active);
+                    if active {
+                        let _ = crate::sys_monitor::set_self_tree_efficiency_mode(false);
+                    }
+                    return Ok(());
+                }
                 "moon_login_submit" => {
                     if incognito {
                         return Ok(());
@@ -3812,6 +3898,8 @@ fn configure_webview_security_and_handlers(
                 });
                 let x = (hx as f64 + pt.x as f64) / scale;
                 let y = (hy as f64 + pt.y as f64) / scale;
+                let page_x = (pt.x as f64 / scale).round() as i32;
+                let page_y = (pt.y as f64 / scale).round() as i32;
                 let _ = args.SetHandled(true);
                 let sel: String = selection.chars().take(2000).collect();
                 let _ = app_cm.emit(
@@ -3820,6 +3908,8 @@ fn configure_webview_security_and_handlers(
                         "tab_id": tab_cm,
                         "x": x,
                         "y": y,
+                        "page_x": page_x,
+                        "page_y": page_y,
                         "link": link,
                         "src": src,
                         "kind": kind,
@@ -4326,16 +4416,25 @@ pub fn page_menu_action(app: &AppHandle, state: Arc<SharedState>, tab_id: String
             });
         }
         "inspect" | "console" => {
-            let _ = app.run_on_main_thread(move || {
-                HOST.with(|h| {
-                    let host = h.borrow();
-                    if let Some(tc) = host.tabs.get(&id) {
-                        unsafe {
-                            let _ = tc.webview.OpenDevToolsWindow();
-                        }
+            let panel_tab = if action == "console" { "console" } else { "elements" };
+            let mut coords: Option<(i32, i32)> = None;
+            if action == "inspect" && !payload.is_empty() {
+                let mut parts = payload.split(',');
+                if let (Some(xs), Some(ys)) = (parts.next(), parts.next()) {
+                    if let (Ok(px), Ok(py)) = (xs.trim().parse::<i32>(), ys.trim().parse::<i32>()) {
+                        coords = Some((px, py));
                     }
-                });
-            });
+                }
+            }
+            let _ = app.emit(
+                "devtools-open-request",
+                serde_json::json!({
+                    "tab_id": id,
+                    "panel_tab": panel_tab,
+                    "x": coords.map(|c| c.0),
+                    "y": coords.map(|c| c.1),
+                }),
+            );
         }
         "save_as" => {
             let _ = app.run_on_main_thread(move || {
@@ -4426,6 +4525,169 @@ pub fn handle_middle_click_link(app: &AppHandle, state: &Arc<SharedState>, tab_i
     let _ = app.emit("tabs-changed", ());
 }
 
+/// Targeted XHR/Fetch URL patterns still inspected by the ad/tracker engine in Normal windows
+/// while keeping normal web-app uploads (cloud drives, file hosts, APIs) on the zero-copy fast path.
+const AD_TRACKER_XHR_FILTERS: &[&str] = &[
+    "*://*.doubleclick.net/*",
+    "*://*.googlesyndication.com/*",
+    "*://*.googleadservices.com/*",
+    "*://*.google-analytics.com/*",
+    "*://*.googletagmanager.com/*",
+    "*://*.adservice.google.com/*",
+    "*://*.adnxs.com/*",
+    "*://*.amazon-adsystem.com/*",
+    "*://*.facebook.net/*",
+    "*://*.hotjar.com/*",
+    "*://*.hotjar.io/*",
+    "*://*.mixpanel.com/*",
+    "*://*.segment.io/*",
+    "*://*.segment.com/*",
+    "*://*.sentry.io/*",
+    "*://*.clarity.ms/*",
+    "*://*.taboola.com/*",
+    "*://*.outbrain.com/*",
+    "*://*.criteo.com/*",
+    "*://*.criteo.net/*",
+    "*://*.pubmatic.com/*",
+    "*://*.rubiconproject.com/*",
+    "*://*.openx.net/*",
+    "*://*.casalemedia.com/*",
+    "*://*.scorecardresearch.com/*",
+    "*://*.quantserve.com/*",
+    "*://*.adsrvr.org/*",
+    "*://*.advertising.com/*",
+    "*://*.adroll.com/*",
+    "*://*.moatads.com/*",
+    "*://*.youtube.com/api/stats/ads*",
+    "*://*.youtube.com/pagead/*",
+    "*://*.youtube.com/ptracking*",
+];
+
+/// Lightweight, zero-idle-overhead detector for active web uploads and long streaming fetches/XHRs.
+/// Signals the host only on 0->1 and 1->0 transitions so background-tab suspension and EcoQoS
+/// never freeze or throttle an in-progress upload or download.
+const TRANSFER_ACTIVITY_SCRIPT: &str = r#"(function () {
+  if (window.__moonTransferTracker) return;
+  window.__moonTransferTracker = 1;
+  var post = window.chrome && window.chrome.webview && window.chrome.webview.postMessage;
+  if (!post) return;
+  var activeCount = 0;
+  var idleTimer = 0;
+  var leaseTimer = 0;
+  function sendState(on) {
+    try { window.chrome.webview.postMessage(JSON.stringify({ type: 'moon_transfer_active', active: !!on })); } catch (_) {}
+  }
+  function begin() {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = 0; }
+    activeCount++;
+    if (activeCount === 1) {
+      sendState(true);
+      leaseTimer = setInterval(function () {
+        if (activeCount > 0) sendState(true);
+      }, 60000);
+    }
+  }
+  function end() {
+    if (activeCount > 0) activeCount--;
+    if (activeCount === 0) {
+      if (leaseTimer) { clearInterval(leaseTimer); leaseTimer = 0; }
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(function () {
+        idleTimer = 0;
+        if (activeCount === 0) sendState(false);
+      }, 5000);
+    }
+  }
+  function isUploadBody(body) {
+    if (!body) return false;
+    if (typeof Blob !== 'undefined' && body instanceof Blob) return body.size >= 16384;
+    if (typeof ArrayBuffer !== 'undefined' && (body instanceof ArrayBuffer || ArrayBuffer.isView(body))) return body.byteLength >= 16384;
+    if (typeof FormData !== 'undefined' && body instanceof FormData) return true;
+    if (typeof ReadableStream !== 'undefined' && body instanceof ReadableStream) return true;
+    if (typeof body === 'string') return body.length >= 32768;
+    return false;
+  }
+  var origFetch = window.fetch;
+  if (typeof origFetch === 'function') {
+    window.fetch = function (input, init) {
+      var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+      var body = init && init.body;
+      var immediate = (method === 'PUT' || method === 'POST' || method === 'PATCH') && isUploadBody(body);
+      var tracked = false;
+      var slowTimer = 0;
+      if (immediate) {
+        tracked = true;
+        begin();
+      } else {
+        slowTimer = setTimeout(function () {
+          slowTimer = 0;
+          tracked = true;
+          begin();
+        }, 1500);
+      }
+      var done = function () {
+        if (slowTimer) { clearTimeout(slowTimer); slowTimer = 0; }
+        if (tracked) { tracked = false; end(); }
+      };
+      try {
+        var p = origFetch.apply(this, arguments);
+        if (p && typeof p.then === 'function') {
+          p.then(function (resp) {
+            if (resp && resp.body && !immediate && tracked) {
+              setTimeout(done, 1500);
+            } else {
+              done();
+            }
+          }, done);
+        } else {
+          done();
+        }
+        return p;
+      } catch (e) {
+        done();
+        throw e;
+      }
+    };
+  }
+  var XHR = window.XMLHttpRequest;
+  if (XHR && XHR.prototype && XHR.prototype.open && XHR.prototype.send) {
+    var origOpen = XHR.prototype.open;
+    var origSend = XHR.prototype.send;
+    XHR.prototype.open = function (method) {
+      try { this.__moonMethod = String(method || 'GET').toUpperCase(); } catch (_) {}
+      return origOpen.apply(this, arguments);
+    };
+    XHR.prototype.send = function (body) {
+      var m = this.__moonMethod || 'GET';
+      var immediate = (m === 'PUT' || m === 'POST' || m === 'PATCH') && isUploadBody(body);
+      var tracked = false;
+      var slowTimer = 0;
+      if (immediate) {
+        tracked = true;
+        begin();
+      } else {
+        slowTimer = setTimeout(function () {
+          slowTimer = 0;
+          tracked = true;
+          begin();
+        }, 1500);
+      }
+      var done = function () {
+        if (slowTimer) { clearTimeout(slowTimer); slowTimer = 0; }
+        if (tracked) { tracked = false; end(); }
+      };
+      try { this.addEventListener('loadend', done, { once: true }); } catch (_) { done(); }
+      try {
+        return origSend.apply(this, arguments);
+      } catch (e) {
+        done();
+        throw e;
+      }
+    };
+  }
+})();
+"#;
+
 pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
   if (window.__moonMiddleInit) return;
   Object.defineProperty(window, '__moonMiddleInit', { value: true });
@@ -4457,3 +4719,399 @@ pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
   window.addEventListener('pointerdown', dismiss, true);
   window.addEventListener('wheel', dismiss, { capture: true, passive: true });
 })();"#;
+
+
+// ---------------------------------------------------------------------------
+// Docked Right-Side MoonBrowser DevTools — Native WebView2 CDP Bridge
+// Zero overhead when closed: no CDP domains enabled, no event receivers bound.
+// ---------------------------------------------------------------------------
+
+pub const DEVTOOLS_MIN_WIDTH: u32 = 280;
+pub const DEVTOOLS_MAX_WIDTH: u32 = 900;
+pub const DEVTOOLS_DEFAULT_WIDTH: u32 = 420;
+
+const DEVTOOLS_CDP_EVENTS: &[&str] = &[
+    "Runtime.consoleAPICalled",
+    "Runtime.exceptionThrown",
+    "Log.entryAdded",
+    "Network.requestWillBeSent",
+    "Network.responseReceived",
+    "Network.loadingFinished",
+    "Network.loadingFailed",
+    "Overlay.inspectNodeRequested",
+    "DOM.documentUpdated",
+];
+
+const DEVTOOLS_ENABLE_DOMAINS: &[&str] = &[
+    "Runtime.enable",
+    "DOM.enable",
+    "CSS.enable",
+    "Overlay.enable",
+    "Network.enable",
+    "Log.enable",
+];
+
+const DEVTOOLS_DISABLE_DOMAINS: &[&str] = &[
+    "Overlay.hideHighlight",
+    "Overlay.disable",
+    "CSS.disable",
+    "DOM.disable",
+    "Network.disable",
+    "Log.disable",
+    "Runtime.disable",
+];
+
+pub fn clamp_devtools_width(width_px: u32) -> u32 {
+    width_px.clamp(DEVTOOLS_MIN_WIDTH, DEVTOOLS_MAX_WIDTH)
+}
+
+pub fn normalize_devtools_panel(panel_tab: &str) -> &'static str {
+    match panel_tab {
+        "elements" => "elements",
+        "console" => "console",
+        "network" => "network",
+        "storage" => "storage",
+        _ => "elements",
+    }
+}
+
+pub fn is_allowed_devtools_method(method: &str) -> bool {
+    matches!(
+        method,
+        "Runtime.evaluate"
+            | "Runtime.getProperties"
+            | "Runtime.releaseObject"
+            | "Runtime.callFunctionOn"
+            | "DOM.getDocument"
+            | "DOM.requestChildNodes"
+            | "DOM.getNodeForLocation"
+            | "DOM.getOuterHTML"
+            | "DOM.setAttributeValue"
+            | "DOM.removeAttribute"
+            | "DOM.removeNode"
+            | "DOM.performSearch"
+            | "DOM.getSearchResults"
+            | "DOM.discardSearchResults"
+            | "DOM.querySelector"
+            | "DOM.querySelectorAll"
+            | "DOM.describeNode"
+            | "DOM.resolveNode"
+            | "DOM.pushNodesByBackendIdsToFrontend"
+            | "DOM.getBoxModel"
+            | "DOM.scrollIntoViewIfNeeded"
+            | "CSS.getMatchedStylesForNode"
+            | "CSS.getComputedStyleForNode"
+            | "CSS.getInlineStylesForNode"
+            | "CSS.setStyleTexts"
+            | "Overlay.setInspectMode"
+            | "Overlay.highlightNode"
+            | "Overlay.hideHighlight"
+            | "Network.getCookies"
+            | "Network.getResponseBody"
+            | "Network.deleteCookies"
+            | "Network.clearBrowserCookies"
+            | "DOMStorage.getDOMStorageItems"
+            | "DOMStorage.removeDOMStorageItem"
+            | "DOMStorage.clear"
+            | "DOMStorage.setDOMStorageItem"
+            | "Page.reload"
+    )
+}
+
+fn cdp_fire_and_forget(webview: &ICoreWebView2, method: &str, params: &str) {
+    let hmethod = HSTRING::from(method);
+    let hparams = HSTRING::from(params);
+    let noop = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    unsafe {
+        let _ = webview.CallDevToolsProtocolMethod(&hmethod, &hparams, &noop);
+    }
+}
+
+fn detach_devtools_on_main_thread(host: &mut WebViewHost, disable_domains: bool) {
+    for (receiver, token) in host.devtools.event_tokens.drain(..) {
+        unsafe {
+            let _ = receiver.remove_DevToolsProtocolEventReceived(token);
+        }
+    }
+    if let Some(prev_id) = host.devtools.attached_tab_id.take() {
+        if disable_domains {
+            if let Some(tc) = host.tabs.get(&prev_id) {
+                for m in DEVTOOLS_DISABLE_DOMAINS {
+                    cdp_fire_and_forget(&tc.webview, m, "{}");
+                }
+            }
+        }
+    }
+}
+
+fn attach_devtools_to_tab_on_main_thread(app: &AppHandle, host: &mut WebViewHost, tab_id: &str) {
+    if host.devtools.attached_tab_id.as_deref() == Some(tab_id) {
+        return;
+    }
+    detach_devtools_on_main_thread(host, true);
+    let Some(tc) = host.tabs.get(tab_id) else {
+        return;
+    };
+    let webview = tc.webview.clone();
+    let mut tokens: Vec<(ICoreWebView2DevToolsProtocolEventReceiver, i64)> = Vec::with_capacity(DEVTOOLS_CDP_EVENTS.len());
+    for &ev_name in DEVTOOLS_CDP_EVENTS {
+        let hev = HSTRING::from(ev_name);
+        let receiver_res = unsafe { webview.GetDevToolsProtocolEventReceiver(&hev) };
+        if let Ok(receiver) = receiver_res {
+            let app_ev = app.clone();
+            let tid_ev = tab_id.to_string();
+            let method_ev = ev_name.to_string();
+            let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_wv, args| {
+                let Some(args) = args else { return Ok(()); };
+                let mut pwstr = windows_core::PWSTR::null();
+                if unsafe { args.ParameterObjectAsJson(&mut pwstr) }.is_ok() {
+                    let raw = take_pwstr(pwstr);
+                    let params: serde_json::Value =
+                        serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!({}));
+                    let _ = app_ev.emit(
+                        "devtools-cdp-event",
+                        serde_json::json!({
+                            "tab_id": tid_ev,
+                            "method": method_ev,
+                            "params": params,
+                        }),
+                    );
+                }
+                Ok(())
+            }));
+            let mut token = 0i64;
+            if unsafe { receiver.add_DevToolsProtocolEventReceived(&handler, &mut token) }.is_ok() {
+                tokens.push((receiver, token));
+            }
+        }
+    }
+    for m in DEVTOOLS_ENABLE_DOMAINS {
+        cdp_fire_and_forget(&webview, m, "{}");
+    }
+    host.devtools.attached_tab_id = Some(tab_id.to_string());
+    host.devtools.event_tokens = tokens;
+}
+
+fn sync_devtools_attachment_on_main_thread(app: &AppHandle, host: &mut WebViewHost) {
+    if !host.devtools.open {
+        return;
+    }
+    let next_id = if host.active_is_ntp {
+        None
+    } else {
+        host.active_tab_id.clone()
+    };
+    if host.devtools.attached_tab_id == next_id {
+        return;
+    }
+    match next_id {
+        Some(ref tid) => {
+            attach_devtools_to_tab_on_main_thread(app, host, tid);
+            let _ = app.emit(
+                "devtools-tab-changed",
+                serde_json::json!({ "tab_id": tid }),
+            );
+        }
+        None => {
+            detach_devtools_on_main_thread(host, true);
+            let _ = app.emit(
+                "devtools-tab-changed",
+                serde_json::json!({ "tab_id": serde_json::Value::Null }),
+            );
+        }
+    }
+}
+
+pub fn devtools_open(
+    app: &AppHandle,
+    state: Arc<SharedState>,
+    tab_id: Option<String>,
+    panel_tab: String,
+    width_px: Option<u32>,
+) {
+    let norm_panel = normalize_devtools_panel(&panel_tab).to_string();
+    let app_cb = app.clone();
+    let fallback_tid = state.active_tab_id.lock().unwrap().clone();
+    let _ = app.run_on_main_thread(move || {
+        HOST.with(|h| {
+            let mut host = h.borrow_mut();
+            let target_w = match width_px {
+                Some(w) if w > 0 => clamp_devtools_width(w),
+                _ if host.devtools.width_px >= DEVTOOLS_MIN_WIDTH => host.devtools.width_px,
+                _ => DEVTOOLS_DEFAULT_WIDTH,
+            };
+            host.devtools.open = true;
+            host.devtools.panel_tab = norm_panel.clone();
+            host.devtools.width_px = target_w;
+            let resolved_tid = tab_id
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    if host.active_is_ntp {
+                        None
+                    } else {
+                        host.active_tab_id.clone()
+                    }
+                })
+                .or(fallback_tid);
+            if let Some(ref tid) = resolved_tid {
+                if !host.active_is_ntp {
+                    attach_devtools_to_tab_on_main_thread(&app_cb, &mut host, tid);
+                }
+            }
+            apply_bounds_to_active(&host);
+            let _ = app_cb.emit(
+                "devtools-state",
+                serde_json::json!({
+                    "open": true,
+                    "tab_id": host.devtools.attached_tab_id,
+                    "panel_tab": norm_panel,
+                    "width_px": target_w,
+                }),
+            );
+        });
+    });
+}
+
+pub fn devtools_close(app: &AppHandle) {
+    let app_cb = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        HOST.with(|h| {
+            let mut host = h.borrow_mut();
+            detach_devtools_on_main_thread(&mut host, true);
+            host.devtools.open = false;
+            host.devtools.width_px = 0;
+            apply_bounds_to_active(&host);
+            let _ = app_cb.emit(
+                "devtools-state",
+                serde_json::json!({
+                    "open": false,
+                    "tab_id": serde_json::Value::Null,
+                    "panel_tab": host.devtools.panel_tab,
+                    "width_px": 0,
+                }),
+            );
+        });
+    });
+}
+
+pub fn devtools_resize(app: &AppHandle, width_px: u32) {
+    let clamped = clamp_devtools_width(width_px);
+    let _ = app.run_on_main_thread(move || {
+        HOST.with(|h| {
+            let mut host = h.borrow_mut();
+            if host.devtools.open {
+                host.devtools.width_px = clamped;
+                apply_bounds_to_active(&host);
+            }
+        });
+    });
+}
+
+pub async fn devtools_cdp_call(
+    app: &AppHandle,
+    method: String,
+    params_json: String,
+) -> Result<String, String> {
+    if !is_allowed_devtools_method(&method) {
+        return Err(format!("Unsupported DevTools method: {}", method));
+    }
+    let params_str = if params_json.trim().is_empty() {
+        "{}".to_string()
+    } else {
+        // Validate JSON before forwarding to WebView2
+        serde_json::from_str::<serde_json::Value>(&params_json)
+            .map_err(|e| format!("Invalid CDP params JSON: {}", e))?;
+        params_json
+    };
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<String, String>>();
+    let scheduled = app.run_on_main_thread(move || {
+        HOST.with(|h| {
+            let host = h.borrow();
+            let target_id = host
+                .devtools
+                .attached_tab_id
+                .clone()
+                .or_else(|| {
+                    if host.active_is_ntp {
+                        None
+                    } else {
+                        host.active_tab_id.clone()
+                    }
+                });
+            let Some(tid) = target_id else {
+                let _ = tx.send(Err("No active web page tab".to_string()));
+                return;
+            };
+            let Some(tc) = host.tabs.get(&tid) else {
+                let _ = tx.send(Err("Active tab WebView is not ready".to_string()));
+                return;
+            };
+            let tx_cell = std::rc::Rc::new(RefCell::new(Some(tx)));
+            let tx_cb = tx_cell.clone();
+            let handler =
+                CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |err, json| {
+                    if let Some(tx) = tx_cb.borrow_mut().take() {
+                        if let Err(e) = err {
+                            let _ = tx.send(Err(format!("CDP call failed: {}", e)));
+                        } else {
+                            let _ = tx.send(Ok(json));
+                        }
+                    }
+                    Ok(())
+                }));
+            let hmethod = HSTRING::from(method);
+            let hparams = HSTRING::from(params_str);
+            unsafe {
+                if let Err(e) = tc
+                    .webview
+                    .CallDevToolsProtocolMethod(&hmethod, &hparams, &handler)
+                {
+                    if let Some(tx) = tx_cell.borrow_mut().take() {
+                        let _ = tx.send(Err(format!("CDP dispatch error: {}", e)));
+                    }
+                }
+            }
+        });
+    });
+    if scheduled.is_err() {
+        return Err("Failed to schedule DevTools CDP call".to_string());
+    }
+    rx.await
+        .map_err(|_| "DevTools CDP call cancelled".to_string())?
+}
+
+#[cfg(test)]
+mod devtools_tests {
+    use super::*;
+
+    #[test]
+    fn devtools_width_clamping() {
+        assert_eq!(clamp_devtools_width(0), DEVTOOLS_MIN_WIDTH);
+        assert_eq!(clamp_devtools_width(120), DEVTOOLS_MIN_WIDTH);
+        assert_eq!(clamp_devtools_width(420), 420);
+        assert_eq!(clamp_devtools_width(1500), DEVTOOLS_MAX_WIDTH);
+    }
+
+    #[test]
+    fn devtools_method_allowlist() {
+        assert!(is_allowed_devtools_method("Runtime.evaluate"));
+        assert!(is_allowed_devtools_method("DOM.getDocument"));
+        assert!(is_allowed_devtools_method("CSS.getComputedStyleForNode"));
+        assert!(is_allowed_devtools_method("Overlay.setInspectMode"));
+        assert!(is_allowed_devtools_method("Network.getCookies"));
+        assert!(is_allowed_devtools_method("Network.getResponseBody"));
+        assert!(!is_allowed_devtools_method("Browser.close"));
+        assert!(!is_allowed_devtools_method("SystemInfo.getProcessInfo"));
+        assert!(!is_allowed_devtools_method(""));
+    }
+
+    #[test]
+    fn devtools_panel_normalization() {
+        assert_eq!(normalize_devtools_panel("elements"), "elements");
+        assert_eq!(normalize_devtools_panel("console"), "console");
+        assert_eq!(normalize_devtools_panel("network"), "network");
+        assert_eq!(normalize_devtools_panel("storage"), "storage");
+        assert_eq!(normalize_devtools_panel("unknown"), "elements");
+    }
+}

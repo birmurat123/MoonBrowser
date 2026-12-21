@@ -2,6 +2,22 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.30] â�— 2026-12-22
+
+### Added
+
+- **Docked Developer Tools:** A new right-side Developer Tools panel opens with F12 (or Inspect / Console from the right-click menu) and docks beside the page. It includes Elements (DOM tree, styles, computed styles and attributes), Console (with error and warning badges and a command line), Network and Storage views, powered by the native WebView2 DevTools protocol bridge. Available in all 12 interface languages.
+- **Download Started Card:** When a download begins, a small card now appears under the Downloads button showing the file name and progress, so you can see the download started without opening the downloads panel.
+
+### Improved
+
+- **Bookmark Folder & Overflow Favicons:** Bookmarks inside folders and in the bookmarks bar overflow menu now show their site favicons, loaded live and from the local disk cache, with a letter fallback when no icon is available.
+- **Faster Uploads & Background Transfers:** File uploads are up to 6.7x faster because large upload bodies are no longer copied through the request filter on every chunk. Tabs with active uploads or downloads are no longer suspended in the background, and the JavaScript heap limit is raised to 512 MB for heavy web apps. Ghost Windows keep full request filtering for Tor fail-closed protection.
+
+### Fixed
+
+- **Cross-Origin Browser Games:** Fixed web games and embedded frames from other origins that could stop working when the browser tried to read a cross-origin frame window.
+
 ## [1.1.29] â�— 2026-12-21
 
 ### Fixed

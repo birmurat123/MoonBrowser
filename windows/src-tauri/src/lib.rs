@@ -106,6 +106,8 @@ pub struct SharedState {
     pub cached_is_default_browser: AtomicBool,
     pub custom_cosmetic_rules: Mutex<HashMap<String, Vec<String>>>,
     pub tab_volumes: Mutex<HashMap<String, u32>>,
+    /// Tabs with an active web upload or long streaming fetch/XHR (tab_id -> lease expiry unix secs)
+    pub active_transfers: Mutex<HashMap<String, i64>>,
     pub workspaces: Mutex<Vec<Workspace>>,
     pub active_workspace_id: Mutex<String>,
     pub containers: Mutex<Vec<ContainerDef>>,
@@ -332,6 +334,7 @@ impl SharedState {
             }),
             custom_cosmetic_rules: Mutex::new(persisted.custom_cosmetic_rules),
             tab_volumes: Mutex::new(HashMap::new()),
+            active_transfers: Mutex::new(HashMap::new()),
             workspaces: Mutex::new(if is_ghost_window {
                 default_workspaces()
             } else {
@@ -353,6 +356,46 @@ impl SharedState {
                 userscripts::UserscriptManager::load()
             },
         }
+    }
+
+    /// Track per-tab active web uploads or long streaming downloads with a 120s safety lease.
+    pub fn set_tab_transfer_active(&self, tab_id: &str, active: bool) {
+        let mut map = self.active_transfers.lock().unwrap();
+        if active {
+            map.insert(tab_id.to_string(), unix_now() + 120);
+        } else {
+            map.remove(tab_id);
+        }
+    }
+
+    pub fn is_tab_transfer_active(&self, tab_id: &str) -> bool {
+        let now = unix_now();
+        let mut map = self.active_transfers.lock().unwrap();
+        match map.get(tab_id).copied() {
+            Some(until) if until > now => true,
+            Some(_) => {
+                map.remove(tab_id);
+                false
+            }
+            None => false,
+        }
+    }
+
+    /// True if any tab has an active web upload/download or any native browser download is running.
+    pub fn has_any_active_transfer(&self) -> bool {
+        let now = unix_now();
+        {
+            let mut map = self.active_transfers.lock().unwrap();
+            map.retain(|_, until| *until > now);
+            if !map.is_empty() {
+                return true;
+            }
+        }
+        self.downloads
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|d| d.state == "in_progress")
     }
 
     /// Dirty-checked atomic session autosave (runs every 30s; skips Ghost Window & incognito tabs;
@@ -759,6 +802,36 @@ fn set_layout_insets(
             overlay_open,
         }),
     );
+}
+
+#[tauri::command]
+fn devtools_open(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    tab_id: Option<String>,
+    panel_tab: String,
+    width_px: Option<u32>,
+) {
+    webview_mgr::devtools_open(&app, state.inner().clone(), tab_id, panel_tab, width_px);
+}
+
+#[tauri::command]
+fn devtools_close(app: AppHandle) {
+    webview_mgr::devtools_close(&app);
+}
+
+#[tauri::command]
+fn devtools_resize(app: AppHandle, width_px: u32) {
+    webview_mgr::devtools_resize(&app, width_px);
+}
+
+#[tauri::command]
+async fn devtools_cdp_call(
+    app: AppHandle,
+    method: String,
+    params_json: String,
+) -> Result<String, String> {
+    webview_mgr::devtools_cdp_call(&app, method, params_json).await
 }
 
 #[tauri::command]
@@ -6171,7 +6244,7 @@ fn build_browser_args(
         "--use-gl=angle".to_string(),
         "--use-angle=d3d11".to_string(),
         "--renderer-process-limit=2".to_string(),
-        "--js-flags=--optimize-for-size,--max-old-space-size=192".to_string(),
+        "--js-flags=--optimize-for-size,--max-old-space-size=512".to_string(),
         "--disk-cache-size=16777216".to_string(),
         "--media-cache-size=8388608".to_string(),
         "--enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,ParallelDownloading,SitePerProcess,msSmartScreenProtection,WebAuthenticationConditionalUI".to_string(),
@@ -6603,7 +6676,7 @@ pub fn run() {
                     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                     tick = tick.wrapping_add(1);
                     #[cfg(target_os = "windows")]
-                    if tick % 3 == 0 {
+                    if tick % 3 == 0 && !st_sleep.has_any_active_transfer() {
                         let _ = tauri::async_runtime::spawn_blocking(|| {
                             let _ = sys_monitor::trim_process_tree_working_set();
                         });
@@ -6756,6 +6829,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
             set_layout_insets,
+            devtools_open,
+            devtools_close,
+            devtools_resize,
+            devtools_cdp_call,
             set_chrome_metrics,
             win_minimize,
             win_toggle_maximize,
@@ -7337,14 +7414,19 @@ mod win_lifecycle {
 
     pub fn on_minimized(window: &tauri::Window) {
         FOCUS_GEN.fetch_add(1, Ordering::SeqCst);
-        if let Some(st) = window.try_state::<Arc<SharedState>>() {
+        let has_transfer = if let Some(st) = window.try_state::<Arc<SharedState>>() {
             webview_mgr::suspend_tabs_on_minimize(window.app_handle(), st.inner().clone());
+            st.inner().has_any_active_transfer()
+        } else {
+            false
+        };
+        if !has_transfer {
+            tauri::async_runtime::spawn_blocking(|| {
+                let _ = sys_monitor::set_self_tree_efficiency_mode(true);
+                std::thread::sleep(std::time::Duration::from_millis(350));
+                let _ = sys_monitor::trim_process_tree_working_set();
+            });
         }
-        tauri::async_runtime::spawn_blocking(|| {
-            let _ = sys_monitor::set_self_tree_efficiency_mode(true);
-            std::thread::sleep(std::time::Duration::from_millis(350));
-            let _ = sys_monitor::trim_process_tree_working_set();
-        });
     }
 
     pub fn on_active(window: &tauri::Window) {
@@ -7378,12 +7460,15 @@ mod win_lifecycle {
             if st.tabs.lock().unwrap().iter().any(|t| t.playing_audio) {
                 return;
             }
+            let has_transfer = st.has_any_active_transfer();
             webview_mgr::suspend_background_tabs(&app, st);
-            let _ = tauri::async_runtime::spawn_blocking(|| {
-                let _ = sys_monitor::set_self_tree_efficiency_mode(true);
-                let _ = sys_monitor::trim_process_tree_working_set_throttled(10);
-            })
-            .await;
+            if !has_transfer {
+                let _ = tauri::async_runtime::spawn_blocking(|| {
+                    let _ = sys_monitor::set_self_tree_efficiency_mode(true);
+                    let _ = sys_monitor::trim_process_tree_working_set_throttled(10);
+                })
+                .await;
+            }
         });
     }
 }

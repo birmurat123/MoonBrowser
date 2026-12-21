@@ -13,13 +13,13 @@
 
 <br />
 
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.29-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.29_x64-setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.30-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.30_x64-setup.exe)
 &nbsp;
-[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.29%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
+[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.30%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
 &nbsp;
-[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.29-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.29-android.apk)
+[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.30-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.30-android.apk)
 
-**Linux direct downloads (v1.1.29):** [`moonbrowser_1.1.29_amd64.deb` (4.38 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.29_amd64.deb) · [`MoonBrowser-1.1.29-x86_64.AppImage` (144.04 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.29-x86_64.AppImage)
+**Linux direct downloads (v1.1.30):** [`moonbrowser_1.1.30_amd64.deb` (4.38 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.30_amd64.deb) · [`MoonBrowser-1.1.30-x86_64.AppImage` (144.04 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.30-x86_64.AppImage)
 
 [Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Guide](docs/installing-windows.md) · [Linux Guide](docs/installing-linux.md) · [Android Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
 
@@ -34,6 +34,15 @@
 | ![MoonBrowser Dark New Tab Page](docs/screenshots/moonbrowser-newtab.png) | ![MoonBrowser Browsing with Moon Shield](docs/screenshots/moonbrowser-browsing.png) | ![MoonBrowser Running on Linux](docs/screenshots/linux.png) |
 
 ---
+
+## New in v1.1.30
+
+- **Docked Developer Tools:** A new right-side Developer Tools panel opens with F12 (or Inspect / Console from the right-click menu) and docks beside the page. It includes Elements (DOM tree, styles, computed styles and attributes), Console (with error and warning badges and a command line), Network and Storage views, powered by the native WebView2 DevTools protocol bridge. Available in all 12 interface languages.
+- **Download Started Card:** When a download begins, a small card now appears under the Downloads button showing the file name and progress, so you can see the download started without opening the downloads panel.
+- **Bookmark Folder & Overflow Favicons:** Bookmarks inside folders and in the bookmarks bar overflow menu now show their site favicons, loaded live and from the local disk cache, with a letter fallback when no icon is available.
+- **Faster Uploads & Background Transfers:** File uploads are up to 6.7x faster because large upload bodies are no longer copied through the request filter on every chunk. Tabs with active uploads or downloads are no longer suspended in the background, and the JavaScript heap limit is raised to 512 MB for heavy web apps. Ghost Windows keep full request filtering for Tor fail-closed protection.
+- **Cross-Origin Browser Games:** Fixed web games and embedded frames from other origins that could stop working when the browser tried to read a cross-origin frame window.
+- Includes every v1.1.29 fix and all earlier features.
 
 ## New in v1.1.29
 
@@ -99,7 +108,7 @@ Measured on Windows 11 (x64) with clean isolated profiles and the same 4-tab wor
 ---
 ## System Requirements
 
-| Platform | Requirement | Package Size (v1.1.29) |
+| Platform | Requirement | Package Size (v1.1.30) |
 |---|---|---:|
 | **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.91 MB` (`6,198,704` B) |
 | **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.38 MB` / `.AppImage` `144.04 MB` |
@@ -135,7 +144,7 @@ MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield,
 
 ## Quick FAQ
 
-- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent open-source release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.29_x64-setup.exe`, and click **Run anyway**.
+- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent open-source release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.30_x64-setup.exe`, and click **Run anyway**.
 - **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.38 MB`).
 - **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
 - **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.

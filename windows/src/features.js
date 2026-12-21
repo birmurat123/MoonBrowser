@@ -151,6 +151,7 @@ function isInternalUrl(u) { return typeof u === 'string' && /^moon:\/\/(newtab|w
 // Privacy-first local favicon loader (direct-origin via Rust cache; off in Ghost)
 const moonFaviconCache = new Map();
 const moonFaviconPending = new Map();
+const moonFaviconRetried = new Set();
 
 function moonFavOriginKey(url) {
   try {
@@ -167,6 +168,83 @@ function moonGetCachedFavicon(url) {
   return typeof v === 'string' ? v : null;
 }
 
+// Bookmark logo backfill: a small queue so many saved bookmarks never start a burst of requests.
+const moonFavBackfillQueue = [];
+const moonFavBackfillQueued = new Set();
+let moonFavBackfillActive = 0;
+const MOON_FAV_BACKFILL_LIMIT = 3;
+let moonFavBackfillRefreshTimer = 0;
+
+function moonFavGhostOff() {
+  return typeof snapshot !== 'undefined' && snapshot && snapshot.is_ghost_window;
+}
+
+function moonScheduleBookmarkFaviconRefresh() {
+  if (moonFavBackfillRefreshTimer) return;
+  moonFavBackfillRefreshTimer = setTimeout(() => {
+    moonFavBackfillRefreshTimer = 0;
+    moonRefreshBookmarkFaviconViews();
+  }, 120);
+}
+
+// Folder and overflow bookmark menus draw icons from the in-memory cache, so refresh an
+// open bookmark menu once after new logos arrive.
+function moonRefreshBookmarkFaviconViews() {
+  if (typeof moonMenu === 'undefined' || !moonMenu || !moonMenu.anchor || !moonMenu.pops || !moonMenu.pops.length) return;
+  if (typeof bmEntries === 'undefined' || typeof bmFolderMenuItems !== 'function') return;
+  const anchor = moonMenu.anchor;
+  if (!anchor.classList || !anchor.classList.contains('bm-chip')) return;
+  const r = anchor.getBoundingClientRect();
+  const more = anchor.classList.contains('bm-more');
+  const entry = bmEntries.find(en => en.folder && en.folder.chip === anchor);
+  if (more) moonOpenMenu(bmOverflowMenuItems(), r.right, r.bottom + 4, { anchor, alignRight: true });
+  else if (entry) moonOpenMenu(bmFolderMenuItems(entry.folder), r.left, r.bottom + 4, { anchor });
+}
+
+function moonPumpFavBackfill() {
+  while (moonFavBackfillActive < MOON_FAV_BACKFILL_LIMIT && moonFavBackfillQueue.length) {
+    const url = moonFavBackfillQueue.shift();
+    const key = moonFavOriginKey(url);
+    moonFavBackfillQueued.delete(key);
+    if (!key || moonFaviconCache.has(key)) continue;
+    moonFavBackfillActive++;
+    moonLoadFavicon(url, null, true).finally(() => {
+      moonFavBackfillActive--;
+      moonPumpFavBackfill();
+    });
+  }
+}
+
+// Queue favicons for saved bookmarks that are not cached yet (e.g. bookmarks inside folders).
+function moonBackfillBookmarkFavicons(list) {
+  if (!Array.isArray(list) || !list.length || moonFavGhostOff()) return;
+  for (const b of list) {
+    const url = b && b.url;
+    const key = url ? moonFavOriginKey(url) : '';
+    if (!key || moonFaviconCache.has(key) || moonFaviconPending.has(key) || moonFavBackfillQueued.has(key)) continue;
+    moonFavBackfillQueued.add(key);
+    moonFavBackfillQueue.push(url);
+  }
+  moonPumpFavBackfill();
+}
+
+// Visited bookmarked pages: fill in the logo if the bookmark does not have one yet.
+function moonRefreshVisitedBookmarkFavicons(tabs) {
+  if (!Array.isArray(tabs) || moonFavGhostOff()) return;
+  const bms = (typeof snapshot !== 'undefined' && snapshot && snapshot.bookmarks) || [];
+  if (!bms.length) return;
+  const hosts = new Set();
+  for (const t of tabs) {
+    const k = t && t.url ? moonFavOriginKey(t.url) : '';
+    if (k) hosts.add(k);
+  }
+  if (!hosts.size) return;
+  moonBackfillBookmarkFavicons(bms.filter(b => {
+    const k = moonFavOriginKey(b.url);
+    return k && hosts.has(k) && !moonFaviconCache.get(k);
+  }));
+}
+
 function moonApplyFaviconToEl(containerEl, dataUri) {
   if (!containerEl || !dataUri || !dataUri.startsWith('data:image/')) return;
   if (containerEl.querySelector('img.moon-fav-img')) return;
@@ -180,15 +258,22 @@ function moonApplyFaviconToEl(containerEl, dataUri) {
   containerEl.appendChild(img);
 }
 
-function moonLoadFavicon(url, containerEl) {
-  if (!containerEl || !url) return;
-  if (typeof snapshot !== 'undefined' && snapshot && snapshot.is_ghost_window) return;
+function moonLoadFavicon(url, containerEl, allowRetry) {
+  if (!url) return Promise.resolve(null);
+  if (containerEl && containerEl.dataset) containerEl.dataset.favUrl = url;
+  if (moonFavGhostOff()) return Promise.resolve(null);
   const key = moonFavOriginKey(url);
-  if (!key) return;
+  if (!key) return Promise.resolve(null);
   if (moonFaviconCache.has(key)) {
     const cached = moonFaviconCache.get(key);
-    if (cached) moonApplyFaviconToEl(containerEl, cached);
-    return;
+    // One retry per session for logos that were still missing (site offline earlier, etc.).
+    if (!cached && allowRetry && !moonFaviconRetried.has(key)) {
+      moonFaviconRetried.add(key);
+      moonFaviconCache.delete(key);
+    } else {
+      if (cached && containerEl) moonApplyFaviconToEl(containerEl, cached);
+      return Promise.resolve(cached || null);
+    }
   }
   let p = moonFaviconPending.get(key);
   if (!p) {
@@ -202,7 +287,17 @@ function moonLoadFavicon(url, containerEl) {
       .finally(() => { moonFaviconPending.delete(key); });
     moonFaviconPending.set(key, p);
   }
-  p.then((uri) => { if (uri && containerEl.isConnected) moonApplyFaviconToEl(containerEl, uri); });
+  return p.then((uri) => {
+    if (uri) {
+      if (containerEl && containerEl.isConnected) moonApplyFaviconToEl(containerEl, uri);
+      // Fill other visible slots for the same site (bookmark menus, panels, bar, tiles).
+      document.querySelectorAll('.bm-letter[data-fav-url], .bmf-fav[data-fav-url], .sd-icon[data-fav-url]').forEach((el) => {
+        if (el !== containerEl && moonFavOriginKey(el.dataset.favUrl) === key) moonApplyFaviconToEl(el, uri);
+      });
+      moonScheduleBookmarkFaviconRefresh();
+    }
+    return uri;
+  });
 }
 
 

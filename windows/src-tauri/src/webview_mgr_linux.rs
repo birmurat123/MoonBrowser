@@ -191,6 +191,8 @@ struct LinuxHost {
     secondary_tab_id: Option<String>,
     active_is_ntp: bool,
     insets: LayoutInsets,
+    devtools_open: bool,
+    devtools_width_px: u32,
     html_fullscreen_tab_id: Option<String>,
     browser_fullscreen: bool,
     was_maximized_before_fs: bool,
@@ -225,7 +227,8 @@ fn compute_viewport(host: &LinuxHost) -> (i32, i32, i32, i32) {
     }
     let left = host.insets.left.round().max(0.0) as i32;
     let top = host.insets.top.round().max(0.0) as i32;
-    let right = host.insets.right.round().max(0.0) as i32;
+    let dt_right = if host.devtools_open { host.devtools_width_px as i32 } else { 0 };
+    let right = host.insets.right.round().max(0.0) as i32 + dt_right;
     let w = (win_w - left - right).max(1);
     let h = (win_h - top).max(1);
     (left, top, w, h)
@@ -2097,8 +2100,90 @@ pub fn page_menu_action(app: &AppHandle, state: Arc<SharedState>, tab_id: String
             let script = crate::scripts::translate_selection_script(&tl, &payload);
             eval_in_tab(app, id, script);
         }
+        "inspect" | "console" => {
+            let panel_tab = if action == "console" { "console" } else { "elements" };
+            let _ = app.emit(
+                "devtools-open-request",
+                serde_json::json!({
+                    "tab_id": id,
+                    "panel_tab": panel_tab,
+                    "x": serde_json::Value::Null,
+                    "y": serde_json::Value::Null,
+                }),
+            );
+        }
         _ => {}
     }
+}
+
+pub fn devtools_open(
+    app: &AppHandle,
+    _state: Arc<SharedState>,
+    tab_id: Option<String>,
+    panel_tab: String,
+    width_px: Option<u32>,
+) {
+    let w = width_px.unwrap_or(420).clamp(280, 900);
+    let app_cb = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        HOST.with(|h| {
+            let mut host = h.borrow_mut();
+            host.devtools_open = true;
+            host.devtools_width_px = w;
+        });
+        apply_bounds_on_main_thread();
+        let _ = app_cb.emit(
+            "devtools-state",
+            serde_json::json!({
+                "open": true,
+                "tab_id": tab_id,
+                "panel_tab": panel_tab,
+                "width_px": w,
+            }),
+        );
+    });
+}
+
+pub fn devtools_close(app: &AppHandle) {
+    let app_cb = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        HOST.with(|h| {
+            let mut host = h.borrow_mut();
+            host.devtools_open = false;
+            host.devtools_width_px = 0;
+        });
+        apply_bounds_on_main_thread();
+        let _ = app_cb.emit(
+            "devtools-state",
+            serde_json::json!({
+                "open": false,
+                "tab_id": serde_json::Value::Null,
+                "panel_tab": "elements",
+                "width_px": 0,
+            }),
+        );
+    });
+}
+
+pub fn devtools_resize(app: &AppHandle, width_px: u32) {
+    let w = width_px.clamp(280, 900);
+    let _ = app.run_on_main_thread(move || {
+        HOST.with(|h| {
+            let mut host = h.borrow_mut();
+            if host.devtools_open {
+                host.devtools_width_px = w;
+            }
+        });
+        apply_bounds_on_main_thread();
+    });
+}
+
+pub async fn devtools_cdp_call(
+    _app: &AppHandle,
+    _method: String,
+    _params_json: String,
+) -> Result<String, String> {
+    Err("Native CDP bridge is available on Windows WebView2 builds".to_string())
 }
 
 pub fn handle_middle_click_link(app: &AppHandle, state: &Arc<SharedState>, tab_id: &str, url: &str) {

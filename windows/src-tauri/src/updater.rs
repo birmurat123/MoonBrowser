@@ -1015,8 +1015,8 @@ mod tests {
 
     #[test]
     fn update_helper_script_waits_installs_checks_and_relaunches() {
-        let dir = Path::new(r"C:\Temp Dir\moonbrowser-update-1.1.29-42");
-        let setup = dir.join("MoonBrowser_1.1.29_x64-setup.exe");
+        let dir = Path::new(r"C:\Temp Dir\moonbrowser-update-1.1.30-42");
+        let setup = dir.join("MoonBrowser_1.1.30_x64-setup.exe");
         let install = Path::new(r"C:\Test User\AppData\Local\MoonBrowser");
         let exe = install.join("moonbrowser.exe");
         let s = build_update_helper_script(4242, &setup, dir, &exe, &exe, install).unwrap();
@@ -1024,10 +1024,10 @@ mod tests {
         assert!(s.contains(r#"tasklist /FI "PID eq 4242" /NH 2>nul | find "4242" >nul || goto mb_gone"#));
         assert!(s.contains("if %TRIES% GEQ 180 goto mb_gone"));
         // Silent install with exit-code check and interactive fallback.
-        assert!(s.contains(r#"start "" /wait "C:\Temp Dir\moonbrowser-update-1.1.29-42\MoonBrowser_1.1.29_x64-setup.exe" /S /UPDATE"#));
+        assert!(s.contains(r#"start "" /wait "C:\Temp Dir\moonbrowser-update-1.1.30-42\MoonBrowser_1.1.30_x64-setup.exe" /S /UPDATE"#));
         assert!(s.contains(r#"set "RC=%ERRORLEVEL%""#));
         assert!(s.contains(r#"if "%RC%"=="0" goto mb_installed"#));
-        assert!(s.lines().any(|l| l == r#"start "" /wait "C:\Temp Dir\moonbrowser-update-1.1.29-42\MoonBrowser_1.1.29_x64-setup.exe""#), "interactive fallback line missing");
+        assert!(s.lines().any(|l| l == r#"start "" /wait "C:\Temp Dir\moonbrowser-update-1.1.30-42\MoonBrowser_1.1.30_x64-setup.exe""#), "interactive fallback line missing");
         // Explicit relaunch of the installed exe, and diagnostics log.
         assert!(s.contains(r#"start "" /D "C:\Test User\AppData\Local\MoonBrowser" "C:\Test User\AppData\Local\MoonBrowser\moonbrowser.exe""#));
         assert!(s.contains(r#"set "LOG=%TEMP%\moonbrowser-updater.log""#));

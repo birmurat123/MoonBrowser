@@ -409,17 +409,30 @@ pub async fn get_favicon_data_uri(page_url: &str, is_ghost: bool) -> Option<Stri
 
     // 3. In-flight deduplication (don't hammer same host concurrently)
     {
-        let mut inflight = IN_FLIGHT.lock().ok()?;
-        if !inflight.insert(key.clone()) {
-            return None;
+        let busy_existing = {
+            let mut inflight = IN_FLIGHT.lock().ok()?;
+            !inflight.insert(key.clone())
+        };
+        if busy_existing {
+            // Another request for this origin is running: wait for it and reuse its result
+            // instead of reporting "no favicon" (which callers would remember).
+            for _ in 0..120 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let busy = IN_FLIGHT.lock().map(|s| s.contains(&key)).unwrap_or(false);
+                if !busy {
+                    break;
+                }
+            }
+            if let Ok(map) = MEM_CACHE.lock() {
+                if let Some(entry) = map.get(&key) {
+                    return entry.data_uri.clone();
+                }
+            }
+            return read_disk_cache(&key).and_then(|e| e.data_uri);
         }
     }
 
     let result = fetch_origin_favicon(&origin).await;
-
-    if let Ok(mut inflight) = IN_FLIGHT.lock() {
-        inflight.remove(&key);
-    }
 
     let entry = DiskCacheEntry {
         data_uri: result.clone(),
@@ -430,7 +443,11 @@ pub async fn get_favicon_data_uri(page_url: &str, is_ghost: bool) -> Option<Stri
         if map.len() > 512 {
             map.clear();
         }
-        map.insert(key, entry);
+        map.insert(key.clone(), entry);
+    }
+    // Publish the result before clearing the in-flight marker so waiters see it.
+    if let Ok(mut inflight) = IN_FLIGHT.lock() {
+        inflight.remove(&key);
     }
 
     result

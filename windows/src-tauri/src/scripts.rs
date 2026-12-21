@@ -1027,7 +1027,7 @@ pub fn build_document_start_script_with_extras(
             configurable: true,
             get: function() {{
               var cw = cwDesc.get.call(this);
-              if (cw && !cw.__moonWinProtected) {{ try {{ protectWindow(cw); }} catch (_) {{}} }}
+              if (cw) {{ try {{ if (!cw.__moonWinProtected) {{ protectWindow(cw); }} }} catch (_) {{}} }}
               return cw;
             }}
           }});
@@ -1038,7 +1038,7 @@ pub fn build_document_start_script_with_extras(
             configurable: true,
             get: function() {{
               var cd = cdDesc.get.call(this);
-              if (cd && cd.defaultView && !cd.defaultView.__moonWinProtected) {{ try {{ protectWindow(cd.defaultView); }} catch (_) {{}} }}
+              if (cd) {{ try {{ if (cd.defaultView && !cd.defaultView.__moonWinProtected) {{ protectWindow(cd.defaultView); }} }} catch (_) {{}} }}
               return cd;
             }}
           }});

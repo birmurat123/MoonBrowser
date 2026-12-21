@@ -212,7 +212,10 @@ function syncLayoutInsets(force = false) {
 
   const verticalOn = Boolean(snapshot && snapshot.settings && snapshot.settings.vertical_tabs);
   const left = verticalOn ? 224 : 0;
+  const dtSt = typeof window.moonDevToolsState === 'function' ? window.moonDevToolsState() : { open: false, width: 0 };
+  const dtRight = dtSt.open ? dtSt.width : 0;
   const right = openPanel ? 380 : 0;
+  const totalRight = right + dtRight;
   const isGhost = Boolean(snapshot && snapshot.is_ghost_window);
   const ghostSt = ghostTorStatus || (snapshot && snapshot.ghost_tor_status);
   const actTab = activeTab();
@@ -231,6 +234,9 @@ function syncLayoutInsets(force = false) {
   const ntpView = document.getElementById('ntp-view');
 
   sidePanel.style.top = topHeight + 'px';
+  sidePanel.style.right = dtRight + 'px';
+  const dtPanel = document.getElementById('devtools-panel');
+  if (dtPanel) dtPanel.style.top = topHeight + 'px';
   httpsOverlay.style.top = topHeight + 'px';
   if (safeguardOverlay) safeguardOverlay.style.top = topHeight + 'px';
   if (dangerOverlay) dangerOverlay.style.top = topHeight + 'px';
@@ -246,12 +252,12 @@ function syncLayoutInsets(force = false) {
 
   ntpView.style.top = topHeight + 'px';
   ntpView.style.left = left + 'px';
-  ntpView.style.right = right + 'px';
+  ntpView.style.right = totalRight + 'px';
   const hubView = document.getElementById('hub-view');
   if (hubView) {
     hubView.style.top = topHeight + 'px';
     hubView.style.left = left + 'px';
-    hubView.style.right = right + 'px';
+    hubView.style.right = totalRight + 'px';
   }
 
   syncChromeMetrics(force);
@@ -1579,6 +1585,7 @@ function applySnapshot(next) {
   snapshotGeneration++;
   snapshot = next;
   renderChrome();
+  if (typeof moonRefreshVisitedBookmarkFavicons === 'function' && snapshot) moonRefreshVisitedBookmarkFavicons(snapshot.tabs);
   if (snapshot && snapshot.is_ghost_window) {
     updateGhostBannerUi(ghostTorStatus || snapshot.ghost_tor_status);
   }
@@ -4800,6 +4807,18 @@ function handleShortcutAction(act) {
     case 'panel_downloads':
       togglePanel('downloads');
       break;
+    case 'devtools_toggle':
+      if (typeof window.moonToggleDevTools === 'function') window.moonToggleDevTools();
+      break;
+    case 'devtools_elements':
+      if (typeof window.moonOpenDevTools === 'function') window.moonOpenDevTools('elements', { forceOpen: true });
+      break;
+    case 'devtools_console':
+      if (typeof window.moonOpenDevTools === 'function') window.moonOpenDevTools('console', { forceOpen: true });
+      break;
+    case 'devtools_picker':
+      if (typeof window.moonOpenDevTools === 'function') window.moonOpenDevTools('elements', { forceOpen: true, startPicker: true });
+      break;
     case 'open_bookmarks_manager':
       openInternalPage('moon://bookmarks');
       break;
@@ -5292,7 +5311,10 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
     else if (e.ctrlKey && k === 'd') { e.preventDefault(); handleShortcutAction('bookmark'); }
     else if (e.ctrlKey && k === 'p') { e.preventDefault(); handleShortcutAction('print'); }
     else if (e.ctrlKey && k === 'm') { e.preventDefault(); handleShortcutAction('mute_tab'); }
-    else if (e.ctrlKey && e.shiftKey && k === 'c') { e.preventDefault(); handleShortcutAction('copy_clean_url'); }
+    else if (e.key === 'F12') { e.preventDefault(); handleShortcutAction('devtools_toggle'); }
+    else if (e.ctrlKey && e.shiftKey && k === 'i') { e.preventDefault(); handleShortcutAction('devtools_elements'); }
+    else if (e.ctrlKey && e.shiftKey && k === 'j') { e.preventDefault(); handleShortcutAction('devtools_console'); }
+    else if (e.ctrlKey && e.shiftKey && k === 'c') { e.preventDefault(); handleShortcutAction('devtools_picker'); }
   else if (e.ctrlKey && e.shiftKey && k === 'o') { e.preventDefault(); handleShortcutAction('open_bookmarks_manager'); }
     else if (e.ctrlKey && (e.key === '=' || e.key === '+')) { e.preventDefault(); handleShortcutAction('zoom_in'); }
     else if (e.ctrlKey && e.key === '-') { e.preventDefault(); handleShortcutAction('zoom_out'); }

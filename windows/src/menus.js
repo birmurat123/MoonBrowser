@@ -147,6 +147,7 @@ function moonBuildPop(items, level) {
   });
   document.body.appendChild(pop);
   moonMenu.pops.push(pop);
+  if (typeof bmHydrateMenuFavicons === 'function') bmHydrateMenuFavicons(pop);
   return pop;
 }
 
@@ -242,6 +243,7 @@ function moonBuildAccordion(items, level) {
     if (row && row._item && row._item.context) row._item.context(e.clientX, e.clientY);
   });
   frag.appendChild(holder);
+  if (typeof bmHydrateMenuFavicons === 'function') bmHydrateMenuFavicons(holder);
   return frag;
 }
 
@@ -301,9 +303,10 @@ function bmBookmarkItem(b) {
   try { host = new URL(b.url).hostname.replace(/^www\./, ''); } catch (_) {}
   const cachedFav = (typeof moonGetCachedFavicon === 'function') ? moonGetCachedFavicon(b.url) : null;
   const letter = escapeHtml((host || b.title || '?').charAt(0).toUpperCase());
+  const favAttr = ' data-fav-url="' + escapeHtml(b.url || '') + '"';
   const iconHtml = cachedFav
-    ? '<span class="bm-letter has-fav"><img class="moon-fav-img" src="' + escapeHtml(cachedFav) + '" alt="" /></span>'
-    : '<span class="bm-letter">' + letter + '</span>';
+    ? '<span class="bm-letter has-fav"' + favAttr + '><span class="fav-fallback">' + letter + '</span><img class="moon-fav-img" src="' + escapeHtml(cachedFav) + '" alt="" /></span>'
+    : '<span class="bm-letter"' + favAttr + '><span class="fav-fallback">' + letter + '</span></span>';
   return {
     label: b.title || host || b.url,
     title: (b.title || '') + '\n' + b.url,
@@ -312,6 +315,36 @@ function bmBookmarkItem(b) {
     middle: () => bmMiddleOpen(b),
     context: (x, y) => bmShowBookmarkMenu(b, x, y),
   };
+}
+
+// Load site logos into bookmark rows of an open folder/overflow menu.
+function bmHydrateMenuFavicons(rootEl) {
+  if (!rootEl || typeof moonLoadFavicon !== 'function') return;
+  rootEl.querySelectorAll('.bm-letter[data-fav-url]').forEach((el) => {
+    const img = el.querySelector('img.moon-fav-img');
+    if (img && !img._bmFavErr) {
+      img._bmFavErr = true;
+      img.addEventListener('error', () => { img.remove(); el.classList.remove('has-fav'); });
+    }
+    if (!img) moonLoadFavicon(el.dataset.favUrl, el, true);
+  });
+}
+
+function bmFolderMenuItems(f) {
+  const kids = bmFolderItems(f);
+  return kids.length ? kids : [{ label: tr('No bookmarks here yet.'), disabled: true }];
+}
+
+function bmOverflowMenuItems() {
+  const items = [];
+  for (const en of bmEntries.slice(bmOverflowStart)) {
+    if (en.folder) {
+      const f = en.folder;
+      items.push({ label: f.name, title: f.name + ' (' + bmCount(f) + ')', iconHtml: '<span class="bm-svg-folder">' + moonIcon('folder') + '</span>', sub: bmFolderMenuItems(f), accordion: true, context: (x, y) => bmShowFolderMenu(f, x, y) });
+    } else items.push(bmBookmarkItem(en.bm));
+  }
+  if (!items.length) items.push({ label: tr('No bookmarks here yet.'), disabled: true });
+  return items;
 }
 
 function bmFolderItems(node) {
@@ -409,14 +442,14 @@ function renderBookmarksBarV2(bmBar) {
       bmEntries.push({ folder: f });
       const chip = document.createElement('button');
       chip.className = 'bm-chip bm-folder';
+      f.chip = chip;
       chip.innerHTML = '<span class="bm-svg-folder">' + moonIcon('folder') + '</span><span class="bm-label"></span><span class="bm-caret">' + moonIcon('chev') + '</span>';
       chip.querySelector('.bm-label').textContent = f.name;
       chip.title = f.name + ' (' + bmCount(f) + ')';
       chip.addEventListener('click', () => {
         if (moonMenu.anchor === chip) { moonCloseMenus(); return; }
         const r = chip.getBoundingClientRect();
-        const items = bmFolderItems(f);
-        moonOpenMenu(items.length ? items : [{ label: tr('No bookmarks here yet.'), disabled: true }], r.left, r.bottom + 4, { anchor: chip });
+        moonOpenMenu(bmFolderMenuItems(f), r.left, r.bottom + 4, { anchor: chip });
       });
       chip.addEventListener('contextmenu', (e) => { e.preventDefault(); bmShowFolderMenu(f, e.clientX, e.clientY); });
       strip.appendChild(chip);
@@ -449,15 +482,7 @@ function renderBookmarksBarV2(bmBar) {
     more.setAttribute('aria-haspopup', 'menu');
     more.addEventListener('click', () => {
       if (moonMenu.anchor === more) { moonCloseMenus(); return; }
-      const items = [];
-      for (const en of bmEntries.slice(bmOverflowStart)) {
-        if (en.folder) {
-          const f = en.folder;
-          const kids = bmFolderItems(f);
-          items.push({ label: f.name, title: f.name + ' (' + bmCount(f) + ')', iconHtml: '<span class="bm-svg-folder">' + moonIcon('folder') + '</span>', sub: kids.length ? kids : [{ label: tr('No bookmarks here yet.'), disabled: true }], accordion: true, context: (x, y) => bmShowFolderMenu(f, x, y) });
-        } else items.push(bmBookmarkItem(en.bm));
-      }
-      if (!items.length) items.push({ label: tr('No bookmarks here yet.'), disabled: true });
+      const items = bmOverflowMenuItems();
       const r = more.getBoundingClientRect();
       moonOpenMenu(items, r.right, r.bottom + 4, { anchor: more, alignRight: true });
     });
@@ -492,6 +517,7 @@ function renderBookmarksBarV2(bmBar) {
     }
   }
   bmLayoutOverflow();
+  if (typeof moonBackfillBookmarkFavicons === 'function') moonBackfillBookmarkFavicons(bms);
 }
 renderBookmarksBarFeature = renderBookmarksBarV2;
 
@@ -660,7 +686,7 @@ async function handlePageContextMenu(p) {
       items.push({ label: tr('Translate selection'), run: () => page('translate_selection', sel) });
     }
     items.push({ sep: true });
-    items.push({ label: tr('Inspect element'), hint: 'Ctrl + Shift + I', run: () => page('inspect') });
+    items.push({ label: tr('Inspect element'), hint: 'Ctrl + Shift + I', run: () => page('inspect', (p.page_x != null && p.page_y != null) ? (p.page_x + ',' + p.page_y) : '') });
   } else if (sel) {
     items.push({ label: tr('Search for') + ' \u201c' + moonShort(sel, 28) + '\u201d', run: () => moonOpenSearch(sel, 'tab', privateSrc) });
     if (!isGhost) items.push({ label: tr('Search in new window'), run: () => moonOpenSearch(sel, 'window', privateSrc) });
@@ -678,7 +704,7 @@ async function handlePageContextMenu(p) {
     }
     items.push({ sep: true });
     items.push({ label: tr('Print...'), hint: 'Ctrl + P', run: () => invoke('print_page') });
-    items.push({ label: tr('Inspect element'), hint: 'Ctrl + Shift + I', run: () => page('inspect') });
+    items.push({ label: tr('Inspect element'), hint: 'Ctrl + Shift + I', run: () => page('inspect', (p.page_x != null && p.page_y != null) ? (p.page_x + ',' + p.page_y) : '') });
   } else {
     if (webLink) {
       items.push({ label: tr('Open link in new tab'), run: () => invoke('open_tab_background', { url: link, incognito: privateSrc }).then(applySnapshot).then(() => showToast(tr('Opened in background'))) });
@@ -734,7 +760,7 @@ async function handlePageContextMenu(p) {
     items.push({ label: tr('Translate page'), run: () => translateActivePageSmart() });
     items.push({ sep: true });
     items.push({ label: tr('View page source'), hint: 'Ctrl + U', disabled: !/^https?:/.test(pageUrl), run: () => page('view_source') });
-    items.push({ label: tr('Inspect element'), hint: 'Ctrl + Shift + I', run: () => page('inspect') });
+    items.push({ label: tr('Inspect element'), hint: 'Ctrl + Shift + I', run: () => page('inspect', (p.page_x != null && p.page_y != null) ? (p.page_x + ',' + p.page_y) : '') });
     items.push({ label: tr('Console'), hint: 'Ctrl + Shift + J', run: () => page('console') });
   }
   moonOpenMenu(items, Number(p.x) || 0, Number(p.y) || 0);
@@ -803,3 +829,161 @@ async function moonShowTabMenu(t, x, y) {
   const act = await moonOpenChoice(items, x, y);
   if (act) handleTabContextAction(t.id, act);
 }
+
+
+// ---------------------------------------------------------------------------
+// Download-started flyout: a small card under the Downloads button that appears for a
+// few seconds whenever a new download begins. It uses the .moon-pop class, so the menu
+// hole exposes it above the page view without hiding or blanking the page. No timers run
+// while it is hidden, and it never takes focus from the page.
+// ---------------------------------------------------------------------------
+const dlPop = { el: null, timer: 0, deadline: 0, left: 4000, hover: false, id: null, seen: null, busy: false, again: false };
+const DL_POP_MS = 4000;
+
+function dlPopBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+  return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+}
+
+function hideDownloadStartedPop() {
+  clearTimeout(dlPop.timer);
+  dlPop.timer = 0;
+  if (!dlPop.el) return;
+  dlPop.el.remove();
+  dlPop.el = null;
+  dlPop.id = null;
+  dlPop.hover = false;
+  moonSyncMenuHole();
+}
+
+function dlPopArm(ms) {
+  clearTimeout(dlPop.timer);
+  dlPop.timer = 0;
+  dlPop.left = ms;
+  dlPop.deadline = Date.now() + ms;
+  if (!dlPop.hover) dlPop.timer = setTimeout(hideDownloadStartedPop, ms);
+}
+
+function dlPopPlace(el) {
+  const btn = document.getElementById('btn-panel-downloads');
+  const w = el.offsetWidth || 300;
+  let left = window.innerWidth - w - 12;
+  let top = 48;
+  if (btn && btn.getClientRects().length) {
+    const r = btn.getBoundingClientRect();
+    left = r.right - w;
+    top = r.bottom + 8;
+  }
+  el.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, left))) + 'px';
+  el.style.top = Math.round(top) + 'px';
+}
+
+function dlPopUpdate(d) {
+  const el = dlPop.el;
+  if (!el || !d) return;
+  const name = el.querySelector('.dlp-name');
+  if (name.textContent !== (d.filename || '')) { name.textContent = d.filename || ''; name.title = d.filename || ''; }
+  const bar = el.querySelector('.dlp-bar');
+  const fill = el.querySelector('.dlp-fill');
+  const meta = el.querySelector('.dlp-meta');
+  const total = Number(d.total_bytes) || 0;
+  const rec = Number(d.bytes_received) || 0;
+  const done = d.state === 'completed' || d.state === 'missing';
+  bar.classList.toggle('dlp-indet', !done && total <= 0 && d.state === 'in_progress');
+  bar.classList.toggle('dlp-stopped', d.state === 'paused' || d.state === 'interrupted' || d.state === 'cancelled');
+  const pct = done ? 100 : (total > 0 ? Math.max(0, Math.min(100, (rec / total) * 100)) : 0);
+  fill.style.width = pct.toFixed(1) + '%';
+  let text = '';
+  if (done) text = dlPopBytes(total > 0 ? total : rec);
+  else if (total > 0) text = dlPopBytes(rec) + ' / ' + dlPopBytes(total) + '  \u00b7  ' + Math.floor(pct) + '%';
+  else if (rec > 0) text = dlPopBytes(rec);
+  if (meta.textContent !== text) meta.textContent = text;
+}
+
+function showDownloadStartedPop(d) {
+  if (typeof openPanel !== 'undefined' && openPanel === 'downloads') return;
+  if (!dlPop.el) {
+    const el = document.createElement('div');
+    el.id = 'dl-started-pop';
+    el.className = 'moon-pop dl-started-pop';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.setAttribute('data-no-i18n', '');
+    el.tabIndex = -1;
+    el.innerHTML = '<div class="dlp-icon" aria-hidden="true"><svg viewBox="0 0 16 16" width="18" height="18" fill="none"><path d="M8 2.5v7.8M5.2 7.6 8 10.5l2.8-2.9M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>'
+      + '<div class="dlp-body"><div class="dlp-title"></div><div class="dlp-name"></div><div class="dlp-bar"><div class="dlp-fill"></div></div><div class="dlp-meta"></div></div>'
+      + '<button type="button" class="dlp-close" tabindex="-1">\u2715</button>';
+    el.querySelector('.dlp-close').addEventListener('click', (e) => { e.stopPropagation(); hideDownloadStartedPop(); });
+    el.addEventListener('click', () => {
+      hideDownloadStartedPop();
+      if (typeof togglePanel === 'function' && openPanel !== 'downloads') togglePanel('downloads');
+    });
+    el.addEventListener('mouseenter', () => {
+      if (!dlPop.el) return;
+      dlPop.hover = true;
+      if (dlPop.timer) { dlPop.left = Math.max(1200, dlPop.deadline - Date.now()); clearTimeout(dlPop.timer); dlPop.timer = 0; }
+    });
+    el.addEventListener('mouseleave', () => {
+      if (!dlPop.el) return;
+      dlPop.hover = false;
+      dlPopArm(dlPop.left);
+    });
+    // Keep keyboard focus on the page: never let a click inside the card move focus here.
+    el.addEventListener('mousedown', (e) => e.preventDefault());
+    document.body.appendChild(el);
+    dlPop.el = el;
+  }
+  dlPop.id = d.id;
+  dlPop.el.querySelector('.dlp-title').textContent = tr('Download started');
+  dlPop.el.querySelector('.dlp-close').setAttribute('aria-label', tr('Close'));
+  dlPop.el.querySelector('.dlp-close').title = tr('Close');
+  dlPop.el.title = tr('Downloads');
+  dlPopUpdate(d);
+  dlPopPlace(dlPop.el);
+  dlPop.hover = dlPop.el.matches(':hover');
+  dlPopArm(DL_POP_MS);
+  moonSyncMenuHole();
+}
+
+async function dlPopCheck() {
+  if (dlPop.busy) { dlPop.again = true; return; }
+  dlPop.busy = true;
+  try {
+    const list = await invoke('get_downloads');
+    const items = Array.isArray(list) ? list : [];
+    if (!dlPop.seen) {
+      dlPop.seen = new Set(items.map(d => d.id));
+    } else {
+      const fresh = items.filter(d => d && d.id && !dlPop.seen.has(d.id));
+      for (const d of items) dlPop.seen.add(d.id);
+      if (fresh.length) {
+        fresh.sort((a, b) => (b.started_at || 0) - (a.started_at || 0));
+        showDownloadStartedPop(fresh[0]);
+      } else if (dlPop.el) {
+        const cur = items.find(d => d.id === dlPop.id);
+        if (cur) dlPopUpdate(cur); else hideDownloadStartedPop();
+      }
+    }
+  } catch (_) {
+  } finally {
+    dlPop.busy = false;
+    if (dlPop.again) { dlPop.again = false; dlPopCheck(); }
+  }
+}
+
+(function initDownloadStartedPop() {
+  dlPopCheck();
+  listen('downloads-changed', () => { dlPopCheck(); });
+  const origTogglePanel = typeof togglePanel === 'function' ? togglePanel : null;
+  if (origTogglePanel) {
+    togglePanel = function (name) {
+      const r = origTogglePanel.apply(this, arguments);
+      if (dlPop.el && openPanel === 'downloads') hideDownloadStartedPop();
+      return r;
+    };
+  }
+  window.addEventListener('resize', () => { if (dlPop.el) { dlPopPlace(dlPop.el); moonSyncMenuHole(); } });
+})();

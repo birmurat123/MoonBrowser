@@ -372,11 +372,15 @@
   <!-- First-Run 3-Screen Dark Onboarding Overlay (lazy-mounted, zero idle RAM when closed) -->
   <div id="onboarding-overlay" class="hidden"></div>
 
+  <!-- Docked Right-Side Developer Tools Panel (lazy-mounted, zero idle RAM when closed) -->
+  <aside id="devtools-panel" class="hidden" aria-label="Developer Tools"></aside>
+
   <!-- Toast notification -->
   <div id="toast" class="hidden" role="status" aria-live="polite"></div>
 
   <script src="features.js" defer></script>
   <script src="app.js" defer></script>
+  <script src="devtools.js" defer></script>
   <script src="menus.js" defer></script>
 </body>
 </html>

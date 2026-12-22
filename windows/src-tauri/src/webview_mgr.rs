@@ -89,6 +89,8 @@ struct TabController {
     webview: ICoreWebView2,
     init_script_id: Option<String>,
     incognito: bool,
+    /// Per-WebView secret for the middle-click bridge; never shared with other tabs.
+    middle_token: String,
 }
 
 #[derive(Clone)]
@@ -532,7 +534,7 @@ unsafe fn apply_ghost_cdp_tz_locale(webview: &ICoreWebView2) {
     );
 }
 
-fn build_tab_init_script(state: &SharedState) -> String {
+fn build_tab_init_script(state: &SharedState, middle_token: &str) -> String {
     let (fp_on, block_3p, cookie_on, strip_on, amp_on, extras) = {
         let s = state.settings.lock().unwrap();
         (
@@ -580,7 +582,7 @@ fn build_tab_init_script(state: &SharedState) -> String {
         &webrtc_allowed,
         extras,
     );
-    script.push_str(&middle_click_script());
+    script.push_str(&middle_click_script(middle_token));
     script.push_str(TRANSFER_ACTIVITY_SCRIPT);
     script
 }
@@ -588,16 +590,22 @@ fn build_tab_init_script(state: &SharedState) -> String {
 /// Re-register the consolidated document-start privacy script on all live tabs (e.g. after toggling
 /// per-site WebRTC, per-site Shields, or privacy settings) and reload the target tab once registered.
 pub fn refresh_init_scripts(app: &AppHandle, state: Arc<SharedState>, reload_tab_id: Option<String>) {
-    let script_src = build_tab_init_script(&state);
     let _ = app.run_on_main_thread(move || {
-        let targets: Vec<(String, ICoreWebView2, Option<String>)> = HOST.with(|h| {
+        let targets: Vec<(String, ICoreWebView2, Option<String>, String)> = HOST.with(|h| {
             h.borrow()
                 .tabs
                 .iter()
-                .map(|(id, tc)| (id.clone(), tc.webview.clone(), tc.init_script_id.clone()))
+                .map(|(id, tc)| {
+                    (
+                        id.clone(),
+                        tc.webview.clone(),
+                        tc.init_script_id.clone(),
+                        build_tab_init_script(&state, &tc.middle_token),
+                    )
+                })
                 .collect()
         });
-        for (tid, wv, old_id) in targets {
+        for (tid, wv, old_id, script_src) in targets {
             let should_reload = reload_tab_id.as_deref() == Some(tid.as_str());
             unsafe {
                 if let Some(old) = old_id {
@@ -2452,6 +2460,8 @@ fn create_tab_controller_inner(
 
             attach_accelerator_shortcuts(&controller, app_cb.clone());
 
+            // One bridge token per WebView, shared by this tab's injected script and its handlers.
+            let middle_token = new_middle_click_token();
             configure_webview_security_and_handlers(
                 &controller,
                 &webview,
@@ -2460,6 +2470,7 @@ fn create_tab_controller_inner(
                 state_cb.clone(),
                 tab_id_cb.clone(),
                 incognito,
+                middle_token.clone(),
             );
 
             HOST.with(|h| {
@@ -2471,6 +2482,7 @@ fn create_tab_controller_inner(
                         webview: webview.clone(),
                         init_script_id: None,
                         incognito,
+                        middle_token,
                     },
                 );
                 if host.devtools.open && host.active_tab_id.as_deref() == Some(tab_id_cb.as_str()) {
@@ -2518,7 +2530,16 @@ fn create_tab_controller_inner(
             // Register the ONE consolidated document-start script and ONLY navigate inside its
             // completion callback so farbling + WebRTC + storage protections ALWAYS run before
             // the first byte of page JS in main frame AND every iframe!
-            let init_src = build_tab_init_script(&state_cb);
+            // Start recording native middle-button input before any page script can run.
+            install_middle_mouse_hook();
+            let middle_token = HOST.with(|h| {
+                h.borrow()
+                    .tabs
+                    .get(&tab_id_cb)
+                    .map(|tc| tc.middle_token.clone())
+                    .unwrap_or_default()
+            });
+            let init_src = build_tab_init_script(&state_cb, &middle_token);
             let hinit = HSTRING::from(init_src.as_str());
             let tab_id_script = tab_id_cb.clone();
             let wv_script = webview.clone();
@@ -2827,6 +2848,7 @@ fn configure_webview_security_and_handlers(
     state: Arc<SharedState>,
     tab_id: String,
     incognito: bool,
+    middle_token: String,
 ) {
     unsafe {
         // Strict Tracking Prevention (blocks third-party tracking cookies & storage cleanly)
@@ -3771,6 +3793,7 @@ fn configure_webview_security_and_handlers(
         let state_wm = state.clone();
         let tab_wm = tab_id.clone();
         let app_wm = app.clone();
+        let mid_tok_wm = middle_token.clone();
         let wm_handler = WebMessageReceivedEventHandler::create(Box::new(move |wv, args| {
             let Some(args) = args else { return Ok(()) };
             let mut src_ptr = PWSTR::null();
@@ -3925,11 +3948,12 @@ fn configure_webview_security_and_handlers(
                     let _ = app_wm.emit("find-result", val);
                 }
                 "moon_middle_link" => {
-                    // Security: only the injected middle-click script knows the per-session token, and
-                    // the native side also requires a real, recent middle-button press.
+                    // Security: only this WebView's injected middle-click script knows its token
+                    // (other tabs have different tokens), and the native side also requires a real,
+                    // recent middle-button press.
                     let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let tok = val.get("token").and_then(|v| v.as_str());
-                    if middle_link_message_allowed(tok, &url, middle_button_gesture_recent()) {
+                    if middle_link_message_allowed(tok, &mid_tok_wm, &url, middle_button_gesture_recent()) {
                         handle_middle_click_link(&app_wm, &state_wm, &tab_wm, &url);
                     }
                 }
@@ -4063,10 +4087,12 @@ fn configure_webview_security_and_handlers(
             let app_fr = app.clone();
             let state_fr = state.clone();
             let tab_fr = tab_id.clone();
+            let mid_tok_fr = middle_token.clone();
             let fr_handler = FrameCreatedEventHandler::create(Box::new(move |_wv, args| {
                 let Some(frame) = args.and_then(|a| a.Frame().ok()) else { return Ok(()) };
                 let Ok(frame2) = frame.cast::<ICoreWebView2Frame2>() else { return Ok(()) };
                 let (app_fm, state_fm, tab_fm) = (app_fr.clone(), state_fr.clone(), tab_fr.clone());
+                let mid_tok_fm = mid_tok_fr.clone();
                 let fm_handler = FrameWebMessageReceivedEventHandler::create(Box::new(move |_f, args| {
                     let Some(args) = args else { return Ok(()) };
                     let mut msg_ptr = PWSTR::null();
@@ -4080,7 +4106,7 @@ fn configure_webview_security_and_handlers(
                             // Security: same token + native middle-button gesture check as the page handler.
                             let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
                             let tok = val.get("token").and_then(|v| v.as_str());
-                            if middle_link_message_allowed(tok, &url, middle_button_gesture_recent()) {
+                            if middle_link_message_allowed(tok, &mid_tok_fm, &url, middle_button_gesture_recent()) {
                                 handle_middle_click_link(&app_fm, &state_fm, &tab_fm, &url);
                             }
                         }
@@ -4679,22 +4705,20 @@ pub fn page_menu_action(app: &AppHandle, state: Arc<SharedState>, tab_id: String
     }
 }
 
-/// Per-app-session secret shared only with the injected middle-click script (inside its closure).
+/// Fresh random 256-bit secret for one WebView's middle-click bridge (inside the script closure).
 /// Page scripts can call the WebView2 bridge directly, so moon_middle_link must prove it came
-/// from our script by echoing this token.
-fn middle_click_token() -> &'static str {
-    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    TOKEN.get_or_init(|| {
-        use rand::RngCore;
-        let mut bytes = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut bytes);
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
-    })
+/// from our script by echoing this token. Each tab gets its own, so a token leaked from one tab
+/// is useless in another.
+fn new_middle_click_token() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The middle-click script with the session token baked into its closed IIFE.
-pub fn middle_click_script() -> String {
-    MIDDLE_CLICK_SCRIPT.replace("__MOON_MIDDLE_TOKEN__", middle_click_token())
+/// The middle-click script with this WebView's token baked into its closed IIFE.
+pub fn middle_click_script(token: &str) -> String {
+    MIDDLE_CLICK_SCRIPT.replace("__MOON_MIDDLE_TOKEN__", token)
 }
 
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
@@ -4733,6 +4757,7 @@ fn middle_clock_ms() -> u64 {
 
 static LAST_MIDDLE_INPUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static LAST_MIDDLE_LINK_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static MIDDLE_HOOK_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Records native middle-button presses/releases seen by this process (low-level mouse hook), so a
 /// page cannot fake the gesture from script.
@@ -4757,7 +4782,9 @@ unsafe extern "system" fn middle_mouse_hook(
     CallNextHookEx(None, code, wparam, lparam)
 }
 
-fn install_middle_mouse_hook() {
+/// Install the middle-button hook eagerly (app startup and before each tab's page scripts are
+/// registered) so the very first middle-click is recorded. Message handling never installs it.
+pub fn install_middle_mouse_hook() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let (tx, rx) = std::sync::mpsc::channel::<()>();
@@ -4771,6 +4798,7 @@ fn install_middle_mouse_hook() {
                     // Low-level hooks are dispatched on the thread that installed them, so this
                     // thread just pumps messages.
                     let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(middle_mouse_hook), None, 0);
+                    MIDDLE_HOOK_OK.store(hook.is_ok(), std::sync::atomic::Ordering::SeqCst);
                     let _ = tx.send(());
                     if hook.is_err() {
                         return;
@@ -4791,7 +4819,10 @@ fn install_middle_mouse_hook() {
 /// True when the user physically pressed or released the middle mouse button recently.
 fn middle_button_gesture_recent() -> bool {
     use std::sync::atomic::Ordering::Relaxed;
-    install_middle_mouse_hook();
+    // Fail closed: if the hook was never installed successfully, no gesture can be verified.
+    if !MIDDLE_HOOK_OK.load(std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
     let now = middle_clock_ms();
     let down_now = unsafe { (GetAsyncKeyState(VK_MBUTTON.0 as i32) as u16 & 0x8000) != 0 };
     let last = LAST_MIDDLE_INPUT_MS.load(Relaxed);
@@ -4808,8 +4839,8 @@ fn middle_button_gesture_recent() -> bool {
     true
 }
 
-fn middle_link_message_allowed(token: Option<&str>, url: &str, gesture_recent: bool) -> bool {
-    middle_link_allowed(token, middle_click_token(), url, gesture_recent)
+fn middle_link_message_allowed(token: Option<&str>, expected: &str, url: &str, gesture_recent: bool) -> bool {
+    middle_link_allowed(token, expected, url, gesture_recent)
 }
 
 /// Middle-click on a link inside a page: open in a background tab (default) or switch to it.
@@ -5018,16 +5049,17 @@ pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
     }
     return null;
   };
-  // Bridge token: replaced natively per app session. It lives only in this closure (never on
-  // window/DOM), and the bridge functions are captured at document-start, before any page script
-  // can wrap or replace them to read the token.
+  // Bridge token: replaced natively per WebView. It lives only in this closure (never on
+  // window/DOM), and the bridge functions and JSON.stringify are captured at document-start,
+  // before any page script can wrap or replace them to read the token.
   const TOKEN = '__MOON_MIDDLE_TOKEN__';
+  const jsonStringify = JSON.stringify;
   const wvBridge = window.chrome && window.chrome.webview;
   const postWv = wvBridge && typeof wvBridge.postMessage === 'function' ? wvBridge.postMessage : null;
   const wkBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon;
   const postWk = wkBridge && typeof wkBridge.postMessage === 'function' ? wkBridge.postMessage : null;
   const send = (obj) => {
-    const s = JSON.stringify(obj);
+    const s = jsonStringify(obj);
     try {
       if (postWv) postWv.call(wvBridge, s);
       else if (postWk) postWk.call(wkBridge, s);
@@ -5505,16 +5537,44 @@ mod middle_link_bridge_tests {
     }
 
     #[test]
-    fn session_token_is_random_and_injected_into_closure_only() {
-        let tok = middle_click_token();
+    fn per_webview_token_is_random_and_injected_into_closure_only() {
+        let tok = new_middle_click_token();
         assert_eq!(tok.len(), 64);
         assert!(tok.bytes().all(|b| b.is_ascii_hexdigit()));
-        let script = middle_click_script();
+        let script = middle_click_script(&tok);
         assert!(!script.contains("__MOON_MIDDLE_TOKEN__"));
         assert!(script.contains(&format!("const TOKEN = '{tok}';")));
         assert!(script.contains("token: TOKEN"));
         assert!(script.trim_start().starts_with("(function () {"));
-        assert!(middle_link_message_allowed(Some(tok), "https://example.com/", true));
-        assert!(!middle_link_message_allowed(None, "https://example.com/", true));
+        assert!(middle_link_message_allowed(Some(&tok), &tok, "https://example.com/", true));
+        assert!(!middle_link_message_allowed(None, &tok, "https://example.com/", true));
+    }
+
+    #[test]
+    fn tokens_are_distinct_per_webview_and_not_accepted_across_tabs() {
+        let tab_a = new_middle_click_token();
+        let tab_b = new_middle_click_token();
+        assert_ne!(tab_a, tab_b);
+        assert!(middle_click_script(&tab_a).contains(&tab_a));
+        assert!(!middle_click_script(&tab_b).contains(&tab_a));
+        // Tab A's token works in tab A but is rejected by tab B's handler, and vice versa.
+        assert!(middle_link_message_allowed(Some(&tab_a), &tab_a, "https://example.com/", true));
+        assert!(!middle_link_message_allowed(Some(&tab_a), &tab_b, "https://example.com/", true));
+        assert!(!middle_link_message_allowed(Some(&tab_b), &tab_a, "https://example.com/", true));
+        // A tab whose token is missing (never registered) accepts nothing.
+        assert!(!middle_link_message_allowed(Some(""), "", "https://example.com/", true));
+    }
+
+    #[test]
+    fn injected_script_captures_json_stringify_before_page_scripts() {
+        let script = middle_click_script(&new_middle_click_token());
+        let capture = script.find(concat!("const jsonStringify = JSON", ".stringify;")).expect("captures JSON.stringify");
+        let token = script.find("const TOKEN = '").expect("token");
+        let send = script.find("jsonStringify(obj)").expect("send uses captured stringify");
+        assert!(capture < send);
+        assert!(token < script.len());
+        // No bare JSON stringify call remains anywhere in the script.
+        assert_eq!(script.matches(concat!("JSON", ".stringify(")).count(), 0);
+        assert!(!script.contains("= JSON.stringify(obj)"));
     }
 }

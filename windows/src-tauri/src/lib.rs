@@ -6536,6 +6536,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(shared.clone())
         .setup(move |app| {
+            // Record native middle-button input from startup so the first middle-click on a link works.
+            #[cfg(target_os = "windows")]
+            webview_mgr::install_middle_mouse_hook();
             #[cfg(target_os = "windows")]
             let (init_w, init_h) = (1320.0, 860.0);
             #[cfg(not(target_os = "windows"))]

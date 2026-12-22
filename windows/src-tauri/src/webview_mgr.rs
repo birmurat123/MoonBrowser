@@ -59,7 +59,7 @@ use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, VK_CONTROL, VK_MBUTTON, VK_MENU, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, FindWindowExW, GetClientRect, GetWindowLongPtrW,
     GetWindowPlacement, GetWindowRect, IsZoomed, RegisterClassExW, SetWindowLongPtrW,
@@ -580,7 +580,7 @@ fn build_tab_init_script(state: &SharedState) -> String {
         &webrtc_allowed,
         extras,
     );
-    script.push_str(MIDDLE_CLICK_SCRIPT);
+    script.push_str(&middle_click_script());
     script.push_str(TRANSFER_ACTIVITY_SCRIPT);
     script
 }
@@ -3925,8 +3925,13 @@ fn configure_webview_security_and_handlers(
                     let _ = app_wm.emit("find-result", val);
                 }
                 "moon_middle_link" => {
+                    // Security: only the injected middle-click script knows the per-session token, and
+                    // the native side also requires a real, recent middle-button press.
                     let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                    handle_middle_click_link(&app_wm, &state_wm, &tab_wm, &url);
+                    let tok = val.get("token").and_then(|v| v.as_str());
+                    if middle_link_message_allowed(tok, &url, middle_button_gesture_recent()) {
+                        handle_middle_click_link(&app_wm, &state_wm, &tab_wm, &url);
+                    }
                 }
                 "moon_menu_dismiss" => {
                     let _ = app_wm.emit("page-menu-dismiss", ());
@@ -4072,8 +4077,12 @@ fn configure_webview_security_and_handlers(
                     let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else { return Ok(()) };
                     match val.get("type").and_then(|v| v.as_str()).unwrap_or("") {
                         "moon_middle_link" => {
+                            // Security: same token + native middle-button gesture check as the page handler.
                             let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            handle_middle_click_link(&app_fm, &state_fm, &tab_fm, &url);
+                            let tok = val.get("token").and_then(|v| v.as_str());
+                            if middle_link_message_allowed(tok, &url, middle_button_gesture_recent()) {
+                                handle_middle_click_link(&app_fm, &state_fm, &tab_fm, &url);
+                            }
                         }
                         "moon_menu_dismiss" => {
                             let _ = app_fm.emit("page-menu-dismiss", ());
@@ -4670,6 +4679,139 @@ pub fn page_menu_action(app: &AppHandle, state: Arc<SharedState>, tab_id: String
     }
 }
 
+/// Per-app-session secret shared only with the injected middle-click script (inside its closure).
+/// Page scripts can call the WebView2 bridge directly, so moon_middle_link must prove it came
+/// from our script by echoing this token.
+fn middle_click_token() -> &'static str {
+    static TOKEN: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TOKEN.get_or_init(|| {
+        use rand::RngCore;
+        let mut bytes = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    })
+}
+
+/// The middle-click script with the session token baked into its closed IIFE.
+pub fn middle_click_script() -> String {
+    MIDDLE_CLICK_SCRIPT.replace("__MOON_MIDDLE_TOKEN__", middle_click_token())
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn middle_link_url_ok(url: &str) -> bool {
+    let url = url.trim();
+    (url.starts_with("http://") || url.starts_with("https://")) && url.len() <= 8192
+}
+
+/// Pure policy for a moon_middle_link bridge message: exact token match, http(s) URL, and a
+/// browser-verified recent middle-button press.
+fn middle_link_allowed(token: Option<&str>, expected: &str, url: &str, gesture_recent: bool) -> bool {
+    let Some(token) = token else { return false };
+    if expected.is_empty() || !ct_eq(token.as_bytes(), expected.as_bytes()) {
+        return false;
+    }
+    gesture_recent && middle_link_url_ok(url)
+}
+
+const MIDDLE_GESTURE_WINDOW_MS: u64 = 1500;
+const MIDDLE_LINK_MIN_INTERVAL_MS: u64 = 120;
+
+fn middle_clock_ms() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+static LAST_MIDDLE_INPUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static LAST_MIDDLE_LINK_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Records native middle-button presses/releases seen by this process (low-level mouse hook), so a
+/// page cannot fake the gesture from script.
+unsafe extern "system" fn middle_mouse_hook(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_NCMBUTTONDBLCLK,
+        WM_NCMBUTTONDOWN, WM_NCMBUTTONUP,
+    };
+    if code >= 0 {
+        let msg = wparam.0 as u32;
+        if matches!(
+            msg,
+            WM_MBUTTONDOWN | WM_MBUTTONUP | WM_MBUTTONDBLCLK | WM_NCMBUTTONDOWN | WM_NCMBUTTONUP | WM_NCMBUTTONDBLCLK
+        ) {
+            LAST_MIDDLE_INPUT_MS.store(middle_clock_ms(), std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+    CallNextHookEx(None, code, wparam, lparam)
+}
+
+fn install_middle_mouse_hook() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let spawned = std::thread::Builder::new()
+            .name("moon-middle-gesture".into())
+            .spawn(move || {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage, MSG, WH_MOUSE_LL,
+                };
+                unsafe {
+                    // Low-level hooks are dispatched on the thread that installed them, so this
+                    // thread just pumps messages.
+                    let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(middle_mouse_hook), None, 0);
+                    let _ = tx.send(());
+                    if hook.is_err() {
+                        return;
+                    }
+                    let mut msg = MSG::default();
+                    while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                        let _ = TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+            });
+        if spawned.is_ok() {
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
+        }
+    });
+}
+
+/// True when the user physically pressed or released the middle mouse button recently.
+fn middle_button_gesture_recent() -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    install_middle_mouse_hook();
+    let now = middle_clock_ms();
+    let down_now = unsafe { (GetAsyncKeyState(VK_MBUTTON.0 as i32) as u16 & 0x8000) != 0 };
+    let last = LAST_MIDDLE_INPUT_MS.load(Relaxed);
+    let recent = down_now || (last != 0 && now.saturating_sub(last) <= MIDDLE_GESTURE_WINDOW_MS);
+    if !recent {
+        return false;
+    }
+    // Basic rate limit so a held button cannot be used to flood tabs.
+    let prev = LAST_MIDDLE_LINK_MS.load(Relaxed);
+    if prev != 0 && now.saturating_sub(prev) < MIDDLE_LINK_MIN_INTERVAL_MS {
+        return false;
+    }
+    LAST_MIDDLE_LINK_MS.store(now, Relaxed);
+    true
+}
+
+fn middle_link_message_allowed(token: Option<&str>, url: &str, gesture_recent: bool) -> bool {
+    middle_link_allowed(token, middle_click_token(), url, gesture_recent)
+}
+
 /// Middle-click on a link inside a page: open in a background tab (default) or switch to it.
 pub fn handle_middle_click_link(app: &AppHandle, state: &Arc<SharedState>, tab_id: &str, url: &str) {
     let url = url.trim().to_string();
@@ -4876,17 +5018,25 @@ pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
     }
     return null;
   };
+  // Bridge token: replaced natively per app session. It lives only in this closure (never on
+  // window/DOM), and the bridge functions are captured at document-start, before any page script
+  // can wrap or replace them to read the token.
+  const TOKEN = '__MOON_MIDDLE_TOKEN__';
+  const wvBridge = window.chrome && window.chrome.webview;
+  const postWv = wvBridge && typeof wvBridge.postMessage === 'function' ? wvBridge.postMessage : null;
+  const wkBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon;
+  const postWk = wkBridge && typeof wkBridge.postMessage === 'function' ? wkBridge.postMessage : null;
   const send = (obj) => {
     const s = JSON.stringify(obj);
     try {
-      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) window.chrome.webview.postMessage(s);
-      else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon) window.webkit.messageHandlers.moon.postMessage(s);
+      if (postWv) postWv.call(wvBridge, s);
+      else if (postWk) postWk.call(wkBridge, s);
     } catch (e) {}
   };
   // Pages such as video grids can swap the element under the pointer between press and
   // release (hover previews); no auxclick reaches the link then, so remember what was pressed.
   let pressed = null;
-  const open = (h) => { pressed = null; send({ type: 'moon_middle_link', url: h }); };
+  const open = (h) => { pressed = null; send({ type: 'moon_middle_link', url: h, token: TOKEN }); };
   window.addEventListener('mousedown', (e) => {
     pressed = null;
     if (e.button !== 1 || !e.isTrusted) return;
@@ -5313,5 +5463,58 @@ mod devtools_tests {
         assert_eq!(normalize_devtools_panel("network"), "network");
         assert_eq!(normalize_devtools_panel("storage"), "storage");
         assert_eq!(normalize_devtools_panel("unknown"), "elements");
+    }
+}
+
+#[cfg(test)]
+mod middle_link_bridge_tests {
+    use super::*;
+
+    const EXPECTED: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn missing_or_wrong_token_is_rejected() {
+        assert!(!middle_link_allowed(None, EXPECTED, "https://example.com/", true));
+        assert!(!middle_link_allowed(Some(""), EXPECTED, "https://example.com/", true));
+        assert!(!middle_link_allowed(Some("wrong"), EXPECTED, "https://example.com/", true));
+        assert!(!middle_link_allowed(Some(&EXPECTED[..63]), EXPECTED, "https://example.com/", true));
+        let mut near = EXPECTED.to_string();
+        near.replace_range(63..64, "0");
+        assert!(!middle_link_allowed(Some(&near), EXPECTED, "https://example.com/", true));
+        assert!(!middle_link_allowed(Some(""), "", "https://example.com/", true));
+    }
+
+    #[test]
+    fn valid_token_with_gesture_is_accepted() {
+        assert!(middle_link_allowed(Some(EXPECTED), EXPECTED, "https://example.com/", true));
+        assert!(middle_link_allowed(Some(EXPECTED), EXPECTED, "http://example.com/a?b=c", true));
+    }
+
+    #[test]
+    fn valid_token_without_native_gesture_is_rejected() {
+        assert!(!middle_link_allowed(Some(EXPECTED), EXPECTED, "https://example.com/", false));
+    }
+
+    #[test]
+    fn non_http_urls_are_rejected() {
+        for u in ["javascript:alert(1)", "file:///C:/x", "data:text/html,hi", "moon://settings", "", "ftp://example.com/"] {
+            assert!(!middle_link_allowed(Some(EXPECTED), EXPECTED, u, true), "{u}");
+            assert!(!middle_link_url_ok(u), "{u}");
+        }
+        assert!(!middle_link_url_ok(&format!("https://example.com/{}", "a".repeat(8200))));
+    }
+
+    #[test]
+    fn session_token_is_random_and_injected_into_closure_only() {
+        let tok = middle_click_token();
+        assert_eq!(tok.len(), 64);
+        assert!(tok.bytes().all(|b| b.is_ascii_hexdigit()));
+        let script = middle_click_script();
+        assert!(!script.contains("__MOON_MIDDLE_TOKEN__"));
+        assert!(script.contains(&format!("const TOKEN = '{tok}';")));
+        assert!(script.contains("token: TOKEN"));
+        assert!(script.trim_start().starts_with("(function () {"));
+        assert!(middle_link_message_allowed(Some(tok), "https://example.com/", true));
+        assert!(!middle_link_message_allowed(None, "https://example.com/", true));
     }
 }

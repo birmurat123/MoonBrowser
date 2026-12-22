@@ -112,6 +112,39 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    // --- Wave 2: account-free export / import through the Storage Access Framework (on demand only) ---
+    private enum class BackupKind { BOOKMARKS_HTML, BACKUP_JSON }
+    private var pendingBackupKind: BackupKind = BackupKind.BACKUP_JSON
+
+    private val createBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        val kind = pendingBackupKind
+        if (uri == null) return@registerForActivityResult
+        try {
+            val text = if (kind == BackupKind.BOOKMARKS_HTML) vm.exportBookmarksHtmlText() else vm.exportBackupJsonText()
+            contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                ?: throw java.io.IOException("openOutputStream")
+            Toast.makeText(this, getString(R.string.backup_export_done), Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, getString(R.string.backup_export_failed), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val openBackupImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use {
+                com.moonbrowser.android.storage.BackupPortability.readLimited(it)
+            }
+            Toast.makeText(this, vm.importBackupBytes(bytes), Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, getString(R.string.backup_import_invalid), Toast.LENGTH_LONG).show()
+        }
+    }
+
     private val requestDefaultBrowserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
@@ -122,6 +155,9 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
 
         handleIncomingIntent(intent)
+        com.moonbrowser.android.web.BackgroundPlaybackController.onStopRequested = {
+            vm.onBackgroundPlaybackStoppedByUser(applicationContext)
+        }
 
         val bioAvailable = BiometricManager.from(this)
             .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
@@ -172,7 +208,18 @@ class MainActivity : FragmentActivity() {
                     },
                     onRequestDefaultBrowser = { launchDefaultBrowserPrompt() },
                     onScanSyncQr = { launchQrPhotoScan() },
-                    onSecureScreenChanged = { setSecureWindow(it) }
+                    onSecureScreenChanged = { setSecureWindow(it) },
+                    onExportBookmarksHtml = {
+                        pendingBackupKind = BackupKind.BOOKMARKS_HTML
+                        createBackupLauncher.launch("bookmarks.html")
+                    },
+                    onExportBackupJson = {
+                        pendingBackupKind = BackupKind.BACKUP_JSON
+                        createBackupLauncher.launch("moonbrowser-backup.json")
+                    },
+                    onImportBackupFile = {
+                        openBackupImportLauncher.launch(arrayOf("text/html", "application/json", "text/plain", "*/*"))
+                    }
                 )
             }
         }
@@ -196,8 +243,14 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        vm.onAppForegrounded(this)
+    }
+
     override fun onStop() {
         super.onStop()
+        if (!isChangingConfigurations) vm.onAppBackgrounded(this)
         vm.autosaveSessionIfDirty()
     }
 
@@ -208,6 +261,10 @@ class MainActivity : FragmentActivity() {
             vm.autosaveSessionIfDirty()
         }
         super.onDestroy()
+        if (isFinishing) {
+            com.moonbrowser.android.web.BackgroundPlaybackController.onStopRequested = null
+            com.moonbrowser.android.media.BackgroundPlaybackService.stop(this)
+        }
     }
 
     private fun launchDefaultBrowserPrompt() {

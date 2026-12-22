@@ -84,6 +84,16 @@ interface WebTabCallbacks {
     fun isGhostProxyReady(): Boolean
     fun webrtcAllowedDomains(): Set<String>
     fun sessionFarbleSeed(): Int
+    fun isBackgroundPlaybackEnabled(): Boolean = false
+    fun isKeepLinksInBrowser(): Boolean = false
+    fun isHideOpenInAppBanners(): Boolean = false
+    /** Wave 2 per-site controls snapshot; default = feature OFF (no effect). */
+    fun siteControlRules(): SiteControlRules = SiteControlRules()
+    /** Wave 3 opt-in hooks (all OFF by default). */
+    fun isUserscriptsEnabled(): Boolean = false
+    fun isMobileDevToolsEnabled(): Boolean = false
+    fun onConsoleLog(tabId: String, entry: ConsoleLogEntry) {}
+    fun onNetworkRequest(tabId: String, entry: NetworkLogEntry) {}
     /** window.open() from [openerTabId]: create a tab for the popup and return its id (null = block). */
     fun onPopupTabRequested(openerTabId: String): String?
     /** window.close() from a script-opened popup tab. */
@@ -100,6 +110,27 @@ class TabWebViewPool(
     companion object {
         private val CHROME_VERSION_REGEX = Regex("Chrome/(\\d+)(?:\\.(\\d+\\.\\d+\\.\\d+))?")
         private val LEADING_VERSION_REGEX = Regex("^(\\d+)(?:\\.(\\d+\\.\\d+\\.\\d+))?")
+
+        /**
+         * Whether a settings update needs to touch the WebView proxy at all.
+         * Unrelated Settings toggles (e.g. per-site controls) must not start WebView on the main thread.
+         */
+        fun proxyUpdateNeeded(
+            previousMode: String, previousHost: String, previousPort: Int,
+            nextMode: String, nextHost: String, nextPort: Int,
+            overrideActive: Boolean
+        ): Boolean {
+            fun norm(mode: String, host: String, port: Int): Triple<String, String, Int> {
+                val m = mode.trim().lowercase().ifBlank { "off" }
+                val h = host.trim()
+                return if (m == "off" || h.isBlank() || port <= 0) Triple("off", "", 0) else Triple(m, h, port)
+            }
+            val prev = norm(previousMode, previousHost, previousPort)
+            val next = norm(nextMode, nextHost, nextPort)
+            if (prev != next) return true
+            // Proxy settings unchanged and off, but an override (e.g. Ghost/Orbot fallback) is active: clear it as before.
+            return next.first == "off" && overrideActive
+        }
 
         fun buildMobileChromeUserAgent(
             defaultUa: String?,
@@ -216,13 +247,24 @@ class TabWebViewPool(
     private val tabCurrentUrls = ConcurrentHashMap<String, String>()
     private val popupOpenerUrls = ConcurrentHashMap<String, String>()
 
+    /** True while a proxy override set through [applyProxyOverride] is active. */
+    @Volatile
+    private var proxyOverrideActive = false
+
+    fun isProxyOverrideActive(): Boolean = proxyOverrideActive
+
     fun applyProxyOverride(mode: String, host: String, port: Int): Boolean {
         return try {
+            val clearing = mode == "off" || host.trim().isBlank() || port <= 0
+            // ProxyController.getInstance() starts Chromium synchronously on the caller thread.
+            // With no override active there is nothing to clear, so never start WebView just for that.
+            if (clearing && !proxyOverrideActive) return true
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return false
             val ctrl = ProxyController.getInstance()
             val cleanHost = host.trim()
             if (mode == "off" || cleanHost.isBlank() || port <= 0) {
                 ctrl.clearProxyOverride({ it.run() }, {})
+                proxyOverrideActive = false
                 true
             } else {
                 val proxyUrl = when (mode.lowercase()) {
@@ -236,6 +278,7 @@ class TabWebViewPool(
                     .addBypassRule("localhost")
                     .build()
                 ctrl.setProxyOverride(cfg, { it.run() }, {})
+                proxyOverrideActive = true
                 true
             }
         } catch (_: Throwable) {
@@ -257,7 +300,12 @@ class TabWebViewPool(
                     webrtcAllowedDomains = callbacks.webrtcAllowedDomains(),
                     isGhost = isGhost
                 )
-                docStartHandlers[tabId] = WebViewCompat.addDocumentStartJavaScript(wv, script, setOf("*"))
+                val fullScript = if (callbacks.isBackgroundPlaybackEnabled()) {
+                    script + "\n" + BackgroundPlayback.VISIBILITY_SHIM_JS
+                } else {
+                    script
+                }
+                docStartHandlers[tabId] = WebViewCompat.addDocumentStartJavaScript(wv, fullScript, setOf("*"))
             }
         } catch (_: Throwable) {
         }
@@ -368,6 +416,7 @@ class TabWebViewPool(
             javaScriptCanOpenWindowsAutomatically = true
             safeBrowsingEnabled = true
             mediaPlaybackRequiresUserGesture = callbacks.isAutoplayBlocked()
+            applySiteControls(this, tabCurrentUrls[tabId] ?: url)
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
@@ -463,6 +512,21 @@ class TabWebViewPool(
                 return true
             }
 
+            override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
+                if (consoleMessage != null && callbacks.isMobileDevToolsEnabled()) {
+                    callbacks.onConsoleLog(
+                        tabId,
+                        ConsoleLogEntry(
+                            level = consoleMessage.messageLevel()?.name ?: "LOG",
+                            message = consoleMessage.message().orEmpty().take(1000),
+                            sourceId = consoleMessage.sourceId().orEmpty().take(200),
+                            lineNumber = consoleMessage.lineNumber()
+                        )
+                    )
+                }
+                return super.onConsoleMessage(consoleMessage)
+            }
+
             override fun onCloseWindow(window: WebView?) {
                 mainHandler.post { callbacks.onPopupCloseRequested(tabId) }
             }
@@ -471,6 +535,14 @@ class TabWebViewPool(
         wv.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val targetUrl = request?.url?.toString() ?: return false
+                if (callbacks.isKeepLinksInBrowser() && LinkGuard.isAppLinkScheme(targetUrl)) {
+                    // Opt-in: stay in the browser by loading the web fallback of app links.
+                    val fallback = LinkGuard.resolveInBrowserUrl(targetUrl)
+                    if (fallback != null && view != null && !(tabId in ghostTabIds && !callbacks.isGhostProxyReady())) {
+                        loadUrlChecked(tabId, view, fallback)
+                    }
+                    return true
+                }
                 if (isBlockedScheme(targetUrl)) {
                     return true
                 }
@@ -523,6 +595,10 @@ class TabWebViewPool(
                 val u = pageUrl ?: return
                 tabCurrentUrls[tabId] = u
                 callbacks.onPageStarted(tabId, u)
+                view?.settings?.let { applySiteControls(it, u) }
+                if (callbacks.isBackgroundPlaybackEnabled() && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    view?.evaluateJavascript(BackgroundPlayback.VISIBILITY_SHIM_JS, null)
+                }
                 if (adBlock.isActiveForUrl(u)) {
                     // Fallback if WebView runtime doesn't support DOCUMENT_START_SCRIPT
                     if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
@@ -567,18 +643,28 @@ class TabWebViewPool(
                     view?.evaluateJavascript(BrowserScripts.GOOGLE_PROMO_BLOCK_SCRIPT, null)
                     view?.evaluateJavascript(BrowserScripts.YOUTUBE_ADBLOCK_SCRIPT, null)
                 }
+                if (callbacks.isHideOpenInAppBanners()) {
+                    view?.evaluateJavascript(LinkGuard.HIDE_APP_BANNERS_JS, null)
+                }
+                if (callbacks.isBackgroundPlaybackEnabled() && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    view?.evaluateJavascript(BackgroundPlayback.VISIBILITY_SHIM_JS, null)
+                }
                 if (callbacks.isHoverConverterEnabled()) {
                     view?.evaluateJavascript(BrowserScripts.HOVER_CONVERTER_SCRIPT, null)
                 }
                 if (callbacks.isTabMuted(tabId)) {
                     view?.evaluateJavascript(BrowserScripts.buildMuteMediaJs(true), null)
                 }
-                if (!incognito && userscripts != null && userscripts.hasEnabledScripts()) {
-                    for (usJs in userscripts.scriptsForUrl(u, false)) {
+                if (!incognito && callbacks.isUserscriptsEnabled() && userscripts != null && userscripts.hasEnabledScripts()) {
+                    for (usJs in userscripts.scriptsForUrl(u, false, globallyEnabled = true)) {
                         view?.evaluateJavascript(usJs, null)
                     }
                 }
                 view?.evaluateJavascript(BrowserScripts.PASSWORD_BRIDGE_SCRIPT, null)
+                val siteRules = callbacks.siteControlRules()
+                if (siteRules.enabled && host.isNotEmpty() && !SiteControls.notificationsAllowed(host, siteRules)) {
+                    view?.evaluateJavascript(SiteControls.DENY_NOTIFICATIONS_JS, null)
+                }
             }
 
             override fun shouldInterceptRequest(
@@ -586,6 +672,16 @@ class TabWebViewPool(
                 request: WebResourceRequest?
             ): WebResourceResponse? {
                 val reqUrl = request?.url?.toString() ?: return null
+                if (callbacks.isMobileDevToolsEnabled()) {
+                    callbacks.onNetworkRequest(
+                        tabId,
+                        NetworkLogEntry(
+                            url = reqUrl.take(500),
+                            method = request.method ?: "GET",
+                            isMainFrame = request.isForMainFrame
+                        )
+                    )
+                }
                 // Defense-in-depth: block file:// and content:// subresources from web content
                 if (reqUrl.startsWith("file:", ignoreCase = true) || reqUrl.startsWith("content:", ignoreCase = true)) {
                     return emptyBlockedResponse()
@@ -793,9 +889,65 @@ class TabWebViewPool(
         }
     }
     fun setZoom(tabId: String, zoomPercent: Int) { activeViews[tabId]?.settings?.textZoom = zoomPercent.coerceIn(50, 200) }
+    /** Keeps a tab's WebView rendering and timers running (used only for opt-in background playback). */
+    fun keepTabRunning(tabId: String) {
+        activeViews[tabId]?.let {
+            it.onResume()
+            it.resumeTimers()
+        }
+    }
+
+    /** Applies per-site JavaScript / autoplay choices. No-op (and no lookups) while the feature is OFF. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun applySiteControls(s: android.webkit.WebSettings, pageUrl: String) {
+        val rules = callbacks.siteControlRules()
+        if (!rules.enabled) {
+            // Feature switched OFF after a per-site block: restore the normal defaults.
+            try {
+                if (!s.javaScriptEnabled) s.javaScriptEnabled = true
+                val g = callbacks.isAutoplayBlocked()
+                if (s.mediaPlaybackRequiresUserGesture != g) s.mediaPlaybackRequiresUserGesture = g
+            } catch (_: Throwable) {
+            }
+            return
+        }
+        val host = SiteControls.hostOf(pageUrl)
+        if (host.isEmpty()) return
+        try {
+            val js = SiteControls.jsEnabled(host, rules)
+            if (s.javaScriptEnabled != js) s.javaScriptEnabled = js
+            val gesture = SiteControls.autoplayRequiresGesture(host, callbacks.isAutoplayBlocked(), rules)
+            if (s.mediaPlaybackRequiresUserGesture != gesture) s.mediaPlaybackRequiresUserGesture = gesture
+        } catch (_: Throwable) {
+        }
+    }
+
+    /** Runs [js] on [tabId] and delivers the JSON-encoded result on the main thread. */
+    /** Re-applies per-site rules to every live tab (after settings / per-site changes). */
+    fun reapplySiteControls(reloadAll: Boolean) {
+        for ((tid, wv) in activeViews) {
+            applySiteControls(wv.settings, tabCurrentUrls[tid] ?: wv.url.orEmpty())
+            if (reloadAll) wv.reload()
+        }
+    }
+
+    fun evaluateJsForResult(tabId: String, js: String, onResult: (String?) -> Unit) {
+        val wv = activeViews[tabId]
+        if (wv == null) {
+            onResult(null)
+            return
+        }
+        wv.evaluateJavascript(js) { res -> onResult(res) }
+    }
+
+    fun runJsOnTab(tabId: String, js: String) {
+        activeViews[tabId]?.evaluateJavascript(js, null)
+    }
+
     fun setForceDark(tabId: String, enable: Boolean) { activeViews[tabId]?.evaluateJavascript(BrowserScripts.buildForceDarkJs(enable), null) }
     fun setMuted(tabId: String, muted: Boolean) { activeViews[tabId]?.evaluateJavascript(BrowserScripts.buildMuteMediaJs(muted), null) }
-    fun toggleReaderMode(tabId: String) { activeViews[tabId]?.evaluateJavascript(BrowserScripts.READER_MODE_TOGGLE_JS, null) }
+    fun toggleReaderMode(tabId: String, theme: String = ReaderMode.THEME_DARK, fontSizeSp: Int = ReaderMode.DEFAULT_FONT_SP) { activeViews[tabId]?.evaluateJavascript(ReaderMode.buildToggleJs(theme, fontSizeSp), null) }
+    fun getUserAgent(tabId: String): String? = activeViews[tabId]?.settings?.userAgentString
     fun findInPage(tabId: String, query: String) {
         val wv = activeViews[tabId] ?: return
         if (query.isBlank()) wv.clearMatches() else wv.findAllAsync(query)

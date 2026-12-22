@@ -12,8 +12,8 @@ android {
         applicationId = "com.moonbrowser.android"
         minSdk = 33
         targetSdk = 35
-        versionCode = 32
-        versionName = "1.1.30"
+        versionCode = 33
+        versionName = "1.1.31"
         resourceConfigurations += listOf("en", "tr", "es", "ja", "zh-rCN", "hi", "de", "fr", "pt", "ru", "ko", "it")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

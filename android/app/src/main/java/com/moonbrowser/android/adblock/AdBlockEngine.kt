@@ -404,6 +404,11 @@ class AdBlockEngine(
 
     fun disabledDomainsSnapshot(): Set<String> = lock.read { disabledDomains.toSet() }
 
+    fun replaceDisabledDomains(domains: Set<String>) = lock.write {
+        disabledDomains.clear()
+        for (d in domains) disabledDomains.add(d.lowercase().removePrefix("www."))
+    }
+
     fun updateCategoryFlags(
         annoyances: Boolean,
         easyPrivacy: Boolean,

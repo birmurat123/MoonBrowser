@@ -1,21 +1,23 @@
 package com.moonbrowser.android.web
 
-import android.net.Uri
-import org.json.JSONArray
-import org.json.JSONObject
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.google.gson.annotations.SerializedName
+import com.google.gson.reflect.TypeToken
 import java.io.File
+import java.net.URI
 import java.util.UUID
 
 data class UserscriptMeta(
-    val id: String,
-    val name: String,
-    val version: String = "1.0",
-    val description: String = "",
-    val matches: List<String> = emptyList(),
-    val excludes: List<String> = emptyList(),
-    val runAt: String = "document-end",
-    val enabled: Boolean = true,
-    val filename: String
+    @SerializedName("id") val id: String = "",
+    @SerializedName("name") val name: String = "Untitled Userscript",
+    @SerializedName("version") val version: String = "1.0",
+    @SerializedName("description") val description: String = "",
+    @SerializedName("matches") val matches: List<String> = emptyList(),
+    @SerializedName("excludes") val excludes: List<String> = emptyList(),
+    @SerializedName("runAt") val runAt: String = "document-end",
+    @SerializedName("enabled") val enabled: Boolean = true,
+    @SerializedName("filename") val filename: String = ""
 )
 
 data class ParsedUserscriptHeader(
@@ -29,41 +31,36 @@ data class ParsedUserscriptHeader(
 
 class UserscriptManager(private val baseDir: File) {
     private val lock = Any()
+    private val gson: Gson = GsonBuilder().create()
     private val sourceCache = HashMap<String, String>()
 
     private fun isSafeFilename(name: String): Boolean =
         name.isNotEmpty() && name.length <= 160 && !name.contains('/') && !name.contains('\\') && !name.contains("..")
+
     private val indexFile = File(baseDir, "index.json")
     private var scripts: MutableList<UserscriptMeta> = loadIndex()
 
+    @Suppress("SENSELESS_COMPARISON")
     private fun loadIndex(): MutableList<UserscriptMeta> {
         if (!indexFile.isFile) return mutableListOf()
         return try {
-            val arr = JSONArray(indexFile.readText())
-            val out = mutableListOf<UserscriptMeta>()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val matches = mutableListOf<String>()
-                val mArr = o.optJSONArray("matches")
-                if (mArr != null) for (j in 0 until mArr.length()) matches.add(mArr.optString(j))
-                val excludes = mutableListOf<String>()
-                val eArr = o.optJSONArray("excludes")
-                if (eArr != null) for (j in 0 until eArr.length()) excludes.add(eArr.optString(j))
-                out.add(
-                    UserscriptMeta(
-                        id = o.optString("id"),
-                        name = o.optString("name", "Untitled Userscript"),
-                        version = o.optString("version", "1.0"),
-                        description = o.optString("description", ""),
-                        matches = matches,
-                        excludes = excludes,
-                        runAt = o.optString("runAt", "document-end"),
-                        enabled = o.optBoolean("enabled", true),
-                        filename = o.optString("filename")
-                    )
+            val type = object : TypeToken<List<UserscriptMeta>>() {}.type
+            val parsed: List<UserscriptMeta> = gson.fromJson(indexFile.readText(), type) ?: return mutableListOf()
+            parsed.mapNotNull { item ->
+                val id = (item.id as String?).orEmpty()
+                val fn = (item.filename as String?).orEmpty()
+                if (id.isEmpty() || !isSafeFilename(fn)) return@mapNotNull null
+                item.copy(
+                    id = id,
+                    name = (item.name as String?).orEmpty().ifBlank { "Untitled Userscript" },
+                    version = (item.version as String?).orEmpty().ifBlank { "1.0" },
+                    description = (item.description as String?).orEmpty(),
+                    matches = (item.matches as List<String>?).orEmpty().filterNotNull(),
+                    excludes = (item.excludes as List<String>?).orEmpty().filterNotNull(),
+                    runAt = (item.runAt as String?).orEmpty().ifBlank { "document-end" },
+                    filename = fn
                 )
-            }
-            out
+            }.toMutableList()
         } catch (_: Exception) {
             mutableListOf()
         }
@@ -72,27 +69,25 @@ class UserscriptManager(private val baseDir: File) {
     private fun saveIndex() {
         try {
             if (!baseDir.exists()) baseDir.mkdirs()
-            val arr = JSONArray()
-            for (s in scripts) {
-                val o = JSONObject()
-                o.put("id", s.id)
-                o.put("name", s.name)
-                o.put("version", s.version)
-                o.put("description", s.description)
-                o.put("matches", JSONArray(s.matches))
-                o.put("excludes", JSONArray(s.excludes))
-                o.put("runAt", s.runAt)
-                o.put("enabled", s.enabled)
-                o.put("filename", s.filename)
-                arr.put(o)
-            }
-            indexFile.writeText(arr.toString())
+            indexFile.writeText(gson.toJson(scripts))
         } catch (_: Exception) {}
     }
 
     fun hasEnabledScripts(): Boolean = synchronized(lock) { scripts.any { it.enabled } }
 
     fun list(): List<UserscriptMeta> = synchronized(lock) { scripts.toList() }
+
+    fun getScriptSource(id: String): String? = synchronized(lock) {
+        val meta = scripts.find { it.id == id } ?: return@synchronized null
+        if (!isSafeFilename(meta.filename)) return@synchronized null
+        sourceCache[meta.filename] ?: run {
+            val f = File(baseDir, meta.filename)
+            if (!f.isFile) return@synchronized null
+            val text = f.readText()
+            sourceCache[meta.filename] = text
+            text
+        }
+    }
 
     fun saveScript(source: String, filenameHint: String? = null): UserscriptMeta {
         val trimmed = source.trim()
@@ -118,9 +113,37 @@ class UserscriptManager(private val baseDir: File) {
         )
         synchronized(lock) {
             scripts.add(meta)
+            sourceCache[filename] = source
             saveIndex()
         }
         return meta
+    }
+
+    fun updateScript(id: String, source: String): UserscriptMeta {
+        val trimmed = source.trim()
+        require(trimmed.isNotEmpty()) { "Userscript source is empty" }
+        require(trimmed.length <= 2 * 1024 * 1024) { "Userscript exceeds 2 MB limit" }
+        val h = parseHeader(trimmed)
+        return synchronized(lock) {
+            val idx = scripts.indexOfFirst { it.id == id }
+            require(idx >= 0) { "Userscript not found" }
+            val existing = scripts[idx]
+            require(isSafeFilename(existing.filename)) { "Invalid userscript filename" }
+            if (!baseDir.exists()) baseDir.mkdirs()
+            File(baseDir, existing.filename).writeText(source)
+            sourceCache[existing.filename] = source
+            val updated = existing.copy(
+                name = h.name ?: existing.name,
+                version = h.version ?: existing.version,
+                description = h.description ?: "",
+                matches = h.matches.ifEmpty { listOf("*://*/*") },
+                excludes = h.excludes,
+                runAt = h.runAt
+            )
+            scripts[idx] = updated
+            saveIndex()
+            updated
+        }
     }
 
     fun toggleScript(id: String, enabled: Boolean): List<UserscriptMeta> = synchronized(lock) {
@@ -143,10 +166,10 @@ class UserscriptManager(private val baseDir: File) {
         scripts.toList()
     }
 
-    /** Returns IIFE-wrapped scripts matching url; always empty for Ghost tabs or non-http(s) URLs. */
-    fun scriptsForUrl(url: String, isGhostOrPrivate: Boolean): List<String> {
-        if (isGhostOrPrivate) return emptyList()
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return emptyList()
+    /** Returns IIFE-wrapped scripts matching url; always empty when disabled, in Private/Ghost tabs, or on non-http(s) URLs. */
+    fun scriptsForUrl(url: String, isGhostOrPrivate: Boolean, globallyEnabled: Boolean = true): List<String> {
+        if (!globallyEnabled || isGhostOrPrivate) return emptyList()
+        if (!isInjectableUrl(url)) return emptyList()
         val matched = synchronized(lock) {
             scripts.filter { scriptMatchesUrl(it, url) }
         }
@@ -166,6 +189,18 @@ class UserscriptManager(private val baseDir: File) {
     }
 
     companion object {
+        private val quoteGson = Gson()
+
+        fun isInjectableUrl(url: String?): Boolean {
+            val u = url?.trim().orEmpty()
+            if (u.isEmpty()) return false
+            val lower = u.lowercase()
+            if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+            val uri = try { URI(u) } catch (_: Exception) { return false }
+            val scheme = uri.scheme?.lowercase() ?: return false
+            return (scheme == "http" || scheme == "https") && !uri.host.isNullOrBlank()
+        }
+
         fun parseHeader(source: String): ParsedUserscriptHeader {
             var name: String? = null
             var version: String? = null
@@ -225,8 +260,8 @@ class UserscriptManager(private val baseDir: File) {
 
         fun urlMatchesPattern(url: String, pattern: String): Boolean {
             val pat = pattern.trim()
-            if (pat.isEmpty()) return false
-            val uri = try { Uri.parse(url) } catch (_: Exception) { return false }
+            if (pat.isEmpty() || !isInjectableUrl(url)) return false
+            val uri = try { URI(url) } catch (_: Exception) { return false }
             val scheme = uri.scheme?.lowercase() ?: return false
             if (scheme != "http" && scheme != "https") return false
             if (pat == "<all_urls>" || pat == "*" || pat == "*://*/*") return true
@@ -249,8 +284,8 @@ class UserscriptManager(private val baseDir: File) {
                 }
                 if (!hostOk) return false
                 val pathWithQuery = buildString {
-                    append(uri.encodedPath?.ifEmpty { "/" } ?: "/")
-                    uri.encodedQuery?.let { append("?"); append(it) }
+                    append(uri.rawPath?.ifEmpty { "/" } ?: "/")
+                    uri.rawQuery?.let { append("?"); append(it) }
                 }
                 return globMatch(patPath, pathWithQuery)
             }
@@ -259,13 +294,13 @@ class UserscriptManager(private val baseDir: File) {
 
         fun scriptMatchesUrl(meta: UserscriptMeta, url: String): Boolean {
             if (!meta.enabled || meta.matches.isEmpty()) return false
-            if (!url.startsWith("http://") && !url.startsWith("https://")) return false
+            if (!isInjectableUrl(url)) return false
             if (meta.matches.none { urlMatchesPattern(url, it) }) return false
             return meta.excludes.none { urlMatchesPattern(url, it) }
         }
 
         fun wrapIife(name: String, source: String): String {
-            val safeName = JSONObject.quote(name)
+            val safeName = quoteGson.toJson(name)
             return "(function(){\"use strict\";try{\n$source\n}catch(e){console.error('[MoonBrowser Userscript ' + $safeName + ']', e);}})();"
         }
     }

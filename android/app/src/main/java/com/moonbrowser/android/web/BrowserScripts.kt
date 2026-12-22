@@ -653,18 +653,7 @@ object BrowserScripts {
     """.trimIndent()
     }
 
-    fun buildForceDarkJs(enable: Boolean): String {
-        if (!enable) return "(function(){ var s = document.getElementById('moon-force-dark-css'); if (s) s.remove(); })();"
-        return """
-            (function(){
-              if (document.getElementById('moon-force-dark-css')) return;
-              var s = document.createElement('style');
-              s.id = 'moon-force-dark-css';
-              s.textContent = 'html { filter: invert(0.92) hue-rotate(180deg) !important; background: #11131a !important; color-scheme: dark !important; }\nimg, video, picture, canvas, svg, iframe, [style*="background-image"] { filter: invert(1) hue-rotate(180deg) !important; }';
-              (document.head || document.documentElement).appendChild(s);
-            })();
-        """.trimIndent()
-    }
+    fun buildForceDarkJs(enable: Boolean): String = SmartForceDark.buildJs(enable)
 
     fun buildMuteMediaJs(muted: Boolean): String = """
         (function() {

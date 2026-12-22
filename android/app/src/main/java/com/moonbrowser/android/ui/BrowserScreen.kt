@@ -1,4 +1,6 @@
 package com.moonbrowser.android.ui
+import androidx.compose.ui.res.stringResource
+import com.moonbrowser.android.R
 
 import android.app.Activity
 import android.content.ClipData
@@ -72,6 +74,7 @@ import com.moonbrowser.android.model.BrowserSettings
 import com.moonbrowser.android.model.SupportedLanguages
 import com.moonbrowser.android.model.VaultEntry
 import com.moonbrowser.android.privacy.PrivacyUtils
+import com.moonbrowser.android.web.SiteControls
 import com.moonbrowser.android.ui.theme.*
 import com.moonbrowser.android.vault.VaultManager
 import com.moonbrowser.android.viewmodel.BrowserUiState
@@ -82,7 +85,7 @@ import java.util.Date
 import java.util.Locale
 
 enum class ActiveSheet {
-    NONE, SHIELDS, COMMANDS, TABS, BOOKMARKS, HISTORY, DOWNLOADS, VAULT, QR, LOCAL_SYNC, SETTINGS
+    NONE, SHIELDS, SITE_CONTROLS, COMMANDS, TABS, BOOKMARKS, HISTORY, DOWNLOADS, VAULT, QR, LOCAL_SYNC, SETTINGS, MEDIA_SAVER, DEVTOOLS
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,7 +104,10 @@ fun BrowserScreen(
     onImportPasswordsCsvFile: () -> Unit,
     onRequestDefaultBrowser: () -> Unit,
     onScanSyncQr: () -> Unit,
-    onSecureScreenChanged: (Boolean) -> Unit = {}
+    onSecureScreenChanged: (Boolean) -> Unit = {},
+    onExportBookmarksHtml: () -> Unit = {},
+    onExportBackupJson: () -> Unit = {},
+    onImportBackupFile: () -> Unit = {}
 ) {
     val state by vm.uiState.collectAsState()
     val fullscreenView by vm.fullscreenCustomView.collectAsState()
@@ -175,16 +181,8 @@ fun BrowserScreen(
         }
     }
 
-    Scaffold(
-        containerColor = cs.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(cs.surface)
-                    .statusBarsPadding()
-            ) {
+    val bottomToolbarOn = state.settings.bottomToolbarEnabled
+    val addressRow: @Composable () -> Unit = {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -259,7 +257,7 @@ fun BrowserScreen(
                             )
                             .clickable {
                                 playUiClickIfEnabled()
-                                activeSheet = ActiveSheet.SHIELDS
+                                activeSheet = if (state.settings.perSiteControlsEnabled) ActiveSheet.SITE_CONTROLS else ActiveSheet.SHIELDS
                             }
                             .padding(horizontal = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -332,6 +330,19 @@ fun BrowserScreen(
                         )
                     }
                 }
+    }
+
+    Scaffold(
+        containerColor = cs.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(cs.surface)
+                    .statusBarsPadding()
+            ) {
+                if (!bottomToolbarOn) addressRow()
 
                 // Find in Page Bar
                 if (!state.showOnboarding && !state.isDefaultBrowser && !state.settings.defaultBrowserPromptDismissed && !defaultBannerHiddenSession && activeTab?.isGhost != true) {
@@ -542,6 +553,56 @@ fun BrowserScreen(
             }
         },
         bottomBar = {
+            if (bottomToolbarOn) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(cs.surface)
+                        .imePadding()
+                        .navigationBarsPadding()
+                ) {
+                    HorizontalDivider(color = cs.outline, thickness = 1.dp)
+                    Spacer(Modifier.height(6.dp))
+                    addressRow()
+                    Spacer(Modifier.height(4.dp))
+                    ConfigurableToolbarRow(
+                        buttons = ToolbarConfig.sanitize(state.settings.toolbarButtons)
+                            .filter { it != ToolbarConfig.TRANSLATE || state.settings.pageTranslateEnabled },
+                        actions = ToolbarActions(
+                            canGoBack = activeTab?.canGoBack == true,
+                            canGoForward = activeTab?.canGoForward == true,
+                            loading = activeTab?.loading == true,
+                            tabCount = state.tabs.size,
+                            forceDarkActive = state.activeSiteForceDark,
+                            onBack = { vm.goBack() },
+                            onForward = { vm.goForward() },
+                            onReloadOrStop = { vm.reloadOrStop() },
+                            onHome = { playUiClickIfEnabled(); vm.navigate(state.settings.homepage) },
+                            onNewTab = { playUiClickIfEnabled(); vm.createTab(incognito = false) },
+                            onTabs = { playUiClickIfEnabled(); activeSheet = ActiveSheet.TABS },
+                            onShare = {
+                                val shareUrl = activeTab?.url.orEmpty()
+                                if (shareUrl.startsWith("http://") || shareUrl.startsWith("https://")) {
+                                    try {
+                                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(android.content.Intent.EXTRA_TEXT, shareUrl)
+                                        }
+                                        context.startActivity(android.content.Intent.createChooser(send, null))
+                                    } catch (_: Exception) {
+                                    }
+                                }
+                            },
+                            onBookmarks = { activeSheet = ActiveSheet.BOOKMARKS },
+                            onFind = { findBarOpen = true },
+                            onReader = { vm.toggleReaderMode() },
+                            onForceDark = { vm.toggleSiteForceDark() },
+                            onSettings = { activeSheet = ActiveSheet.SETTINGS },
+                            onTranslate = { playUiClickIfEnabled(); vm.togglePageTranslation() }
+                        )
+                    )
+                }
+            } else {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -600,6 +661,7 @@ fun BrowserScreen(
                         Icon(Icons.Default.Settings, contentDescription = "Settings", tint = cs.onSurface)
                     }
                 }
+            }
             }
         }
     ) { innerPadding ->
@@ -790,13 +852,30 @@ fun BrowserScreen(
                     onZoomChange = { vm.setSiteZoom(it) },
                     onOpenSettings = { activeSheet = ActiveSheet.SETTINGS }
                 )
+                ActiveSheet.SITE_CONTROLS -> {
+                    val host = vm.activeSiteHost()
+                    val rules = vm.siteControlRules()
+                    SiteControlsSheet(
+                        host = host,
+                        notifications = SiteControls.notificationsChoice(host, rules),
+                        notificationsBlockedByDefault = state.settings.blockSiteNotificationsByDefault,
+                        javascript = SiteControls.jsChoice(host, rules),
+                        autoplay = SiteControls.autoplayChoice(host, rules),
+                        autoplayBlockedGlobally = state.settings.blockAutoplaySound,
+                        onNotifications = { vm.setSiteNotifications(host, it) },
+                        onJavascript = { vm.setSiteJavascript(host, it) },
+                        onAutoplay = { vm.setSiteAutoplay(host, it) },
+                        onReset = { vm.resetSiteControls(host) },
+                        onOpenShields = { activeSheet = ActiveSheet.SHIELDS }
+                    )
+                }
                 ActiveSheet.COMMANDS -> CommandPaletteSheet(
                     state = state,
                     onSwitchTab = { vm.switchTab(it); activeSheet = ActiveSheet.NONE },
                     onOpenUrl = { vm.navigate(it); activeSheet = ActiveSheet.NONE },
                     onFindInPage = { findBarOpen = true; activeSheet = ActiveSheet.NONE },
                     onReaderMode = { vm.toggleReaderMode(); activeSheet = ActiveSheet.NONE },
-                    onTranslate = { vm.translateCurrentPage(); activeSheet = ActiveSheet.NONE },
+                    onTranslate = { if (state.settings.pageTranslateEnabled) vm.togglePageTranslation() else vm.translateCurrentPage(); activeSheet = ActiveSheet.NONE },
                     onQrCode = { activeSheet = ActiveSheet.QR },
                     onScreenshot = { full -> vm.captureScreenshot(full); activeSheet = ActiveSheet.NONE },
                     onPrint = { activeSheet = ActiveSheet.NONE; onPrintPage() },
@@ -807,7 +886,9 @@ fun BrowserScreen(
                     },
                     onToggleMute = { activeTab?.let { vm.toggleMuteTab(it.id) }; activeSheet = ActiveSheet.NONE },
                     onOpenHistory = { activeSheet = ActiveSheet.HISTORY },
-                    onOpenDownloads = { activeSheet = ActiveSheet.DOWNLOADS }
+                    onOpenDownloads = { activeSheet = ActiveSheet.DOWNLOADS },
+                    onOpenMediaSaver = { vm.scanActiveTabMedia(); activeSheet = ActiveSheet.MEDIA_SAVER },
+                    onOpenDevTools = { vm.refreshDevTools(); activeSheet = ActiveSheet.DEVTOOLS }
                 )
                 ActiveSheet.TABS -> TabsSheet(
                     state = state,
@@ -821,7 +902,17 @@ fun BrowserScreen(
                     onNewIncognito = { vm.createTab(incognito = true); activeSheet = ActiveSheet.NONE },
                     onNewGhost = { vm.createTab(incognito = true, isGhost = true); activeSheet = ActiveSheet.NONE },
                     onReopenClosed = { vm.reopenClosedTab(); activeSheet = ActiveSheet.NONE },
-                    onSleepInactive = { vm.sleepInactiveTabsNow() }
+                    onSleepInactive = { vm.sleepInactiveTabsNow() },
+                    organizer = TabOrganizerActions(
+                        onSwitch = { vm.switchTab(it); activeSheet = ActiveSheet.NONE },
+                        onClose = { vm.closeTab(it) },
+                        onPin = { id, pin -> vm.setTabPinned(id, pin) },
+                        onMute = { vm.toggleMuteTab(it) },
+                        onMove = { id, d -> vm.moveTab(id, d) },
+                        onAssignGroup = { id, g -> vm.assignTabGroup(id, g) },
+                        onRenameGroup = { old, new -> vm.renameTabGroup(old, new) },
+                        onUngroup = { vm.ungroupTabs(it) }
+                    )
                 )
                 ActiveSheet.BOOKMARKS -> BookmarksSheet(
                     state = state,
@@ -899,8 +990,32 @@ fun BrowserScreen(
                     onOpenWelcome = { activeSheet = ActiveSheet.NONE; vm.reopenOnboarding() },
                     onOpenLocalSync = { activeSheet = ActiveSheet.LOCAL_SYNC },
                     onSaveUserscript = { vm.saveUserscript(it) },
+                    onEditUserscript = { id, src -> vm.editUserscript(id, src) },
+                    onGetUserscriptSource = { vm.getUserscriptSource(it) },
                     onToggleUserscript = { id, en -> vm.toggleUserscript(id, en) },
-                    onDeleteUserscript = { vm.deleteUserscript(it) }
+                    onDeleteUserscript = { vm.deleteUserscript(it) },
+                    onLiveSettings = { vm.updateSettingsQuietly(it) },
+                    onExportBookmarksHtml = onExportBookmarksHtml,
+                    onExportBackupJson = onExportBackupJson,
+                    onImportBackup = onImportBackupFile,
+                    onCreateProfile = { vm.createProfile(it) },
+                    onSwitchProfile = { vm.switchProfile(it) },
+                    onRenameProfile = { id, name -> vm.renameProfile(id, name) },
+                    onDeleteProfile = { vm.deleteProfile(it) }
+                )
+                ActiveSheet.MEDIA_SAVER -> MediaSaverSheet(
+                    items = state.detectedMedia,
+                    scanning = state.scanningMedia,
+                    onRescan = { vm.scanActiveTabMedia() },
+                    onSave = { vm.saveMediaItem(it) }
+                )
+                ActiveSheet.DEVTOOLS -> MobileDevToolsSheet(
+                    consoleLogs = state.devToolsConsole,
+                    networkLogs = state.devToolsNetwork,
+                    pageInfo = state.devToolsPageInfo,
+                    onRefresh = { vm.refreshDevTools() },
+                    onClearLogs = { vm.clearDevToolsLogs() },
+                    onClearStorage = { vm.clearActiveTabLocalStorage() }
                 )
                 ActiveSheet.NONE -> {}
             }
@@ -1461,7 +1576,9 @@ private fun CommandPaletteSheet(
     onCopyCleanUrl: () -> Unit,
     onToggleMute: () -> Unit,
     onOpenHistory: () -> Unit,
-    onOpenDownloads: () -> Unit
+    onOpenDownloads: () -> Unit,
+    onOpenMediaSaver: () -> Unit = {},
+    onOpenDevTools: () -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
@@ -1517,6 +1634,20 @@ private fun CommandPaletteSheet(
                 }
                 FilledTonalButton(onClick = onOpenHistory, modifier = Modifier.weight(1f)) { Text("History") }
                 FilledTonalButton(onClick = onOpenDownloads, modifier = Modifier.weight(1f)) { Text("Downloads") }
+            }
+            if (state.settings.mediaSaverEnabled || state.settings.mobileDevToolsEnabled) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (state.settings.mediaSaverEnabled) {
+                        FilledTonalButton(onClick = onOpenMediaSaver, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.cmd_media_saver))
+                        }
+                    }
+                    if (state.settings.mobileDevToolsEnabled) {
+                        FilledTonalButton(onClick = onOpenDevTools, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.cmd_devtools))
+                        }
+                    }
+                }
             }
             Text("Tip: Android system Split Screen is supported natively from Recents.", color = MoonMuted, fontSize = 11.sp)
         }
@@ -1589,30 +1720,34 @@ private fun TabsSheet(
     onNewIncognito: () -> Unit,
     onNewGhost: () -> Unit,
     onReopenClosed: () -> Unit,
-    onSleepInactive: () -> Unit
+    onSleepInactive: () -> Unit,
+    organizer: TabOrganizerActions? = null
 ) {
     val cs = MaterialTheme.colorScheme
     var search by remember { mutableStateOf("") }
+    var collapsedGroups by remember { mutableStateOf(emptySet<String>()) }
     val filtered = state.tabs.filter {
         search.isBlank() || it.title.contains(search, true) || it.url.contains(search, true)
     }
 
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        // Header: title on its own line, action buttons share a full-width row below so
+        // "+ Tab" is never pushed off the right edge on narrow screens or with larger fonts.
+        Column {
+            Text("Tabs (${state.tabs.size})", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("JVM Heap: ${memSummary.first} MB · Live WebViews: ${memSummary.second}", color = MoonMuted, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column {
-                Text("Tabs (${state.tabs.size})", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("JVM Heap: ${memSummary.first} MB · Live WebViews: ${memSummary.second}", color = MoonMuted, fontSize = 11.sp)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                FilledTonalButton(onClick = onSleepInactive, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Sleep", fontSize = 11.sp) }
-                FilledTonalButton(onClick = onNewGhost, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("👻 Ghost", fontSize = 11.sp) }
-                FilledTonalButton(onClick = onNewIncognito, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Private", fontSize = 11.sp) }
-                Button(onClick = onNewTab, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("+ Tab", fontSize = 11.sp) }
-            }
+            val tabActionPadding = PaddingValues(horizontal = 4.dp)
+            FilledTonalButton(onClick = onSleepInactive, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("Sleep", fontSize = 11.sp, maxLines = 1) }
+            FilledTonalButton(onClick = onNewGhost, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("👻 Ghost", fontSize = 11.sp, maxLines = 1) }
+            FilledTonalButton(onClick = onNewIncognito, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("Private", fontSize = 11.sp, maxLines = 1) }
+            Button(onClick = onNewTab, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("+ Tab", fontSize = 11.sp, maxLines = 1) }
         }
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1628,6 +1763,16 @@ private fun TabsSheet(
             }
         }
         Spacer(Modifier.height(10.dp))
+        if (state.settings.tabGroupsEnabled && organizer != null) {
+            OrganizedTabList(
+                state = state,
+                query = search,
+                collapsedGroups = collapsedGroups,
+                onToggleCollapsed = { g -> collapsedGroups = if (g in collapsedGroups) collapsedGroups - g else collapsedGroups + g },
+                actions = organizer
+            )
+            return@Column
+        }
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 400.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -2370,10 +2515,21 @@ private fun SettingsSheet(
     onOpenWelcome: () -> Unit,
     onOpenLocalSync: () -> Unit,
     onSaveUserscript: (String) -> Unit = {},
+    onEditUserscript: (String, String) -> Unit = { _, _ -> },
+    onGetUserscriptSource: (String) -> String? = { null },
     onToggleUserscript: (String, Boolean) -> Unit = { _, _ -> },
-    onDeleteUserscript: (String) -> Unit = {}
+    onDeleteUserscript: (String) -> Unit = {},
+    onLiveSettings: (BrowserSettings) -> Unit = {},
+    onExportBookmarksHtml: () -> Unit = {},
+    onExportBackupJson: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
+    onCreateProfile: (String) -> Unit = {},
+    onSwitchProfile: (String) -> Unit = {},
+    onRenameProfile: (String, String) -> Unit = { _, _ -> },
+    onDeleteProfile: (String) -> Unit = {}
 ) {
     val cs = MaterialTheme.colorScheme
+    val liveContext = LocalContext.current
     var engine by remember(state.settings) { mutableStateOf(state.settings.searchEngine) }
     var customUrl by remember(state.settings) { mutableStateOf(state.settings.customSearchUrl) }
     var homepage by remember(state.settings) { mutableStateOf(state.settings.homepage) }
@@ -2408,7 +2564,10 @@ private fun SettingsSheet(
     val showNetwork = matches("network", "proxy", "socks5", "http", "tor", "orbot", "vpn", "filter", "rules", "lists")
     val showSearchSleep = matches("search", "engine", "google", "ddg", "duckduckgo", "startpage", "bing", "homepage", "newtab", "translate", "sleep", "lazy", "startup", "tabs")
     val showUpdates = matches("update", "updates", "version", "manifest", "apk", "release", "check")
-    val anyMatches = showSetup || showAppearance || showPrivacy || showNetwork || showSearchSleep || showUpdates
+    val showWaveOne = waveOneSettingsMatch(searchQuery)
+    val showWaveTwo = waveTwoSettingsMatch(searchQuery)
+    val showWaveThree = waveThreeSettingsMatch(searchQuery)
+    val anyMatches = showSetup || showAppearance || showPrivacy || showNetwork || showSearchSleep || showUpdates || showWaveOne || showWaveTwo || showWaveThree
 
     Column(
         modifier = Modifier
@@ -2460,32 +2619,7 @@ private fun SettingsSheet(
             TextButton(onClick = onOpenWelcome, modifier = Modifier.fillMaxWidth()) {
                 Text("Run Welcome & Import Wizard", fontSize = 12.sp)
             }
-        if (q.isEmpty() || "userscripts user.js scripts custom".contains(q)) {
-            var usDraft by remember { mutableStateOf("") }
-            Text("Userscripts (.user.js)", style = MaterialTheme.typography.titleSmall, color = cs.primary)
-            Text("Runs only on matching http/https pages. Disabled in Ghost Tabs.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-            state.userscripts.forEach { us ->
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(us.name, style = MaterialTheme.typography.bodyMedium)
-                        Text(us.matches.take(2).joinToString(", "), style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                    }
-                    Switch(checked = us.enabled, onCheckedChange = { onToggleUserscript(us.id, it) })
-                    TextButton(onClick = { onDeleteUserscript(us.id) }) { Text("Delete") }
-                }
-            }
-            OutlinedTextField(
-                value = usDraft,
-                onValueChange = { usDraft = it },
-                label = { Text("Paste .user.js source") },
-                modifier = Modifier.fillMaxWidth(),
-                minLines = 3
-            )
-            Button(onClick = { if (usDraft.isNotBlank()) { onSaveUserscript(usDraft); usDraft = "" } }) {
-                Text("Save Userscript")
-            }
-            HorizontalDivider()
-        }
+
 
             FilledTonalButton(onClick = onOpenLocalSync, modifier = Modifier.fillMaxWidth()) {
                 Text("Local Wi-Fi Sync (PC ↔ Phone via QR)", fontSize = 12.sp)
@@ -2610,6 +2744,51 @@ private fun SettingsSheet(
             SettingSwitch("Lazy-load tabs on startup", restoreTabs) { restoreTabs = it }
         }
 
+        WaveOneSettingsSection(
+            query = searchQuery,
+            backgroundPlayback = state.settings.backgroundPlaybackEnabled,
+            keepLinksInBrowser = state.settings.keepLinksInBrowser,
+            hideOpenInAppBanners = state.settings.hideOpenInAppBanners,
+            bottomToolbar = state.settings.bottomToolbarEnabled,
+            toolbarButtons = ToolbarConfig.sanitize(state.settings.toolbarButtons),
+            onBackgroundPlayback = { on ->
+                if (on) requestNotificationPermissionIfNeeded(liveContext)
+                onLiveSettings(state.settings.copy(backgroundPlaybackEnabled = on))
+            },
+            onKeepLinksInBrowser = { on -> onLiveSettings(state.settings.copy(keepLinksInBrowser = on)) },
+            onHideOpenInAppBanners = { on -> onLiveSettings(state.settings.copy(hideOpenInAppBanners = on)) },
+            onBottomToolbar = { on -> onLiveSettings(state.settings.copy(bottomToolbarEnabled = on)) },
+            onToolbarButtons = { list -> onLiveSettings(state.settings.copy(toolbarButtons = list)) },
+            translateAvailable = state.settings.pageTranslateEnabled
+        )
+
+        WaveTwoSettingsSection(
+            query = searchQuery,
+            settings = state.settings,
+            onLiveSettings = onLiveSettings,
+            onExportBookmarksHtml = onExportBookmarksHtml,
+            onExportBackupJson = onExportBackupJson,
+            onImportBackup = onImportBackup
+        )
+
+        WaveThreeSettingsSection(
+            query = searchQuery,
+            settings = state.settings,
+            userscripts = state.userscripts,
+            profiles = state.profiles,
+            activeProfileId = state.activeProfileId,
+            onLiveSettings = onLiveSettings,
+            onSaveUserscript = onSaveUserscript,
+            onEditUserscript = onEditUserscript,
+            onGetUserscriptSource = onGetUserscriptSource,
+            onToggleUserscript = onToggleUserscript,
+            onDeleteUserscript = onDeleteUserscript,
+            onCreateProfile = onCreateProfile,
+            onSwitchProfile = onSwitchProfile,
+            onRenameProfile = onRenameProfile,
+            onDeleteProfile = onDeleteProfile
+        )
+
         if (showUpdates) {
             HorizontalDivider(color = cs.outline)
             Text("Updates (v${state.appVersion})", fontWeight = FontWeight.SemiBold, fontSize = 13.sp, color = MoonMuted)
@@ -2660,7 +2839,12 @@ private fun SettingsSheet(
                             onboardingCompleted = state.settings.onboardingCompleted,
                             defaultBrowserPromptDismissed = state.settings.defaultBrowserPromptDismissed,
                             skippedUpdateVersion = state.settings.skippedUpdateVersion,
-                            v11Migrated = true
+                            v11Migrated = true,
+                            backgroundPlaybackEnabled = state.settings.backgroundPlaybackEnabled,
+                            keepLinksInBrowser = state.settings.keepLinksInBrowser,
+                            hideOpenInAppBanners = state.settings.hideOpenInAppBanners,
+                            bottomToolbarEnabled = state.settings.bottomToolbarEnabled,
+                            toolbarButtons = state.settings.toolbarButtons
                         )
                     )
                 },

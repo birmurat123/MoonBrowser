@@ -17,7 +17,9 @@ import com.moonbrowser.android.privacy.PrivacyUtils
 import com.moonbrowser.android.privacy.SafeGuardEngine
 import com.moonbrowser.android.privacy.SafeGuardHit
 import com.moonbrowser.android.storage.AppUpdateCheckResult
+import com.moonbrowser.android.storage.BrowserProfile
 import com.moonbrowser.android.storage.BrowserStore
+import com.moonbrowser.android.storage.ProfileManager
 import com.moonbrowser.android.storage.CrashRecoveryPrompt
 import com.moonbrowser.android.storage.CrashRecoveryStore
 import com.moonbrowser.android.storage.DataImporter
@@ -32,10 +34,27 @@ import com.moonbrowser.android.storage.SyncBundleDto
 import com.moonbrowser.android.storage.SyncTabDto
 import com.moonbrowser.android.storage.UpdateChecker
 import com.moonbrowser.android.vault.VaultManager
+import com.moonbrowser.android.media.BackgroundPlaybackService
+import com.moonbrowser.android.web.BackgroundPlayback
 import com.moonbrowser.android.web.TabWebViewPool
 import com.moonbrowser.android.web.UserscriptManager
+import com.moonbrowser.android.web.ConsoleLogEntry
+import com.moonbrowser.android.web.DevToolsPageInfo
+import com.moonbrowser.android.web.MediaItem
+import com.moonbrowser.android.web.MediaSaver
+import com.moonbrowser.android.web.MobileDevToolsStore
+import com.moonbrowser.android.web.NetworkLogEntry
+import com.moonbrowser.android.web.ReaderMode
 import com.moonbrowser.android.web.UserscriptMeta
 import com.moonbrowser.android.web.WebTabCallbacks
+import com.moonbrowser.android.web.PageTranslator
+import com.moonbrowser.android.web.SiteChoice
+import com.moonbrowser.android.web.SiteControlRules
+import com.moonbrowser.android.web.SiteControls
+import com.moonbrowser.android.ui.TabOrganizer
+import com.moonbrowser.android.storage.BackupImportResult
+import com.moonbrowser.android.storage.BackupPortability
+import com.moonbrowser.android.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -64,6 +83,11 @@ data class BrowserUiState(
     val forceDarkDomains: Set<String> = emptySet(),
     val webrtcAllowedDomains: Set<String> = emptySet(),
     val siteZoom: Map<String, Int> = emptyMap(),
+    val jsDisabledDomains: Set<String> = emptySet(),
+    val autoplayBlockedDomains: Set<String> = emptySet(),
+    val autoplayAllowedDomains: Set<String> = emptySet(),
+    val notificationsAllowedDomains: Set<String> = emptySet(),
+    val notificationsBlockedDomains: Set<String> = emptySet(),
     val adblockMeta: AdBlockMeta = AdBlockMeta(),
     val activeSiteAdblockEnabled: Boolean = true,
     val activeSiteWebRtcAllowed: Boolean = false,
@@ -98,6 +122,14 @@ data class BrowserUiState(
     val lanDiscoveryEnabled: Boolean = false,
     val lanDiscoveryActive: Boolean = false,
     val userscripts: List<UserscriptMeta> = emptyList(),
+    // Wave 3 opt-in UI state
+    val profiles: List<BrowserProfile> = listOf(BrowserProfile()),
+    val activeProfileId: String = ProfileManager.DEFAULT_ID,
+    val detectedMedia: List<MediaItem> = emptyList(),
+    val scanningMedia: Boolean = false,
+    val devToolsConsole: List<ConsoleLogEntry> = emptyList(),
+    val devToolsNetwork: List<NetworkLogEntry> = emptyList(),
+    val devToolsPageInfo: DevToolsPageInfo = DevToolsPageInfo(),
     val statusMessage: String? = null
 ) {
     val activeTab: TabState? get() = tabs.find { it.id == activeTabId } ?: tabs.firstOrNull()
@@ -114,7 +146,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    private val store = BrowserStore(application)
+    private val profileManager = ProfileManager(application.filesDir)
+    private var store = BrowserStore(application, profileManager.activeProfileId())
+    private val devToolsStore = MobileDevToolsStore()
     private val crashStore = CrashRecoveryStore(application)
     private val initialPersisted = store.load()
     private val initialCrashRecovery = crashStore.detectUncleanExitAndMarkActive()
@@ -221,19 +255,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun buildInitialUiState(): BrowserUiState {
         val settings = initialPersisted.settings
+        // Defensive: persisted lists/strings may be null if a state file was written oddly.
+        val savedTabs = (initialPersisted.savedTabs as List<SavedTab>?).orEmpty().filter { (it.url as String?) != null }
         val tabs: List<TabState>
         val activeId: String
 
-        if (settings.restoreTabsOnStartup && initialPersisted.savedTabs.isNotEmpty()) {
-            val activeIdx = initialPersisted.activeTabIndex.coerceIn(0, initialPersisted.savedTabs.lastIndex)
-            tabs = initialPersisted.savedTabs.mapIndexed { idx, st ->
+        if (settings.restoreTabsOnStartup && savedTabs.isNotEmpty()) {
+            val activeIdx = initialPersisted.activeTabIndex.coerceIn(0, savedTabs.lastIndex)
+            tabs = savedTabs.mapIndexed { idx, st ->
                 TabState(
                     url = st.url,
-                    title = st.title.ifBlank { st.url },
+                    title = ((st.title as String?) ?: "").ifBlank { st.url },
                     incognito = false,
                     sleeping = idx != activeIdx && st.url != "moon://newtab",
                     pinned = st.pinned,
-                    groupId = st.groupId
+                    groupId = st.groupId,
+                    groupName = (st.groupName as String?) ?: ""
                 )
             }
             activeId = tabs[activeIdx].id
@@ -250,12 +287,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             tabs = tabs,
             activeTabId = activeId,
             settings = settings,
-            bookmarks = initialPersisted.bookmarks,
-            history = initialPersisted.history,
+            bookmarks = (initialPersisted.bookmarks as List<Bookmark>?).orEmpty(),
+            history = (initialPersisted.history as List<HistoryEntry>?).orEmpty(),
             speedDial = initialPersisted.speedDial.ifEmpty { SpeedDialItem.defaults() },
             forceDarkDomains = initialPersisted.forceDarkDomains,
             webrtcAllowedDomains = initialPersisted.webrtcAllowedDomains,
             siteZoom = initialPersisted.siteZoom,
+            jsDisabledDomains = initialPersisted.jsDisabledDomains,
+            autoplayBlockedDomains = initialPersisted.autoplayBlockedDomains,
+            autoplayAllowedDomains = initialPersisted.autoplayAllowedDomains,
+            notificationsAllowedDomains = initialPersisted.notificationsAllowedDomains,
+            notificationsBlockedDomains = initialPersisted.notificationsBlockedDomains,
+            profiles = profileManager.list(),
+            activeProfileId = profileManager.activeProfileId(),
             downloads = initialPersisted.downloads,
             adblockMeta = adBlock.meta,
             activeSiteAdblockEnabled = adBlock.isActiveForUrl(actUrl),
@@ -277,7 +321,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val normalTabs = st.tabs.filterNot { it.incognito || it.isGhost }
         val activeIdx = normalTabs.indexOfFirst { it.id == st.activeTabId }.coerceAtLeast(0)
         crashStore.autosaveIfDirty(
-            tabs = normalTabs.map { SavedTab(it.url, it.title, it.pinned, it.groupId) },
+            tabs = normalTabs.map { SavedTab(it.url, it.title, it.pinned, it.groupId, (it.groupName as String?) ?: "") },
             activeTabIndex = activeIdx,
             force = force
         )
@@ -290,7 +334,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun restoreCrashedSession() {
         val prompt = _uiState.value.crashRecovery ?: return
-        val saved = prompt.session.tabs
+        val saved = (prompt.session.tabs as List<SavedTab>?).orEmpty().filter { (it.url as String?) != null }
         if (saved.isEmpty()) {
             dismissCrashRecovery()
             return
@@ -299,11 +343,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val restored = saved.mapIndexed { idx, st ->
             TabState(
                 url = st.url,
-                title = st.title.ifBlank { st.url },
+                title = ((st.title as String?) ?: "").ifBlank { st.url },
                 incognito = false,
                 sleeping = idx != actIdx,
                 pinned = st.pinned,
-                groupId = st.groupId
+                groupId = st.groupId,
+                groupName = (st.groupName as String?) ?: ""
             )
         }
         val newActiveId = restored[actIdx].id
@@ -504,6 +549,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun toggleUserscript(id: String, enabled: Boolean) {
         val list = userscripts.toggleScript(id, enabled)
         _uiState.update { it.copy(userscripts = list) }
+    }
+
+    fun getUserscriptSource(id: String): String? = userscripts.getScriptSource(id)
+
+    fun editUserscript(id: String, source: String) {
+        try {
+            userscripts.updateScript(id, source)
+            _uiState.update { it.copy(userscripts = userscripts.list(), statusMessage = appString(R.string.userscript_updated)) }
+        } catch (e: Exception) {
+            _uiState.update { it.copy(statusMessage = e.message ?: appString(R.string.userscript_save_failed)) }
+        }
     }
 
     fun deleteUserscript(id: String) {
@@ -774,8 +830,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         val cur = _uiState.value
         val closing = cur.tabs.find { it.id == tabId } ?: return
+        if (!TabOrganizer.canClose(closing, cur.settings.tabGroupsEnabled)) {
+            _uiState.update { it.copy(statusMessage = appString(R.string.tab_pinned_close_blocked)) }
+            return
+        }
         if (!closing.incognito && closing.url.isNotBlank() && closing.url != "moon://newtab") {
-            closedStack.addLast(ClosedTab(closing.url, closing.title, closing.pinned, closing.groupId))
+            closedStack.addLast(ClosedTab(closing.url, closing.title, closing.pinned, closing.groupId, (closing.groupName as String?) ?: ""))
             while (closedStack.size > 20) closedStack.removeFirst()
         }
         val remaining = cur.tabs.filterNot { it.id == tabId }
@@ -811,7 +871,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun reopenClosedTab() {
         val ct = closedStack.removeLastOrNull() ?: return
-        val tab = TabState(url = ct.url, title = ct.title, pinned = ct.pinned, groupId = ct.groupId)
+        val tab = TabState(url = ct.url, title = ct.title, pinned = ct.pinned, groupId = ct.groupId, groupName = (ct.groupName as String?) ?: "")
         val host = AdBlockEngine.extractHost(ct.url)
         _uiState.update {
             it.copy(
@@ -911,7 +971,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun toggleReaderMode() {
-        _uiState.value.activeTab?.let { webPool.toggleReaderMode(it.id) }
+        val st = _uiState.value
+        st.activeTab?.let {
+            webPool.toggleReaderMode(it.id, st.settings.readerTheme, st.settings.readerFontSizeSp)
+        }
     }
 
     fun translateCurrentPage() {
@@ -1167,7 +1230,43 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         webPool.refreshDocumentStartScripts(tab.id)
     }
 
-    fun updateSettings(newSettings: BrowserSettings) {
+    /** Saves settings without the "Settings saved" snackbar (used for live opt-in toggles). */
+    private var previousBackgroundPlayback = initialPersisted.settings.backgroundPlaybackEnabled
+
+    // --- Opt-in background playback (no work is done while the setting is off) ---
+
+    private var backgroundPlaybackStoppedByUser = false
+
+    fun onAppBackgrounded(context: android.content.Context) {
+        val st = _uiState.value
+        if (!st.settings.backgroundPlaybackEnabled) return
+        val tab = st.activeTab ?: return
+        if (backgroundPlaybackStoppedByUser) return
+        if (!BackgroundPlayback.shouldRunService(true, true, tab.url)) return
+        webPool.keepTabRunning(tab.id)
+        webPool.runJsOnTab(tab.id, BackgroundPlayback.VISIBILITY_SHIM_JS)
+        BackgroundPlaybackService.start(context, tab.title.ifBlank { tab.url })
+    }
+
+    fun onAppForegrounded(context: android.content.Context) {
+        if (!previousBackgroundPlayback && !backgroundPlaybackStoppedByUser) return
+        backgroundPlaybackStoppedByUser = false
+        BackgroundPlaybackService.stop(context)
+    }
+
+    fun onBackgroundPlaybackStoppedByUser(context: android.content.Context) {
+        backgroundPlaybackStoppedByUser = true
+        BackgroundPlaybackService.stop(context)
+        _uiState.value.activeTab?.let {
+            webPool.runJsOnTab(it.id, BackgroundPlayback.REMOVE_SHIM_JS)
+            webPool.runJsOnTab(it.id, BackgroundPlayback.PAUSE_MEDIA_JS)
+        }
+    }
+
+    fun updateSettingsQuietly(newSettings: BrowserSettings) = updateSettings(newSettings, quiet = true)
+
+    fun updateSettings(newSettings: BrowserSettings, quiet: Boolean = false) {
+        val previousSettings = _uiState.value.settings
         val migrated = newSettings.copy(v11Migrated = true)
         adBlock.enabled = migrated.adblockEnabled
         val listsChanged = adBlock.updateCategoryFlags(
@@ -1176,17 +1275,39 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             privacyLists = migrated.privacyListsEnabled,
             cookieBanners = migrated.cookieBannersEnabled
         )
-        webPool.applyProxyOverride(migrated.proxyMode, migrated.proxyHost, migrated.proxyPort)
+        // Only touch ProxyController when the proxy settings changed (or an active override must be cleared).
+        // Calling it on every Settings toggle starts WebView synchronously on the main thread and can ANR.
+        if (TabWebViewPool.proxyUpdateNeeded(
+                previousSettings.proxyMode, previousSettings.proxyHost, previousSettings.proxyPort,
+                migrated.proxyMode, migrated.proxyHost, migrated.proxyPort,
+                webPool.isProxyOverrideActive()
+            )
+        ) {
+            webPool.applyProxyOverride(migrated.proxyMode, migrated.proxyHost, migrated.proxyPort)
+        }
         _uiState.update {
             it.copy(
                 settings = migrated,
                 adblockMeta = adBlock.meta,
                 activeSiteAdblockEnabled = adBlock.isActiveForUrl(it.activeTab?.url ?: ""),
-                statusMessage = "Settings saved"
+                statusMessage = if (quiet) it.statusMessage else "Settings saved"
             )
         }
         persist()
+        val bgChanged = previousBackgroundPlayback != migrated.backgroundPlaybackEnabled
+        previousBackgroundPlayback = migrated.backgroundPlaybackEnabled
         webPool.refreshDocumentStartScripts(null)
+        if (previousSettings.perSiteControlsEnabled != migrated.perSiteControlsEnabled ||
+            previousSettings.blockSiteNotificationsByDefault != migrated.blockSiteNotificationsByDefault ||
+            previousSettings.blockAutoplaySound != migrated.blockAutoplaySound && migrated.perSiteControlsEnabled
+        ) {
+            webPool.reapplySiteControls(reloadAll = true)
+        }
+        if (bgChanged) {
+            val js = if (migrated.backgroundPlaybackEnabled) BackgroundPlayback.VISIBILITY_SHIM_JS else BackgroundPlayback.REMOVE_SHIM_JS
+            _uiState.value.tabs.forEach { webPool.runJsOnTab(it.id, js) }
+            if (!migrated.backgroundPlaybackEnabled) BackgroundPlaybackService.stop(getApplication())
+        }
         checkGhostProxyNow(tryDefaultOrbot = false)
         if (listsChanged && adBlock.hasMissingEnabledLists()) {
             viewModelScope.launch {
@@ -1839,6 +1960,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     override fun isTrackingParamStripEnabled(): Boolean = _uiState.value.settings.stripTrackingParams
     override fun isAmpRedirectEnabled(): Boolean = _uiState.value.settings.redirectAmp
     override fun isAutoplayBlocked(): Boolean = _uiState.value.settings.blockAutoplaySound
+
+    override fun siteControlRules(): SiteControlRules {
+        val st = _uiState.value
+        if (!st.settings.perSiteControlsEnabled) return SiteControlRules()
+        return SiteControlRules(
+            enabled = true,
+            blockNotificationsByDefault = st.settings.blockSiteNotificationsByDefault,
+            jsDisabledDomains = st.jsDisabledDomains,
+            autoplayBlockedDomains = st.autoplayBlockedDomains,
+            autoplayAllowedDomains = st.autoplayAllowedDomains,
+            notificationsAllowedDomains = st.notificationsAllowedDomains,
+            notificationsBlockedDomains = st.notificationsBlockedDomains
+        )
+    }
     override fun isHoverConverterEnabled(): Boolean = _uiState.value.settings.hoverConverterEnabled
     override fun isForceDarkForHost(host: String): Boolean = host in _uiState.value.forceDarkDomains
     override fun getZoomForHost(host: String): Int = _uiState.value.siteZoom[host] ?: 100
@@ -1846,6 +1981,322 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     override fun isGhostProxyReady(): Boolean = _uiState.value.ghostProxyReady
     override fun webrtcAllowedDomains(): Set<String> = _uiState.value.webrtcAllowedDomains
     override fun sessionFarbleSeed(): Int = farbleSeed
+    override fun isBackgroundPlaybackEnabled(): Boolean = _uiState.value.settings.backgroundPlaybackEnabled
+    override fun isKeepLinksInBrowser(): Boolean = _uiState.value.settings.keepLinksInBrowser
+    override fun isHideOpenInAppBanners(): Boolean = _uiState.value.settings.hideOpenInAppBanners
+    override fun isUserscriptsEnabled(): Boolean = _uiState.value.settings.userscriptsEnabled
+    override fun isMobileDevToolsEnabled(): Boolean = _uiState.value.settings.mobileDevToolsEnabled
+
+    override fun onConsoleLog(tabId: String, entry: ConsoleLogEntry) {
+        if (!_uiState.value.settings.mobileDevToolsEnabled) return
+        devToolsStore.recordConsole(tabId, entry)
+    }
+
+    override fun onNetworkRequest(tabId: String, entry: NetworkLogEntry) {
+        if (!_uiState.value.settings.mobileDevToolsEnabled) return
+        devToolsStore.recordNetwork(tabId, entry)
+    }
+
+
+    // --- Wave 2: localized status messages (only used by opt-in Wave 2 features) ---
+    private fun appString(resId: Int, vararg args: Any): String = try {
+        getApplication<Application>().getString(resId, *args)
+    } catch (_: Throwable) {
+        ""
+    }
+
+    // --- Wave 2: tab groups, reordering, pinned tabs (only reachable while tabGroupsEnabled) ---
+    private fun updateTabsOrganized(transform: (List<TabState>) -> List<TabState>) {
+        if (!_uiState.value.settings.tabGroupsEnabled) return
+        _uiState.update { st -> st.copy(tabs = transform(st.tabs)) }
+        persist()
+    }
+
+    fun setTabPinned(tabId: String, pinned: Boolean) =
+        updateTabsOrganized { TabOrganizer.setPinned(it, tabId, pinned) }
+
+    fun moveTab(tabId: String, delta: Int) =
+        updateTabsOrganized { TabOrganizer.move(it, tabId, delta) }
+
+    fun assignTabGroup(tabId: String, groupName: String) =
+        updateTabsOrganized { TabOrganizer.assignGroup(it, tabId, groupName) }
+
+    fun renameTabGroup(oldName: String, newName: String) =
+        updateTabsOrganized { TabOrganizer.renameGroup(it, oldName, newName) }
+
+    fun ungroupTabs(groupName: String) =
+        updateTabsOrganized { TabOrganizer.ungroup(it, groupName) }
+
+    // --- Wave 2: one-tap in-place page translation (only while pageTranslateEnabled) ---
+    private var translatingTabId: String? = null
+
+    fun togglePageTranslation() {
+        val st = _uiState.value
+        if (!st.settings.pageTranslateEnabled) return
+        val tab = st.activeTab ?: return
+        if (tab.incognito || tab.isGhost) {
+            _uiState.update { it.copy(statusMessage = appString(R.string.translate_blocked_private)) }
+            return
+        }
+        if (!PageTranslator.canTranslateTab(tab.url, tab.incognito, tab.isGhost)) return
+        if (translatingTabId == tab.id) return
+        translatingTabId = tab.id
+        webPool.evaluateJsForResult(tab.id, PageTranslator.COLLECT_OR_RESTORE_JS) { raw ->
+            when (val res = PageTranslator.parseCollectResult(raw)) {
+                is PageTranslator.CollectResult.Restored -> {
+                    translatingTabId = null
+                    _uiState.update { it.copy(statusMessage = appString(R.string.translate_restored)) }
+                }
+                is PageTranslator.CollectResult.Collected -> {
+                    if (res.texts.none { it.isNotBlank() }) {
+                        translatingTabId = null
+                        webPool.runJsOnTab(tab.id, PageTranslator.CLEAR_JS)
+                        return@evaluateJsForResult
+                    }
+                    _uiState.update { it.copy(statusMessage = appString(R.string.translate_in_progress)) }
+                    val target = SupportedLanguages.translateTarget(st.settings.translateTargetLang)
+                    viewModelScope.launch {
+                        val translated = withContext(Dispatchers.IO) { PageTranslator.translateAll(res.texts, target) }
+                        translatingTabId = null
+                        if (translated == null) {
+                            webPool.runJsOnTab(tab.id, PageTranslator.CLEAR_JS)
+                            _uiState.update { it.copy(statusMessage = appString(R.string.translate_failed)) }
+                        } else {
+                            webPool.runJsOnTab(tab.id, PageTranslator.buildApplyJs(translated))
+                            _uiState.update { it.copy(statusMessage = appString(R.string.translate_done)) }
+                        }
+                    }
+                }
+                else -> translatingTabId = null
+            }
+        }
+    }
+
+    // --- Wave 2: account-free export / import (on demand only) ---
+    fun exportBookmarksHtmlText(): String = BackupPortability.exportBookmarksHtml(_uiState.value.bookmarks)
+
+    fun exportBackupJsonText(): String =
+        BackupPortability.exportBackupJson(_uiState.value.bookmarks, _uiState.value.settings)
+
+    /** Returns a localized result message for the caller to show. */
+    fun importBackupBytes(bytes: ByteArray?, applySettings: Boolean = true): String {
+        return when (val res = BackupPortability.importBytes(bytes)) {
+            is BackupImportResult.Failure -> appString(
+                when (res.reason) {
+                    BackupImportResult.Reason.TOO_LARGE -> R.string.backup_import_too_large
+                    else -> R.string.backup_import_invalid
+                }
+            )
+            is BackupImportResult.Success -> {
+                val (merged, added) = BackupPortability.mergeBookmarks(_uiState.value.bookmarks, res.bookmarks)
+                _uiState.update { it.copy(bookmarks = merged) }
+                val newSettings = res.settings
+                if (applySettings && newSettings != null) {
+                    updateSettings(newSettings, quiet = true)
+                } else {
+                    persist()
+                }
+                appString(R.string.backup_import_done, added, res.rejected)
+            }
+        }
+    }
+
+    // --- Wave 2: per-site controls (only while perSiteControlsEnabled) ---
+    fun activeSiteHost(): String = SiteControls.hostOf(_uiState.value.activeTab?.url)
+
+    private fun updateSiteRules(transform: (SiteControlRules) -> SiteControlRules, reloadActive: Boolean) {
+        val st = _uiState.value
+        if (!st.settings.perSiteControlsEnabled) return
+        val next = transform(siteControlRules())
+        _uiState.update {
+            it.copy(
+                jsDisabledDomains = next.jsDisabledDomains,
+                autoplayBlockedDomains = next.autoplayBlockedDomains,
+                autoplayAllowedDomains = next.autoplayAllowedDomains,
+                notificationsAllowedDomains = next.notificationsAllowedDomains,
+                notificationsBlockedDomains = next.notificationsBlockedDomains
+            )
+        }
+        persist()
+        webPool.reapplySiteControls(reloadAll = false)
+        if (reloadActive) st.activeTab?.let { webPool.reload(it.id) }
+    }
+
+    fun setSiteJavascript(host: String, choice: SiteChoice) =
+        updateSiteRules({ SiteControls.withJs(it, host, choice) }, reloadActive = true)
+
+    fun setSiteAutoplay(host: String, choice: SiteChoice) =
+        updateSiteRules({ SiteControls.withAutoplay(it, host, choice) }, reloadActive = true)
+
+    fun setSiteNotifications(host: String, choice: SiteChoice) =
+        updateSiteRules({ SiteControls.withNotifications(it, host, choice) }, reloadActive = true)
+
+    fun resetSiteControls(host: String) =
+        updateSiteRules({ SiteControls.resetHost(it, host) }, reloadActive = true)
+
+    // --- Wave 3: Cookie-aware media saver & Reader Mode polish ---
+    fun scanActiveTabMedia() {
+        val st = _uiState.value
+        if (!st.settings.mediaSaverEnabled) return
+        val tab = st.activeTab ?: return
+        if (!MediaSaver.isDownloadableMediaUrl(tab.url)) {
+            _uiState.update { it.copy(detectedMedia = emptyList(), scanningMedia = false) }
+            return
+        }
+        _uiState.update { it.copy(scanningMedia = true) }
+        webPool.evaluateJsForResult(tab.id, MediaSaver.COLLECT_MEDIA_JS) { raw ->
+            val items = MediaSaver.parseMediaList(raw)
+            _uiState.update { it.copy(detectedMedia = items, scanningMedia = false) }
+        }
+    }
+
+    fun saveMediaItem(item: MediaItem) {
+        val st = _uiState.value
+        if (!st.settings.mediaSaverEnabled) return
+        val tab = st.activeTab
+        val ua = tab?.let { webPool.getUserAgent(it.id) }
+        val result = MediaSaver.enqueueDownload(getApplication(), item, tab?.url, ua)
+        if (result == null) {
+            _uiState.update { it.copy(statusMessage = appString(R.string.media_save_failed)) }
+        } else {
+            val (dlId, filename) = result
+            val entry = DownloadEntry(downloadManagerId = dlId, filename = filename, url = item.url, ephemeral = tab?.incognito == true)
+            _uiState.update { cur ->
+                cur.copy(
+                    downloads = (listOf(entry) + cur.downloads).take(DownloadHistory.MAX),
+                    statusMessage = appString(R.string.media_save_started, filename)
+                )
+            }
+            persist()
+        }
+    }
+
+    fun setReaderTheme(theme: String) {
+        val safe = ReaderMode.sanitizeTheme(theme)
+        updateSettings(_uiState.value.settings.copy(readerTheme = safe))
+    }
+
+    fun setReaderFontSize(sizeSp: Int) {
+        val safe = ReaderMode.sanitizeFontSize(sizeSp)
+        updateSettings(_uiState.value.settings.copy(readerFontSizeSp = safe))
+    }
+
+    // --- Wave 3: Multiple browser profiles (isolated storage namespaces) ---
+    fun createProfile(name: String) {
+        if (!_uiState.value.settings.multiProfilesEnabled) return
+        val created = profileManager.createProfile(name)
+        _uiState.update {
+            it.copy(
+                profiles = profileManager.list(),
+                statusMessage = appString(R.string.profile_created, created.name)
+            )
+        }
+    }
+
+    fun switchProfile(profileId: String) {
+        if (!_uiState.value.settings.multiProfilesEnabled) return
+        if (profileId == _uiState.value.activeProfileId) return
+        persist()
+        val targetId = profileManager.setActiveProfile(profileId)
+        store = BrowserStore(getApplication<Application>(), targetId)
+        val loaded = store.load()
+        val keptSettings = loaded.settings.copy(multiProfilesEnabled = true)
+        adBlock.replaceDisabledDomains(loaded.adblockDisabledDomains)
+        _uiState.update { cur ->
+            cur.copy(
+                settings = keptSettings,
+                bookmarks = loaded.bookmarks,
+                history = loaded.history,
+                downloads = loaded.downloads,
+                speedDial = loaded.speedDial,
+                forceDarkDomains = loaded.forceDarkDomains,
+                webrtcAllowedDomains = loaded.webrtcAllowedDomains,
+                siteZoom = loaded.siteZoom,
+                jsDisabledDomains = loaded.jsDisabledDomains,
+                autoplayBlockedDomains = loaded.autoplayBlockedDomains,
+                autoplayAllowedDomains = loaded.autoplayAllowedDomains,
+                notificationsAllowedDomains = loaded.notificationsAllowedDomains,
+                notificationsBlockedDomains = loaded.notificationsBlockedDomains,
+                profiles = profileManager.list(),
+                activeProfileId = targetId,
+                statusMessage = appString(
+                    R.string.profile_switched,
+                    profileManager.list().find { it.id == targetId }?.name ?: ProfileManager.DEFAULT_NAME
+                )
+            )
+        }
+    }
+
+    fun renameProfile(profileId: String, newName: String) {
+        if (!_uiState.value.settings.multiProfilesEnabled) return
+        val updated = profileManager.renameProfile(profileId, newName)
+        _uiState.update { it.copy(profiles = updated) }
+    }
+
+    fun deleteProfile(profileId: String) {
+        if (!_uiState.value.settings.multiProfilesEnabled || profileId == ProfileManager.DEFAULT_ID) return
+        val wasActive = profileId == _uiState.value.activeProfileId
+        val (nextActive, updated) = profileManager.deleteProfile(profileId)
+        if (wasActive) {
+            store = BrowserStore(getApplication<Application>(), nextActive)
+            val loaded = store.load()
+            adBlock.replaceDisabledDomains(loaded.adblockDisabledDomains)
+            _uiState.update { cur ->
+                cur.copy(
+                    settings = loaded.settings.copy(multiProfilesEnabled = true),
+                    bookmarks = loaded.bookmarks,
+                    history = loaded.history,
+                    downloads = loaded.downloads,
+                    speedDial = loaded.speedDial,
+                    forceDarkDomains = loaded.forceDarkDomains,
+                    webrtcAllowedDomains = loaded.webrtcAllowedDomains,
+                    siteZoom = loaded.siteZoom,
+                    jsDisabledDomains = loaded.jsDisabledDomains,
+                    autoplayBlockedDomains = loaded.autoplayBlockedDomains,
+                    autoplayAllowedDomains = loaded.autoplayAllowedDomains,
+                    notificationsAllowedDomains = loaded.notificationsAllowedDomains,
+                    notificationsBlockedDomains = loaded.notificationsBlockedDomains,
+                    profiles = updated,
+                    activeProfileId = nextActive,
+                    statusMessage = appString(R.string.profile_deleted)
+                )
+            }
+        } else {
+            _uiState.update { it.copy(profiles = updated, statusMessage = appString(R.string.profile_deleted)) }
+        }
+    }
+
+    // --- Wave 3: Lightweight mobile DevTools ---
+    fun refreshDevTools() {
+        val st = _uiState.value
+        if (!st.settings.mobileDevToolsEnabled) return
+        val tab = st.activeTab ?: return
+        _uiState.update {
+            it.copy(
+                devToolsConsole = devToolsStore.consoleLogs(tab.id),
+                devToolsNetwork = devToolsStore.networkLogs(tab.id)
+            )
+        }
+        webPool.evaluateJsForResult(tab.id, MobileDevToolsStore.COLLECT_PAGE_INFO_JS) { raw ->
+            _uiState.update { it.copy(devToolsPageInfo = MobileDevToolsStore.parsePageInfo(raw)) }
+        }
+    }
+
+    fun clearDevToolsLogs() {
+        val tabId = _uiState.value.activeTab?.id
+        if (tabId != null) devToolsStore.clearTab(tabId) else devToolsStore.clearAll()
+        _uiState.update { it.copy(devToolsConsole = emptyList(), devToolsNetwork = emptyList()) }
+    }
+
+    fun clearActiveTabLocalStorage() {
+        val st = _uiState.value
+        if (!st.settings.mobileDevToolsEnabled) return
+        val tab = st.activeTab ?: return
+        webPool.evaluateJsForResult(tab.id, MobileDevToolsStore.CLEAR_LOCAL_STORAGE_JS) {
+            refreshDevTools()
+            _uiState.update { it.copy(statusMessage = appString(R.string.devtools_storage_cleared)) }
+        }
+    }
 
     private fun persist() {
         val st = _uiState.value
@@ -1861,9 +2312,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 webrtcAllowedDomains = st.webrtcAllowedDomains,
                 siteZoom = st.siteZoom,
                 speedDial = st.speedDial,
-                savedTabs = normalTabs.map { SavedTab(it.url, it.title, it.pinned, it.groupId) },
+                savedTabs = normalTabs.map { SavedTab(it.url, it.title, it.pinned, it.groupId, (it.groupName as String?) ?: "") },
                 activeTabIndex = activeIdx,
-                downloads = DownloadHistory.forPersist(st.downloads)
+                downloads = DownloadHistory.forPersist(st.downloads),
+                jsDisabledDomains = st.jsDisabledDomains,
+                autoplayBlockedDomains = st.autoplayBlockedDomains,
+                autoplayAllowedDomains = st.autoplayAllowedDomains,
+                notificationsAllowedDomains = st.notificationsAllowedDomains,
+                notificationsBlockedDomains = st.notificationsBlockedDomains
             )
         )
     }

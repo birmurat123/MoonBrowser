@@ -22,6 +22,8 @@ data class TabState(
     val pinned: Boolean = false,
     val muted: Boolean = false,
     val groupId: String? = null,
+    /** Wave 2 opt-in named tab group ("" = none). */
+    val groupName: String = "",
     val lastActiveMs: Long = System.currentTimeMillis()
 )
 
@@ -35,7 +37,8 @@ data class ClosedTab(
     val url: String,
     val title: String,
     val pinned: Boolean = false,
-    val groupId: String? = null
+    val groupId: String? = null,
+    val groupName: String = ""
 )
 
 data class SpeedDialItem(
@@ -120,14 +123,34 @@ data class BrowserSettings(
     val defaultBrowserPromptDismissed: Boolean = false,
     val skippedUpdateVersion: String = "",
     val highContrast: Boolean = false,
-    val v11Migrated: Boolean = true
+    val v11Migrated: Boolean = true,
+    // Wave 1 opt-in features (all OFF by default)
+    val backgroundPlaybackEnabled: Boolean = false,
+    val keepLinksInBrowser: Boolean = false,
+    val hideOpenInAppBanners: Boolean = false,
+    val bottomToolbarEnabled: Boolean = false,
+    val toolbarButtons: List<String> = com.moonbrowser.android.ui.ToolbarConfig.DEFAULT,
+    // Wave 2 opt-in features (all OFF by default)
+    val tabGroupsEnabled: Boolean = false,
+    val pageTranslateEnabled: Boolean = false,
+    val perSiteControlsEnabled: Boolean = false,
+    val blockSiteNotificationsByDefault: Boolean = false,
+    // Wave 3 opt-in features (all OFF by default)
+    val userscriptsEnabled: Boolean = false,
+    val mediaSaverEnabled: Boolean = false,
+    val readerTheme: String = "dark",
+    val readerFontSizeSp: Int = 18,
+    val multiProfilesEnabled: Boolean = false,
+    val mobileDevToolsEnabled: Boolean = false
 )
 
 data class SavedTab(
     val url: String,
     val title: String,
     val pinned: Boolean = false,
-    val groupId: String? = null
+    val groupId: String? = null,
+    @SerializedName("groupName")
+    val groupName: String = ""
 )
 
 data class PersistedBrowserState(
@@ -141,7 +164,13 @@ data class PersistedBrowserState(
     val speedDial: List<SpeedDialItem> = SpeedDialItem.defaults(),
     val savedTabs: List<SavedTab> = emptyList(),
     val activeTabIndex: Int = 0,
-    val downloads: List<DownloadEntry> = emptyList()
+    val downloads: List<DownloadEntry> = emptyList(),
+    // Wave 2 per-site controls (empty by default)
+    val jsDisabledDomains: Set<String> = emptySet(),
+    val autoplayBlockedDomains: Set<String> = emptySet(),
+    val autoplayAllowedDomains: Set<String> = emptySet(),
+    val notificationsAllowedDomains: Set<String> = emptySet(),
+    val notificationsBlockedDomains: Set<String> = emptySet()
 )
 
 // --- Cross-Platform .moonvault Schema (100% compatible with Windows MoonBrowser) ---

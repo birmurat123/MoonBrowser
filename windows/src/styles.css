@@ -270,6 +270,14 @@ body.vertical-tabs #vertical-title-brand {
   padding-top: 5px;
 }
 #tabs-list::-webkit-scrollbar { display: none; }
+/* Fade the edge where more tabs are hidden */
+#tabs-list { --fade-l: 0px; --fade-r: 0px; }
+#tabs-list.more-left { --fade-l: 22px; }
+#tabs-list.more-right { --fade-r: 22px; }
+#tabs-list.more-left, #tabs-list.more-right {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-l), #000 calc(100% - var(--fade-r)), transparent);
+}
 
 .group-pill {
   height: 22px;

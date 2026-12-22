@@ -41,6 +41,7 @@ class BrowserStore internal constructor(
                         if (parsed.settings.readerFontSizeSp == 0) com.moonbrowser.android.web.ReaderMode.DEFAULT_FONT_SP
                         else parsed.settings.readerFontSizeSp
                     ),
+                    siteZoomLevels = com.moonbrowser.android.web.SiteControls.sanitizeZoomLevels(parsed.settings.siteZoomLevels),
                     onboardingCompleted = if (raw.contains("\"onboardingCompleted\"")) {
                         parsed.settings.onboardingCompleted
                     } else {

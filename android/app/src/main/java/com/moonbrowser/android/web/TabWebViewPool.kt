@@ -25,6 +25,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -630,8 +631,13 @@ class TabWebViewPool(
                     view?.canGoForward() ?: false
                 )
                 val host = AdBlockEngine.extractHost(u)
+                val siteRulesForZoom = callbacks.siteControlRules()
                 if (host.isNotEmpty()) {
-                    view?.settings?.textZoom = callbacks.getZoomForHost(host)
+                    view?.settings?.textZoom = if (siteRulesForZoom.enabled) {
+                        SiteControls.zoomForHost(host, siteRulesForZoom)
+                    } else {
+                        callbacks.getZoomForHost(host)
+                    }
                     if (callbacks.isForceDarkForHost(host)) {
                         view?.evaluateJavascript(BrowserScripts.buildForceDarkJs(true), null)
                     }
@@ -703,6 +709,21 @@ class TabWebViewPool(
                     return emptyBlockedResponse()
                 }
                 return null
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame != true) return
+                val failedUrl = request.url?.toString().orEmpty()
+                val code = error?.errorCode ?: WebViewClient.ERROR_UNKNOWN
+                if (!OfflineErrorPage.shouldShowCustomErrorPage(code, failedUrl)) return
+                val desc = error?.description?.toString().orEmpty().ifBlank { "Network error" }
+                val html = OfflineErrorPage.buildHtml(failedUrl, desc, code)
+                view?.loadDataWithBaseURL(failedUrl, html, "text/html", "UTF-8", failedUrl)
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -901,23 +922,27 @@ class TabWebViewPool(
     @SuppressLint("SetJavaScriptEnabled")
     private fun applySiteControls(s: android.webkit.WebSettings, pageUrl: String) {
         val rules = callbacks.siteControlRules()
+        val host = SiteControls.hostOf(pageUrl)
         if (!rules.enabled) {
             // Feature switched OFF after a per-site block: restore the normal defaults.
             try {
                 if (!s.javaScriptEnabled) s.javaScriptEnabled = true
                 val g = callbacks.isAutoplayBlocked()
                 if (s.mediaPlaybackRequiresUserGesture != g) s.mediaPlaybackRequiresUserGesture = g
+                val fallbackZoom = if (host.isNotEmpty()) callbacks.getZoomForHost(host) else SiteControls.DEFAULT_ZOOM
+                if (s.textZoom != fallbackZoom) s.textZoom = fallbackZoom
             } catch (_: Throwable) {
             }
             return
         }
-        val host = SiteControls.hostOf(pageUrl)
         if (host.isEmpty()) return
         try {
             val js = SiteControls.jsEnabled(host, rules)
             if (s.javaScriptEnabled != js) s.javaScriptEnabled = js
             val gesture = SiteControls.autoplayRequiresGesture(host, callbacks.isAutoplayBlocked(), rules)
             if (s.mediaPlaybackRequiresUserGesture != gesture) s.mediaPlaybackRequiresUserGesture = gesture
+            val zoom = SiteControls.zoomForHost(host, rules)
+            if (s.textZoom != zoom) s.textZoom = zoom
         } catch (_: Throwable) {
         }
     }
@@ -1091,4 +1116,69 @@ class TabWebViewPool(
 
     private fun emptyBlockedResponse(): WebResourceResponse =
         WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+}
+
+
+/**
+ * High-contrast dark-mode offline/network error page for main-frame load failures.
+ * Prevents unreadable dark text on dark backgrounds when the device is offline.
+ */
+object OfflineErrorPage {
+    fun shouldShowCustomErrorPage(errorCode: Int, url: String?): Boolean {
+        val u = url?.trim().orEmpty()
+        if (u.isEmpty()) return false
+        val lower = u.lowercase()
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+        // Skip unsupported scheme errors (handled by external intent / LinkGuard)
+        if (errorCode == WebViewClient.ERROR_UNSUPPORTED_SCHEME) return false
+        return true
+    }
+
+    fun escapeHtml(text: String): String = buildString(text.length) {
+        for (ch in text) {
+            when (ch) {
+                '&' -> append("&amp;")
+                '<' -> append("&lt;")
+                '>' -> append("&gt;")
+                '"' -> append("&quot;")
+                '\'' -> append("&#39;")
+                else -> append(ch)
+            }
+        }
+    }
+
+    fun buildHtml(failedUrl: String, errorDescription: String, errorCode: Int): String {
+        val host = SiteControls.hostOf(failedUrl).ifEmpty { failedUrl }
+        val safeHost = escapeHtml(host)
+        val safeUrl = escapeHtml(failedUrl)
+        val safeDesc = escapeHtml(errorDescription.ifBlank { "Unable to reach this page" })
+        return """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Page unavailable</title>
+<style>
+  html,body{margin:0;padding:0;min-height:100vh;background:#121318;color:#EAECEF;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;align-items:center;justify-content:center;}
+  .card{max-width:420px;width:calc(100% - 40px);padding:24px;border-radius:16px;background:#1B1D26;border:1px solid #2D3142;box-sizing:border-box;}
+  h1{margin:0 0 8px 0;font-size:20px;font-weight:700;color:#EAECEF;}
+  .host{font-size:14px;font-weight:600;color:#A8B3FF;word-break:break-all;margin-bottom:10px;}
+  .desc{font-size:13px;line-height:1.5;color:#B8BECB;margin:0 0 18px 0;word-break:break-word;}
+  .code{font-size:11px;color:#8890A4;margin-bottom:16px;}
+  button{width:100%;padding:12px 16px;border:0;border-radius:10px;background:#7C8CFF;color:#0E1016;font-size:14px;font-weight:700;cursor:pointer;}
+  button:active{opacity:0.85;}
+</style>
+</head>
+<body>
+  <main class="card">
+    <h1>Page unavailable</h1>
+    <div class="host">$safeHost</div>
+    <p class="desc">$safeDesc</p>
+    <div class="code">Error $errorCode · $safeUrl</div>
+    <button type="button" onclick="window.location.reload()">Retry</button>
+  </main>
+</body>
+</html>"""
+    }
 }

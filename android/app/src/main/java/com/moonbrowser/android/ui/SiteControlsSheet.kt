@@ -36,9 +36,11 @@ fun SiteControlsSheet(
     javascript: SiteChoice,
     autoplay: SiteChoice,
     autoplayBlockedGlobally: Boolean,
+    zoomPercent: Int = 100,
     onNotifications: (SiteChoice) -> Unit,
     onJavascript: (SiteChoice) -> Unit,
     onAutoplay: (SiteChoice) -> Unit,
+    onZoomChange: (Int) -> Unit = {},
     onReset: () -> Unit,
     onOpenShields: () -> Unit,
 ) {
@@ -76,6 +78,10 @@ fun SiteControlsSheet(
             choice = autoplay,
             onChoice = onAutoplay
         )
+        SiteZoomRow(
+            zoomPercent = zoomPercent,
+            onZoomChange = onZoomChange
+        )
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             TextButton(onClick = onReset) { Text(stringResource(R.string.site_controls_reset)) }
@@ -112,4 +118,45 @@ private fun SiteControlRow(
         Spacer(Modifier.width(0.dp))
     }
     MaterialTheme.colorScheme
+}
+
+@Composable
+private fun SiteZoomRow(
+    zoomPercent: Int,
+    onZoomChange: (Int) -> Unit,
+) {
+    val clamped = com.moonbrowser.android.web.SiteControls.clampZoom(zoomPercent)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            stringResource(R.string.site_controls_zoom),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = { onZoomChange((clamped - com.moonbrowser.android.web.SiteControls.ZOOM_STEP).coerceAtLeast(com.moonbrowser.android.web.SiteControls.MIN_ZOOM)) },
+                enabled = clamped > com.moonbrowser.android.web.SiteControls.MIN_ZOOM
+            ) {
+                Text("−", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                "${clamped}%",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+            androidx.compose.material3.OutlinedButton(
+                onClick = { onZoomChange((clamped + com.moonbrowser.android.web.SiteControls.ZOOM_STEP).coerceAtMost(com.moonbrowser.android.web.SiteControls.MAX_ZOOM)) },
+                enabled = clamped < com.moonbrowser.android.web.SiteControls.MAX_ZOOM
+            ) {
+                Text("+", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
 }

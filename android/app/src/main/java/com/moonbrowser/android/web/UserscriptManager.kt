@@ -5,7 +5,12 @@ import com.google.gson.GsonBuilder
 import com.google.gson.annotations.SerializedName
 import com.google.gson.reflect.TypeToken
 import java.io.File
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
+import java.nio.charset.StandardCharsets
 import java.util.UUID
 
 data class UserscriptMeta(
@@ -18,6 +23,13 @@ data class UserscriptMeta(
     @SerializedName("runAt") val runAt: String = "document-end",
     @SerializedName("enabled") val enabled: Boolean = true,
     @SerializedName("filename") val filename: String = ""
+)
+
+data class UserscriptPreset(
+    val id: String,
+    val name: String,
+    val description: String,
+    val source: String
 )
 
 data class ParsedUserscriptHeader(
@@ -166,6 +178,24 @@ class UserscriptManager(private val baseDir: File) {
         scripts.toList()
     }
 
+    fun installPreset(presetId: String): UserscriptMeta {
+        val preset = PRESETS.firstOrNull { it.id == presetId }
+            ?: throw IllegalArgumentException("Unknown preset: $presetId")
+        val existing = synchronized(lock) {
+            scripts.firstOrNull { it.name.equals(preset.name, ignoreCase = true) }
+        }
+        if (existing != null) return existing
+        return saveScript(preset.source, preset.id)
+    }
+
+    fun removePreset(presetId: String): List<UserscriptMeta> {
+        val preset = PRESETS.firstOrNull { it.id == presetId } ?: return list()
+        val id = synchronized(lock) {
+            scripts.firstOrNull { it.name.equals(preset.name, ignoreCase = true) }?.id
+        } ?: return list()
+        return deleteScript(id)
+    }
+
     /** Returns IIFE-wrapped scripts matching url; always empty when disabled, in Private/Ghost tabs, or on non-http(s) URLs. */
     fun scriptsForUrl(url: String, isGhostOrPrivate: Boolean, globallyEnabled: Boolean = true): List<String> {
         if (!globallyEnabled || isGhostOrPrivate) return emptyList()
@@ -190,6 +220,142 @@ class UserscriptManager(private val baseDir: File) {
 
     companion object {
         private val quoteGson = Gson()
+        const val MAX_URL_SCRIPT_BYTES = 256 * 1024
+
+        val PRESETS: List<UserscriptPreset> = listOf(
+            UserscriptPreset(
+                id = "preset-shorts-redirect",
+                name = "Redirect Shorts to Watch",
+                description = "Opens vertical short video links in the standard video player.",
+                source = """
+// ==UserScript==
+// @name Redirect Shorts to Watch
+// @version 1.0
+// @description Redirects /shorts/ URLs to /watch?v= player.
+// @match *://*.youtube.com/shorts/*
+// @match *://youtube.com/shorts/*
+// ==/UserScript==
+(function() {
+  var m = location.pathname.match(/^\/shorts\/([A-Za-z0-9_-]+)/);
+  if (m && m[1]) {
+    location.replace('/watch?v=' + encodeURIComponent(m[1]));
+  }
+})();
+                """.trimIndent()
+            ),
+            UserscriptPreset(
+                id = "preset-enable-copy",
+                name = "Enable Text Selection & Copy",
+                description = "Restores text selection and copy on pages that block them.",
+                source = """
+// ==UserScript==
+// @name Enable Text Selection & Copy
+// @version 1.0
+// @description Re-enables text selection, copy, and context menu.
+// @match *://*/*
+// ==/UserScript==
+(function() {
+  var st = document.createElement('style');
+  st.textContent = '* { -webkit-user-select: text !important; user-select: text !important; }';
+  (document.head || document.documentElement).appendChild(st);
+  ['copy', 'cut', 'selectstart', 'contextmenu'].forEach(function(ev) {
+    document.addEventListener(ev, function(e) { e.stopPropagation(); }, true);
+  });
+})();
+                """.trimIndent()
+            ),
+            UserscriptPreset(
+                id = "preset-expand-comments",
+                name = "Auto-Expand Long Comments",
+                description = "Automatically expands truncated 'Read more' comment blocks.",
+                source = """
+// ==UserScript==
+// @name Auto-Expand Long Comments
+// @version 1.0
+// @description Clicks visible Read more / Show more buttons in comment sections.
+// @match *://*/*
+// ==/UserScript==
+(function() {
+  function expand() {
+    var btns = document.querySelectorAll('button, a[role="button"]');
+    var count = 0;
+    for (var i = 0; i < btns.length && count < 15; i++) {
+      var t = (btns[i].textContent || '').trim().toLowerCase();
+      if (t === 'read more' || t === 'show more' || t === 'more replies') {
+        btns[i].click();
+        count++;
+      }
+    }
+  }
+  setTimeout(expand, 1200);
+})();
+                """.trimIndent()
+            ),
+            UserscriptPreset(
+                id = "preset-clean-reader",
+                name = "Clean Reader Typography",
+                description = "Improves line spacing and readable width inside article elements.",
+                source = """
+// ==UserScript==
+// @name Clean Reader Typography
+// @version 1.0
+// @description Comfortable line-height and paragraph spacing for articles.
+// @match *://*/*
+// ==/UserScript==
+(function() {
+  var st = document.createElement('style');
+  st.textContent = 'article p, main article p { line-height: 1.7 !important; letter-spacing: 0.01em; max-width: 68ch; }';
+  (document.head || document.documentElement).appendChild(st);
+})();
+                """.trimIndent()
+            )
+        )
+
+        /** Strict HTTPS-only validation for remote .user.js URL installs. */
+        fun isValidInstallUrl(url: String?): Boolean {
+            val u = url?.trim().orEmpty()
+            if (u.isEmpty() || u.length > 2048 || u.any { it.isWhitespace() || it.isISOControl() }) return false
+            if (!u.startsWith("https://", ignoreCase = true)) return false
+            val uri = try { URI(u) } catch (_: Exception) { return false }
+            val scheme = uri.scheme?.lowercase() ?: return false
+            return scheme == "https" && !uri.host.isNullOrBlank()
+        }
+
+        /** Downloads a userscript over HTTPS only, enforcing the 256 KB size cap. */
+        fun fetchScriptFromUrl(url: String): String {
+            val trimmed = url.trim()
+            require(isValidInstallUrl(trimmed)) { "Only https:// URLs are allowed for userscript install" }
+            val conn = (URL(trimmed).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = 10_000
+                instanceFollowRedirects = true
+                setRequestProperty("Accept", "application/javascript, text/javascript, text/plain, */*")
+            }
+            try {
+                val code = conn.responseCode
+                if (code !in 200..299) throw IOException("Server returned HTTP $code")
+                val finalUrl = conn.url?.toString()
+                if (!isValidInstallUrl(finalUrl)) throw IOException("Redirected to non-HTTPS URL")
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(4096)
+                conn.inputStream.use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        if (out.size() + n > MAX_URL_SCRIPT_BYTES) {
+                            throw IllegalArgumentException("Userscript exceeds 256 KB limit")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                }
+                val text = out.toString(StandardCharsets.UTF_8.name()).trim()
+                require(text.isNotEmpty()) { "Downloaded userscript is empty" }
+                return text
+            } finally {
+                conn.disconnect()
+            }
+        }
 
         fun isInjectableUrl(url: String?): Boolean {
             val u = url?.trim().orEmpty()

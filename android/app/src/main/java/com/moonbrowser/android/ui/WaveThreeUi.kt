@@ -72,6 +72,9 @@ fun WaveThreeSettingsSection(
     onGetUserscriptSource: (String) -> String?,
     onToggleUserscript: (String, Boolean) -> Unit,
     onDeleteUserscript: (String) -> Unit,
+    onInstallUserscriptFromUrl: (String) -> Unit = {},
+    onInstallPreset: (String) -> Unit = {},
+    onRemovePreset: (String) -> Unit = {},
     onCreateProfile: (String) -> Unit,
     onSwitchProfile: (String) -> Unit,
     onRenameProfile: (String, String) -> Unit,
@@ -98,6 +101,7 @@ fun WaveThreeSettingsSection(
     if (settings.userscriptsEnabled) {
         var draft by remember { mutableStateOf("") }
         var editingId by remember { mutableStateOf<String?>(null) }
+        var scriptUrl by remember { mutableStateOf("") }
 
         Column(
             modifier = Modifier
@@ -170,6 +174,69 @@ fun WaveThreeSettingsSection(
                 if (editingId != null) {
                     OutlinedButton(onClick = { editingId = null; draft = "" }) {
                         Text(stringResource(R.string.action_cancel), fontSize = 12.sp)
+                    }
+                }
+            }
+
+            HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
+            Text(
+                stringResource(R.string.userscript_install_url_title),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MoonMuted
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = scriptUrl,
+                    onValueChange = { scriptUrl = it },
+                    placeholder = { Text("https://.../script.user.js", fontSize = 12.sp) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        val u = scriptUrl.trim()
+                        if (u.isNotEmpty()) {
+                            onInstallUserscriptFromUrl(u)
+                            scriptUrl = ""
+                        }
+                    },
+                    enabled = com.moonbrowser.android.web.UserscriptManager.isValidInstallUrl(scriptUrl)
+                ) {
+                    Text(stringResource(R.string.userscript_install_url_btn), fontSize = 12.sp, maxLines = 1)
+                }
+            }
+
+            HorizontalDivider(color = cs.outline.copy(alpha = 0.5f))
+            Text(
+                stringResource(R.string.userscript_presets_title),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MoonMuted
+            )
+            com.moonbrowser.android.web.UserscriptManager.PRESETS.forEach { preset ->
+                val installed = userscripts.any { it.name.equals(preset.name, ignoreCase = true) }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(preset.name, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(preset.description, fontSize = 11.sp, color = MoonMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    if (installed) {
+                        OutlinedButton(onClick = { onRemovePreset(preset.id) }) {
+                            Text(stringResource(R.string.userscript_preset_remove), fontSize = 12.sp)
+                        }
+                    } else {
+                        Button(onClick = { onInstallPreset(preset.id) }) {
+                            Text(stringResource(R.string.userscript_preset_install), fontSize = 12.sp)
+                        }
                     }
                 }
             }

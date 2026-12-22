@@ -862,9 +862,11 @@ fun BrowserScreen(
                         javascript = SiteControls.jsChoice(host, rules),
                         autoplay = SiteControls.autoplayChoice(host, rules),
                         autoplayBlockedGlobally = state.settings.blockAutoplaySound,
+                        zoomPercent = SiteControls.zoomForHost(host, rules),
                         onNotifications = { vm.setSiteNotifications(host, it) },
                         onJavascript = { vm.setSiteJavascript(host, it) },
                         onAutoplay = { vm.setSiteAutoplay(host, it) },
+                        onZoomChange = { vm.setSiteZoomControl(host, it) },
                         onReset = { vm.resetSiteControls(host) },
                         onOpenShields = { activeSheet = ActiveSheet.SHIELDS }
                     )
@@ -1001,7 +1003,13 @@ fun BrowserScreen(
                     onCreateProfile = { vm.createProfile(it) },
                     onSwitchProfile = { vm.switchProfile(it) },
                     onRenameProfile = { id, name -> vm.renameProfile(id, name) },
-                    onDeleteProfile = { vm.deleteProfile(it) }
+                    onDeleteProfile = { vm.deleteProfile(it) },
+                    onInstallUserscriptFromUrl = { vm.installUserscriptFromUrl(it) },
+                    onInstallPreset = { vm.installUserscriptPreset(it) },
+                    onRemovePreset = { vm.removeUserscriptPreset(it) },
+                    onToggleLanSyncHost = { en, pin -> vm.toggleLanSyncHost(en, pin) },
+                    onLanSyncPull = { peer, pin -> vm.lanSyncPull(peer, pin) },
+                    onLanSyncPush = { peer, pin -> vm.lanSyncPush(peer, pin) }
                 )
                 ActiveSheet.MEDIA_SAVER -> MediaSaverSheet(
                     items = state.detectedMedia,
@@ -2526,7 +2534,13 @@ private fun SettingsSheet(
     onCreateProfile: (String) -> Unit = {},
     onSwitchProfile: (String) -> Unit = {},
     onRenameProfile: (String, String) -> Unit = { _, _ -> },
-    onDeleteProfile: (String) -> Unit = {}
+    onDeleteProfile: (String) -> Unit = {},
+    onInstallUserscriptFromUrl: (String) -> Unit = {},
+    onInstallPreset: (String) -> Unit = {},
+    onRemovePreset: (String) -> Unit = {},
+    onToggleLanSyncHost: (Boolean, String) -> Unit = { _, _ -> },
+    onLanSyncPull: (String, String) -> Unit = { _, _ -> },
+    onLanSyncPush: (String, String) -> Unit = { _, _ -> }
 ) {
     val cs = MaterialTheme.colorScheme
     val liveContext = LocalContext.current
@@ -2567,7 +2581,8 @@ private fun SettingsSheet(
     val showWaveOne = waveOneSettingsMatch(searchQuery)
     val showWaveTwo = waveTwoSettingsMatch(searchQuery)
     val showWaveThree = waveThreeSettingsMatch(searchQuery)
-    val anyMatches = showSetup || showAppearance || showPrivacy || showNetwork || showSearchSleep || showUpdates || showWaveOne || showWaveTwo || showWaveThree
+    val showWaveFour = waveFourSettingsMatch(searchQuery)
+    val anyMatches = showSetup || showAppearance || showPrivacy || showNetwork || showSearchSleep || showUpdates || showWaveOne || showWaveTwo || showWaveThree || showWaveFour
 
     Column(
         modifier = Modifier
@@ -2786,7 +2801,23 @@ private fun SettingsSheet(
             onCreateProfile = onCreateProfile,
             onSwitchProfile = onSwitchProfile,
             onRenameProfile = onRenameProfile,
-            onDeleteProfile = onDeleteProfile
+            onDeleteProfile = onDeleteProfile,
+            onInstallUserscriptFromUrl = onInstallUserscriptFromUrl,
+            onInstallPreset = onInstallPreset,
+            onRemovePreset = onRemovePreset
+        )
+
+        WaveFourSettingsSection(
+            query = searchQuery,
+            settings = state.settings,
+            isHosting = state.lanSyncHosting,
+            hostAddress = state.lanSyncHostAddress,
+            syncStatus = state.lanSyncStatus,
+            syncBusy = state.lanSyncBusy,
+            onLiveSettings = onLiveSettings,
+            onToggleHost = onToggleLanSyncHost,
+            onSyncPull = onLanSyncPull,
+            onSyncPush = onLanSyncPush
         )
 
         if (showUpdates) {

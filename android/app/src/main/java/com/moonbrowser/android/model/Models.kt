@@ -141,7 +141,10 @@ data class BrowserSettings(
     val readerTheme: String = "dark",
     val readerFontSizeSp: Int = 18,
     val multiProfilesEnabled: Boolean = false,
-    val mobileDevToolsEnabled: Boolean = false
+    val mobileDevToolsEnabled: Boolean = false,
+    // Wave 4 opt-in features (all OFF by default)
+    val lanSyncEnabled: Boolean = false,
+    val siteZoomLevels: Map<String, Int> = emptyMap()
 )
 
 data class SavedTab(

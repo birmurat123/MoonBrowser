@@ -1,0 +1,254 @@
+package com.moonbrowser.android
+
+import com.moonbrowser.android.model.Bookmark
+import com.moonbrowser.android.model.BrowserSettings
+import com.moonbrowser.android.model.SavedTab
+import com.moonbrowser.android.storage.BrowserStore
+import com.moonbrowser.android.sync.LanSyncManager
+import com.moonbrowser.android.sync.LanSyncPayload
+import com.moonbrowser.android.sync.LanSyncSettings
+import com.moonbrowser.android.web.OfflineErrorPage
+import com.moonbrowser.android.web.SiteControlRules
+import com.moonbrowser.android.web.SiteControls
+import com.moonbrowser.android.web.UserscriptManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.security.GeneralSecurityException
+
+class WaveFourFeaturesTest {
+
+    @Test
+    fun lanSyncDefaultsOffAndNullSafeJson() {
+        val dir = Files.createTempDirectory("mb-wave4-store").toFile()
+        try {
+            val fresh = BrowserSettings()
+            assertFalse(fresh.lanSyncEnabled)
+            assertTrue(fresh.siteZoomLevels.isEmpty())
+
+            // Legacy JSON missing lanSyncEnabled and with null siteZoomLevels
+            File(dir, "browser_state.json").writeText(
+                """{"settings":{"searchEngine":"google","siteZoomLevels":null,"v11Migrated":true}}"""
+            )
+            val loaded = BrowserStore(dir).load()
+            assertFalse(loaded.settings.lanSyncEnabled)
+            assertTrue(loaded.settings.siteZoomLevels.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun lanIpAllowlistRejectsPublicIps() {
+        // Allowed private LAN IPs
+        assertTrue(LanSyncManager.isPrivateLanHost("192.168.1.42"))
+        assertTrue(LanSyncManager.isPrivateLanHost("10.0.0.5"))
+        assertTrue(LanSyncManager.isPrivateLanHost("172.16.0.1"))
+        assertTrue(LanSyncManager.isPrivateLanHost("172.31.255.254"))
+        assertTrue(LanSyncManager.isPrivateLanHost("127.0.0.1"))
+
+        // Rejected public IPs, boundary violations, and hostnames
+        assertFalse(LanSyncManager.isPrivateLanHost("8.8.8.8"))
+        assertFalse(LanSyncManager.isPrivateLanHost("1.1.1.1"))
+        assertFalse(LanSyncManager.isPrivateLanHost("172.15.255.255"))
+        assertFalse(LanSyncManager.isPrivateLanHost("172.32.0.1"))
+        assertFalse(LanSyncManager.isPrivateLanHost("192.169.1.1"))
+        assertFalse(LanSyncManager.isPrivateLanHost("example.com"))
+        assertFalse(LanSyncManager.isPrivateLanHost(""))
+        assertFalse(LanSyncManager.isPrivateLanHost("999.168.1.1"))
+
+        assertEquals("192.168.1.20" to 48291, LanSyncManager.parsePeerAddress("192.168.1.20"))
+        assertEquals("10.0.0.2" to 50000, LanSyncManager.parsePeerAddress("10.0.0.2:50000"))
+        assertNull(LanSyncManager.parsePeerAddress("8.8.8.8:48291"))
+        assertNull(LanSyncManager.parsePeerAddress("192.168.1.20:80"))
+    }
+
+    @Test
+    fun aesGcmEncryptDecryptRoundTripAndWrongPinRejection() {
+        val payload = LanSyncPayload(
+            bookmarks = listOf(Bookmark("b1", "Example", "https://example.com", 100L)),
+            tabs = listOf(SavedTab("https://news.ycombinator.com", "HN", pinned = true, groupName = "Tech")),
+            settings = LanSyncSettings(searchEngine = "duckduckgo", themePreset = "nebula_teal", readerFontSizeSp = 20),
+            updatedAt = 123456789L
+        )
+        val encrypted = LanSyncManager.encryptPayload(payload, "7391-moon")
+        assertFalse(encrypted.contains("example.com"))
+
+        val decrypted = LanSyncManager.decryptPayload(encrypted, "7391-moon")
+        assertEquals(1, decrypted.bookmarks.size)
+        assertEquals("https://example.com", decrypted.bookmarks[0].url)
+        assertEquals("Tech", decrypted.tabs[0].groupName)
+        assertEquals("duckduckgo", decrypted.settings.searchEngine)
+
+        try {
+            LanSyncManager.decryptPayload(encrypted, "wrong-pin")
+            fail("Expected GeneralSecurityException for wrong PIN")
+        } catch (_: GeneralSecurityException) {
+            // expected
+        }
+    }
+
+    @Test
+    fun lanSyncMergeDedupesBookmarksAndTabs() {
+        val local = LanSyncPayload(
+            bookmarks = listOf(
+                Bookmark("b1", "Old Title", "https://example.com", 100L),
+                Bookmark("b2", "Local Only", "https://local.test", 150L)
+            ),
+            tabs = listOf(
+                SavedTab("https://example.com", "Example", pinned = false, groupName = "")
+            ),
+            settings = LanSyncSettings(searchEngine = "google"),
+            updatedAt = 1000L
+        )
+        val remote = LanSyncPayload(
+            bookmarks = listOf(
+                Bookmark("b1r", "Newer Title", "https://EXAMPLE.com", 200L),
+                Bookmark("b3", "Remote Only", "https://remote.test", 180L)
+            ),
+            tabs = listOf(
+                SavedTab("https://example.com", "Example", pinned = true, groupName = "Work"),
+                SavedTab("https://remote.test", "Remote", pinned = false, groupName = "")
+            ),
+            settings = LanSyncSettings(searchEngine = "startpage"),
+            updatedAt = 2000L
+        )
+        val merged = LanSyncManager.mergePayloads(local, remote)
+        assertEquals(3, merged.bookmarks.size)
+        assertEquals("Newer Title", merged.bookmarks.first { it.url.equals("https://example.com", true) }.title)
+        assertEquals(2, merged.tabs.size)
+        val mergedExampleTab = merged.tabs.first { it.url == "https://example.com" }
+        assertTrue(mergedExampleTab.pinned)
+        assertEquals("Work", mergedExampleTab.groupName)
+        assertEquals("startpage", merged.settings.searchEngine)
+    }
+
+    @Test
+    fun lanSyncLoopbackHostPullAndPushWork() {
+        val manager = LanSyncManager()
+        var hostState = LanSyncPayload(
+            bookmarks = listOf(Bookmark("h1", "Host BM", "https://host.example", 10L)),
+            tabs = listOf(SavedTab("https://host.example", "Host")),
+            settings = LanSyncSettings(searchEngine = "google"),
+            updatedAt = 100L
+        )
+        val port = manager.startHost(
+            port = 0, // falls back to DEFAULT_PORT; pick explicit high port below
+            pinProvider = { "4829" },
+            localPayloadProvider = { hostState },
+            onMergedRemote = { hostState = it }
+        )
+        try {
+            val pulled = LanSyncManager.pullFromPeer("127.0.0.1:$port", "4829")
+            assertEquals(1, pulled.bookmarks.size)
+            assertEquals("https://host.example", pulled.bookmarks[0].url)
+
+            val clientPayload = LanSyncPayload(
+                bookmarks = listOf(Bookmark("c1", "Client BM", "https://client.example", 20L)),
+                tabs = listOf(SavedTab("https://client.example", "Client")),
+                settings = LanSyncSettings(searchEngine = "bing"),
+                updatedAt = 200L
+            )
+            val pushedMerged = LanSyncManager.pushToPeer("127.0.0.1:$port", "4829", clientPayload)
+            assertEquals(2, pushedMerged.bookmarks.size)
+            assertEquals(2, hostState.bookmarks.size)
+        } finally {
+            manager.stopHost()
+            assertFalse(manager.isHosting)
+        }
+    }
+
+    @Test
+    fun userscriptMetadataParsingUrlValidationAndPresets() {
+        val raw = """
+            // ==UserScript==
+            // @name Sample Tweaker
+            // @version 2.1
+            // @match https://example.com/*
+            // @include *://*.example.org/*
+            // @exclude https://example.com/private/*
+            // ==/UserScript==
+            console.log('hi');
+        """.trimIndent()
+        val parsed = UserscriptManager.parseHeader(raw)
+        assertEquals("Sample Tweaker", parsed.name)
+        assertEquals("2.1", parsed.version)
+        assertEquals(listOf("https://example.com/*", "*://*.example.org/*"), parsed.matches)
+        assertEquals(listOf("https://example.com/private/*"), parsed.excludes)
+
+        assertTrue(UserscriptManager.isValidInstallUrl("https://scripts.example.com/tweaks.user.js"))
+        assertFalse(UserscriptManager.isValidInstallUrl("http://scripts.example.com/tweaks.user.js"))
+        assertFalse(UserscriptManager.isValidInstallUrl("file:///etc/passwd"))
+        assertFalse(UserscriptManager.isValidInstallUrl("javascript:alert(1)"))
+        assertFalse(UserscriptManager.isValidInstallUrl("https://example.com/a b.user.js"))
+        assertFalse(UserscriptManager.isValidInstallUrl(""))
+
+        assertEquals(4, UserscriptManager.PRESETS.size)
+        val dir = Files.createTempDirectory("mb-wave4-us").toFile()
+        try {
+            val mgr = UserscriptManager(dir)
+            val installed = mgr.installPreset(UserscriptManager.PRESETS[0].id)
+            assertNotNull(installed)
+            assertEquals(1, mgr.list().size)
+            // Idempotent re-install
+            mgr.installPreset(UserscriptManager.PRESETS[0].id)
+            assertEquals(1, mgr.list().size)
+            mgr.removePreset(UserscriptManager.PRESETS[0].id)
+            assertEquals(0, mgr.list().size)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun perSiteZoomClampingAndReset() {
+        assertEquals(50, SiteControls.clampZoom(10))
+        assertEquals(200, SiteControls.clampZoom(350))
+        assertEquals(130, SiteControls.clampZoom(130))
+
+        // Feature OFF always resolves to 100%
+        val offRules = SiteControlRules(enabled = false, siteZoomLevels = mapOf("example.com" to 150))
+        assertEquals(100, SiteControls.zoomForHost("example.com", offRules))
+
+        // Feature ON applies clamped zoom and resetHost clears it
+        var rules = SiteControlRules(enabled = true)
+        rules = SiteControls.withZoom(rules, "Example.COM", 250)
+        assertEquals(200, SiteControls.zoomForHost("example.com", rules))
+
+        rules = SiteControls.withZoom(rules, "example.com", 30)
+        assertEquals(50, SiteControls.zoomForHost("example.com", rules))
+
+        rules = SiteControls.resetHost(rules, "example.com")
+        assertEquals(100, SiteControls.zoomForHost("example.com", rules))
+        assertTrue(rules.siteZoomLevels.isEmpty())
+
+        val sanitized = SiteControls.sanitizeZoomLevels(mapOf("a.com" to 300, "b.com" to 100, "" to 120))
+        assertEquals(mapOf("a.com" to 200), sanitized)
+    }
+
+    @Test
+    fun offlineErrorPageHtmlGenerationAndEscaping() {
+        assertTrue(OfflineErrorPage.shouldShowCustomErrorPage(-2, "https://example.com"))
+        assertFalse(OfflineErrorPage.shouldShowCustomErrorPage(-10, "https://example.com")) // ERROR_UNSUPPORTED_SCHEME
+        assertFalse(OfflineErrorPage.shouldShowCustomErrorPage(-2, "moon://newtab"))
+
+        val html = OfflineErrorPage.buildHtml(
+            failedUrl = "https://example.com/<script>alert(1)</script>",
+            errorDescription = "net::ERR_INTERNET_DISCONNECTED",
+            errorCode = -2
+        )
+        assertTrue(html.contains("#121318"))
+        assertTrue(html.contains("#EAECEF"))
+        assertTrue(html.contains("Retry"))
+        assertTrue(html.contains("example.com"))
+        assertTrue(html.contains("ERR_INTERNET_DISCONNECTED"))
+        assertFalse(html.contains("<script>alert(1)</script>"))
+        assertTrue(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"))
+    }
+}

@@ -1,0 +1,475 @@
+package com.moonbrowser.android.sync
+
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.moonbrowser.android.model.Bookmark
+import com.moonbrowser.android.model.BrowserSettings
+import com.moonbrowser.android.model.SavedTab
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.security.GeneralSecurityException
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.concurrent.atomic.AtomicBoolean
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Non-secret settings synced over local Wi-Fi.
+ * Passwords, vault entries, cookies, and proxy credentials are NEVER included.
+ */
+data class LanSyncSettings(
+    val searchEngine: String = "google",
+    val homepage: String = "moon://newtab",
+    val themePreset: String = "moon_purple",
+    val accentHex: String = "#7C8CFF",
+    val httpsOnly: Boolean = true,
+    val adblockEnabled: Boolean = true,
+    val translateTargetLang: String = "en",
+    val readerTheme: String = "dark",
+    val readerFontSizeSp: Int = 18
+) {
+    companion object {
+        fun fromBrowserSettings(s: BrowserSettings): LanSyncSettings = LanSyncSettings(
+            searchEngine = s.searchEngine,
+            homepage = s.homepage,
+            themePreset = s.themePreset,
+            accentHex = s.accentHex,
+            httpsOnly = s.httpsOnly,
+            adblockEnabled = s.adblockEnabled,
+            translateTargetLang = s.translateTargetLang,
+            readerTheme = s.readerTheme,
+            readerFontSizeSp = s.readerFontSizeSp
+        )
+    }
+
+    fun applyTo(base: BrowserSettings): BrowserSettings = base.copy(
+        searchEngine = searchEngine.ifBlank { base.searchEngine },
+        homepage = homepage.ifBlank { base.homepage },
+        themePreset = themePreset.ifBlank { base.themePreset },
+        accentHex = accentHex.ifBlank { base.accentHex },
+        httpsOnly = httpsOnly,
+        adblockEnabled = adblockEnabled,
+        translateTargetLang = translateTargetLang.ifBlank { base.translateTargetLang },
+        readerTheme = readerTheme.ifBlank { base.readerTheme },
+        readerFontSizeSp = readerFontSizeSp.coerceIn(14, 28)
+    )
+}
+
+data class LanSyncPayload(
+    val bookmarks: List<Bookmark> = emptyList(),
+    val tabs: List<SavedTab> = emptyList(),
+    val settings: LanSyncSettings = LanSyncSettings(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+private data class EncryptedEnvelope(
+    val v: Int = 1,
+    val salt: String = "",
+    val iv: String = "",
+    val ct: String = ""
+)
+
+/**
+ * Account-free, opt-in local Wi-Fi sync using AES-256-GCM derived from a user-entered pairing PIN.
+ * Strictly restricted to private LAN IPv4 addresses; zero listeners run unless explicitly started.
+ */
+class LanSyncManager {
+    private val running = AtomicBoolean(false)
+    @Volatile
+    private var serverSocket: ServerSocket? = null
+    @Volatile
+    private var serverThread: Thread? = null
+
+    val isHosting: Boolean get() = running.get()
+
+    fun startHost(
+        port: Int = DEFAULT_PORT,
+        pinProvider: () -> String,
+        localPayloadProvider: () -> LanSyncPayload,
+        onMergedRemote: (LanSyncPayload) -> Unit
+    ): Int {
+        stopHost()
+        val bindPort = if (port in 1024..65535) port else DEFAULT_PORT
+        val ss = ServerSocket(bindPort)
+        ss.reuseAddress = true
+        serverSocket = ss
+        running.set(true)
+        val t = Thread({
+            while (running.get() && !ss.isClosed) {
+                try {
+                    val client = ss.accept()
+                    handleClient(client, pinProvider, localPayloadProvider, onMergedRemote)
+                } catch (_: IOException) {
+                    if (!running.get()) break
+                } catch (_: Throwable) {
+                    // ignore malformed client
+                }
+            }
+        }, "MoonLanSyncHost").apply {
+            isDaemon = true
+            start()
+        }
+        serverThread = t
+        return ss.localPort
+    }
+
+    fun stopHost() {
+        running.set(false)
+        try { serverSocket?.close() } catch (_: Exception) {}
+        serverSocket = null
+        serverThread = null
+    }
+
+    private fun handleClient(
+        socket: Socket,
+        pinProvider: () -> String,
+        localPayloadProvider: () -> LanSyncPayload,
+        onMergedRemote: (LanSyncPayload) -> Unit
+    ) {
+        socket.use { s ->
+            s.soTimeout = SOCKET_TIMEOUT_MS
+            val remoteIp = s.inetAddress?.hostAddress.orEmpty()
+            if (!isPrivateLanHost(remoteIp)) {
+                writeHttpResponse(s, 403, "Forbidden")
+                return
+            }
+            val input = BufferedInputStream(s.getInputStream())
+            val req = readHttpRequest(input) ?: run {
+                writeHttpResponse(s, 400, "Bad Request")
+                return
+            }
+            val pin = pinProvider().trim()
+            if (pin.length < MIN_PIN_LENGTH) {
+                writeHttpResponse(s, 403, "PIN not configured")
+                return
+            }
+            if (req.path != SYNC_PATH) {
+                writeHttpResponse(s, 404, "Not Found")
+                return
+            }
+            when (req.method) {
+                "GET" -> {
+                    val enc = encryptPayload(localPayloadProvider(), pin)
+                    writeHttpResponse(s, 200, enc, "application/json")
+                }
+                "POST" -> {
+                    val remote = try {
+                        decryptPayload(req.body, pin)
+                    } catch (_: Exception) {
+                        writeHttpResponse(s, 403, "Invalid PIN or payload")
+                        return
+                    }
+                    val merged = mergePayloads(localPayloadProvider(), remote)
+                    onMergedRemote(merged)
+                    val enc = encryptPayload(merged, pin)
+                    writeHttpResponse(s, 200, enc, "application/json")
+                }
+                else -> writeHttpResponse(s, 405, "Method Not Allowed")
+            }
+        }
+    }
+
+    private data class SimpleHttpRequest(val method: String, val path: String, val body: String)
+
+    private fun readHttpRequest(input: BufferedInputStream): SimpleHttpRequest? {
+        val headerBuf = ByteArrayOutputStream()
+        var prev = 0
+        var crlfCount = 0
+        var total = 0
+        while (total < 16_384) {
+            val b = input.read()
+            if (b == -1) return null
+            headerBuf.write(b)
+            total++
+            if (b == '\n'.code && prev == '\r'.code) {
+                crlfCount++
+                if (crlfCount == 2) break
+            } else if (b != '\r'.code) {
+                crlfCount = 0
+            }
+            prev = b
+        }
+        val headerText = headerBuf.toString(StandardCharsets.UTF_8.name())
+        val lines = headerText.split("\r\n")
+        val reqLine = lines.firstOrNull()?.split(" ") ?: return null
+        if (reqLine.size < 2) return null
+        val method = reqLine[0].uppercase()
+        val path = reqLine[1].substringBefore('?')
+        var contentLength = 0
+        for (line in lines.drop(1)) {
+            val idx = line.indexOf(':')
+            if (idx > 0 && line.substring(0, idx).trim().equals("Content-Length", ignoreCase = true)) {
+                contentLength = line.substring(idx + 1).trim().toIntOrNull() ?: 0
+            }
+        }
+        if (contentLength < 0 || contentLength > MAX_PAYLOAD_BYTES) return null
+        val bodyBytes = ByteArray(contentLength)
+        var read = 0
+        while (read < contentLength) {
+            val n = input.read(bodyBytes, read, contentLength - read)
+            if (n <= 0) break
+            read += n
+        }
+        return SimpleHttpRequest(method, path, String(bodyBytes, 0, read, StandardCharsets.UTF_8))
+    }
+
+    private fun writeHttpResponse(socket: Socket, code: Int, body: String, contentType: String = "text/plain") {
+        val reason = when (code) {
+            200 -> "OK"
+            400 -> "Bad Request"
+            403 -> "Forbidden"
+            404 -> "Not Found"
+            405 -> "Method Not Allowed"
+            else -> "Error"
+        }
+        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+        val headers = "HTTP/1.1 $code $reason\r\n" +
+            "Content-Type: $contentType; charset=utf-8\r\n" +
+            "Content-Length: ${bytes.size}\r\n" +
+            "Connection: close\r\n\r\n"
+        val out = socket.getOutputStream()
+        out.write(headers.toByteArray(StandardCharsets.US_ASCII))
+        out.write(bytes)
+        out.flush()
+    }
+
+    companion object {
+        const val DEFAULT_PORT = 48291
+        const val MIN_PIN_LENGTH = 4
+        const val SYNC_PATH = "/moon-sync"
+        private const val SOCKET_TIMEOUT_MS = 5000
+        private const val MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
+        private const val PBKDF2_ITERATIONS = 100_000
+        private const val KEY_BITS = 256
+        private const val SALT_BYTES = 16
+        private const val IV_BYTES = 12
+        private const val GCM_TAG_BITS = 128
+
+        private val gson: Gson = GsonBuilder().create()
+        private val rng = SecureRandom()
+
+        /**
+         * Strictly allows private IPv4 LAN hosts only:
+         * 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, and 127.0.0.1.
+         */
+        fun isPrivateLanHost(host: String?): Boolean {
+            val h = host?.trim().orEmpty()
+            if (h.isEmpty()) return false
+            val parts = h.split('.')
+            if (parts.size != 4) return false
+            val octets = IntArray(4)
+            for (i in 0 until 4) {
+                val p = parts[i]
+                if (p.isEmpty() || p.length > 3 || !p.all { it.isDigit() }) return false
+                val v = p.toIntOrNull() ?: return false
+                if (v !in 0..255) return false
+                octets[i] = v
+            }
+            val a = octets[0]
+            val b = octets[1]
+            return when {
+                a == 10 -> true
+                a == 192 && b == 168 -> true
+                a == 172 && b in 16..31 -> true
+                a == 127 && b == 0 && octets[2] == 0 && octets[3] == 1 -> true
+                else -> false
+            }
+        }
+
+        /** Parses "192.168.1.10:48291" or "192.168.1.10" into a validated (host, port) pair. */
+        fun parsePeerAddress(raw: String?): Pair<String, Int>? {
+            val s = raw?.trim()?.removePrefix("http://")?.removePrefix("https://")?.substringBefore('/') ?: return null
+            if (s.isEmpty()) return null
+            val colon = s.lastIndexOf(':')
+            val host: String
+            val port: Int
+            if (colon >= 0) {
+                host = s.substring(0, colon).trim()
+                port = s.substring(colon + 1).trim().toIntOrNull() ?: return null
+                if (port !in 1024..65535) return null
+            } else {
+                host = s
+                port = DEFAULT_PORT
+            }
+            return if (isPrivateLanHost(host)) host to port else null
+        }
+
+        private fun deriveKey(pin: String, salt: ByteArray): SecretKeySpec {
+            val spec = PBEKeySpec(pin.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_BITS)
+            val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            val keyBytes = skf.generateSecret(spec).encoded
+            spec.clearPassword()
+            return SecretKeySpec(keyBytes, "AES")
+        }
+
+        fun encryptPayload(payload: LanSyncPayload, pin: String): String {
+            val cleanPin = pin.trim()
+            require(cleanPin.length >= MIN_PIN_LENGTH) { "Pairing PIN must be at least $MIN_PIN_LENGTH characters" }
+            val salt = ByteArray(SALT_BYTES).also { rng.nextBytes(it) }
+            val iv = ByteArray(IV_BYTES).also { rng.nextBytes(it) }
+            val key = deriveKey(cleanPin, salt)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            val plain = gson.toJson(payload).toByteArray(StandardCharsets.UTF_8)
+            val ct = cipher.doFinal(plain)
+            val env = EncryptedEnvelope(
+                v = 1,
+                salt = Base64.getEncoder().encodeToString(salt),
+                iv = Base64.getEncoder().encodeToString(iv),
+                ct = Base64.getEncoder().encodeToString(ct)
+            )
+            return gson.toJson(env)
+        }
+
+        fun decryptPayload(encryptedJson: String, pin: String): LanSyncPayload {
+            val cleanPin = pin.trim()
+            if (cleanPin.length < MIN_PIN_LENGTH) throw GeneralSecurityException("PIN too short")
+            val env = gson.fromJson(encryptedJson, EncryptedEnvelope::class.java)
+                ?: throw GeneralSecurityException("Malformed sync envelope")
+            if (env.v != 1 || env.salt.isBlank() || env.iv.isBlank() || env.ct.isBlank()) {
+                throw GeneralSecurityException("Invalid sync envelope")
+            }
+            val salt = Base64.getDecoder().decode(env.salt)
+            val iv = Base64.getDecoder().decode(env.iv)
+            val ct = Base64.getDecoder().decode(env.ct)
+            val key = deriveKey(cleanPin, salt)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+            val plain = cipher.doFinal(ct)
+            val parsed = gson.fromJson(String(plain, StandardCharsets.UTF_8), LanSyncPayload::class.java)
+                ?: throw GeneralSecurityException("Malformed sync payload")
+            @Suppress("SENSELESS_COMPARISON")
+            return parsed.copy(
+                bookmarks = (parsed.bookmarks as List<Bookmark>?).orEmpty().filter { !it.url.isNullOrBlank() },
+                tabs = (parsed.tabs as List<SavedTab>?).orEmpty().filter { !it.url.isNullOrBlank() },
+                settings = parsed.settings ?: LanSyncSettings()
+            )
+        }
+
+        /**
+         * Conflict-safe merge:
+         * - Bookmarks: deduped by normalized URL; keeps newer createdAt / non-blank title.
+         * - Tabs: deduped by URL; preserves pinned status and groupName.
+         * - Settings: newer updatedAt timestamp wins.
+         */
+        fun mergePayloads(local: LanSyncPayload, remote: LanSyncPayload): LanSyncPayload {
+            val bookmarkByUrl = LinkedHashMap<String, Bookmark>()
+            fun addBookmark(b: Bookmark) {
+                val key = b.url.trim().lowercase()
+                if (key.isEmpty()) return
+                val existing = bookmarkByUrl[key]
+                if (existing == null) {
+                    bookmarkByUrl[key] = b
+                } else if (b.createdAt > existing.createdAt) {
+                    bookmarkByUrl[key] = b.copy(
+                        title = b.title.ifBlank { existing.title }
+                    )
+                }
+            }
+            local.bookmarks.forEach(::addBookmark)
+            remote.bookmarks.forEach(::addBookmark)
+
+            val tabByUrl = LinkedHashMap<String, SavedTab>()
+            fun addTab(t: SavedTab) {
+                val key = t.url.trim()
+                if (key.isEmpty()) return
+                if (key.equals("moon://newtab", ignoreCase = true) && tabByUrl.isNotEmpty()) return
+                val existing = tabByUrl[key]
+                if (existing == null) {
+                    tabByUrl[key] = t
+                } else {
+                    tabByUrl[key] = existing.copy(
+                        title = existing.title.ifBlank { t.title },
+                        pinned = existing.pinned || t.pinned,
+                        groupName = existing.groupName.ifBlank { t.groupName }
+                    )
+                }
+            }
+            local.tabs.forEach(::addTab)
+            remote.tabs.forEach(::addTab)
+
+            val winningSettings = if (remote.updatedAt > local.updatedAt) remote.settings else local.settings
+            return LanSyncPayload(
+                bookmarks = bookmarkByUrl.values.toList(),
+                tabs = tabByUrl.values.toList(),
+                settings = winningSettings,
+                updatedAt = maxOf(local.updatedAt, remote.updatedAt, System.currentTimeMillis())
+            )
+        }
+
+        fun pullFromPeer(peerAddress: String, pin: String): LanSyncPayload {
+            val (host, port) = parsePeerAddress(peerAddress)
+                ?: throw IllegalArgumentException("Peer must be a private LAN IP (e.g. 192.168.1.20:48291)")
+            val conn = (URL("http://$host:$port$SYNC_PATH").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = SOCKET_TIMEOUT_MS
+                readTimeout = SOCKET_TIMEOUT_MS
+                instanceFollowRedirects = false
+            }
+            try {
+                val code = conn.responseCode
+                if (code != 200) throw IOException("Peer returned HTTP $code")
+                val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                return decryptPayload(body, pin)
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        fun pushToPeer(peerAddress: String, pin: String, payload: LanSyncPayload): LanSyncPayload {
+            val (host, port) = parsePeerAddress(peerAddress)
+                ?: throw IllegalArgumentException("Peer must be a private LAN IP (e.g. 192.168.1.20:48291)")
+            val encrypted = encryptPayload(payload, pin).toByteArray(StandardCharsets.UTF_8)
+            val conn = (URL("http://$host:$port$SYNC_PATH").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = SOCKET_TIMEOUT_MS
+                readTimeout = SOCKET_TIMEOUT_MS
+                instanceFollowRedirects = false
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                setFixedLengthStreamingMode(encrypted.size)
+            }
+            try {
+                conn.outputStream.use { it.write(encrypted) }
+                val code = conn.responseCode
+                if (code != 200) throw IOException("Peer returned HTTP $code")
+                val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                return decryptPayload(body, pin)
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        fun localWifiIpAddress(): String? {
+            return try {
+                val ifaces = NetworkInterface.getNetworkInterfaces() ?: return null
+                for (iface in ifaces) {
+                    if (!iface.isUp || iface.isLoopback) continue
+                    val addrs = iface.inetAddresses
+                    while (addrs.hasMoreElements()) {
+                        val addr = addrs.nextElement()
+                        if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                            val ip = addr.hostAddress ?: continue
+                            if (isPrivateLanHost(ip)) return ip
+                        }
+                    }
+                }
+                null
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+}

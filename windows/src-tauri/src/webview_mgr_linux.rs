@@ -2045,21 +2045,40 @@ pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
   if (window.__moonMiddleInit) return;
   Object.defineProperty(window, '__moonMiddleInit', { value: true });
   const linkOf = (e) => {
-    const t = e.target;
-    const el = t && t.nodeType === 1 ? t : (t && t.parentElement);
-    const a = el && el.closest ? el.closest('a[href], area[href]') : null;
-    if (!a) return null;
-    const h = a.href || '';
-    return /^https?:/i.test(h) ? h : null;
+    // composedPath() also sees links inside open shadow roots (web components).
+    const path = e.composedPath ? e.composedPath() : [e.target];
+    for (const n of path) {
+      if (!n || n.nodeType !== 1 || !n.matches || !n.matches('a[href], area[href]')) continue;
+      const h = n.href || '';
+      return typeof h === 'string' && /^https?:/i.test(h) ? h : null;
+    }
+    return null;
   };
-  window.addEventListener('mousedown', (e) => { if (e.button === 1 && linkOf(e)) e.preventDefault(); }, true);
+  // Pages such as video grids can swap the element under the pointer between press and
+  // release (hover previews); no auxclick reaches the link then, so remember what was pressed.
+  let pressed = null;
+  const open = (h) => { pressed = null; try { window.webkit.messageHandlers.moon.postMessage(JSON.stringify({ type: 'moon_middle_link', url: h })); } catch (err) {} };
+  window.addEventListener('mousedown', (e) => {
+    pressed = null;
+    if (e.button !== 1 || !e.isTrusted) return;
+    const h = linkOf(e);
+    if (!h) return;
+    e.preventDefault();
+    pressed = { h, x: e.clientX, y: e.clientY };
+  }, true);
+  window.addEventListener('mouseup', (e) => {
+    const p = pressed;
+    if (e.button !== 1 || !p) return;
+    if (Math.abs(e.clientX - p.x) > 8 || Math.abs(e.clientY - p.y) > 8) { pressed = null; return; }
+    setTimeout(() => { if (pressed === p) open(p.h); }, 0);
+  }, true);
   window.addEventListener('auxclick', (e) => {
-    if (e.button !== 1) return;
+    if (e.button !== 1 || !e.isTrusted) return;
     const h = linkOf(e);
     if (!h) return;
     e.preventDefault();
     e.stopPropagation();
-    try { window.webkit.messageHandlers.moon.postMessage(JSON.stringify({ type: 'moon_middle_link', url: h })); } catch (err) {}
+    open(h);
   }, true);
 })();"#;
 

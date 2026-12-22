@@ -46,6 +46,9 @@ import com.moonbrowser.android.web.MobileDevToolsStore
 import com.moonbrowser.android.web.NetworkLogEntry
 import com.moonbrowser.android.web.ReaderMode
 import com.moonbrowser.android.web.UserscriptMeta
+import com.moonbrowser.android.sync.LanSyncManager
+import com.moonbrowser.android.sync.LanSyncPayload
+import com.moonbrowser.android.sync.LanSyncSettings
 import com.moonbrowser.android.web.WebTabCallbacks
 import com.moonbrowser.android.web.PageTranslator
 import com.moonbrowser.android.web.SiteChoice
@@ -122,6 +125,10 @@ data class BrowserUiState(
     val lanDiscoveryEnabled: Boolean = false,
     val lanDiscoveryActive: Boolean = false,
     val userscripts: List<UserscriptMeta> = emptyList(),
+    val lanSyncHosting: Boolean = false,
+    val lanSyncHostAddress: String? = null,
+    val lanSyncStatus: String? = null,
+    val lanSyncBusy: Boolean = false,
     // Wave 3 opt-in UI state
     val profiles: List<BrowserProfile> = listOf(BrowserProfile()),
     val activeProfileId: String = ProfileManager.DEFAULT_ID,
@@ -173,6 +180,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     )
 
     val userscripts = UserscriptManager(File(application.filesDir, "userscripts"))
+    private val lanSyncManager = LanSyncManager()
     val webPool = TabWebViewPool(application, adBlock, safeGuard, this, userscripts)
     private val httpAllowedHosts = HashSet<String>()
     private val safeGuardAllowedHosts = HashSet<String>()
@@ -565,6 +573,183 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun deleteUserscript(id: String) {
         val list = userscripts.deleteScript(id)
         _uiState.update { it.copy(userscripts = list, statusMessage = "Userscript deleted") }
+    }
+
+    fun installUserscriptFromUrl(url: String) {
+        if (!_uiState.value.settings.userscriptsEnabled) return
+        if (!UserscriptManager.isValidInstallUrl(url)) {
+            _uiState.update { it.copy(statusMessage = appString(R.string.userscript_url_invalid)) }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val src = UserscriptManager.fetchScriptFromUrl(url)
+                val hint = url.substringAfterLast('/').substringBefore('?').ifBlank { null }
+                userscripts.saveScript(src, hint)
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(
+                            userscripts = userscripts.list(),
+                            statusMessage = appString(R.string.userscript_url_installed)
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    _uiState.update {
+                        it.copy(statusMessage = e.message ?: appString(R.string.userscript_save_failed))
+                    }
+                }
+            }
+        }
+    }
+
+    fun installUserscriptPreset(presetId: String) {
+        if (!_uiState.value.settings.userscriptsEnabled) return
+        try {
+            val meta = userscripts.installPreset(presetId)
+            _uiState.update {
+                it.copy(
+                    userscripts = userscripts.list(),
+                    statusMessage = appString(R.string.userscript_preset_installed, meta.name)
+                )
+            }
+        } catch (e: Exception) {
+            _uiState.update { it.copy(statusMessage = e.message ?: appString(R.string.userscript_save_failed)) }
+        }
+    }
+
+    fun removeUserscriptPreset(presetId: String) {
+        val list = userscripts.removePreset(presetId)
+        _uiState.update { it.copy(userscripts = list, statusMessage = appString(R.string.userscript_preset_removed)) }
+    }
+
+    // --- Wave 4: Account-free LAN Sync (OFF by default) ---
+    private fun buildLanSyncPayload(): LanSyncPayload {
+        val st = _uiState.value
+        val normalTabs = st.tabs.filterNot { it.incognito || it.isGhost }.map {
+            SavedTab(it.url, it.title, it.pinned, it.groupId, (it.groupName as String?) ?: "")
+        }
+        return LanSyncPayload(
+            bookmarks = st.bookmarks,
+            tabs = normalTabs,
+            settings = LanSyncSettings.fromBrowserSettings(st.settings),
+            updatedAt = System.currentTimeMillis()
+        )
+    }
+
+    private fun applyMergedLanSyncPayload(merged: LanSyncPayload) {
+        _uiState.update { st ->
+            val existingUrls = st.tabs.map { it.url.trim() }.toHashSet()
+            val addedTabs = merged.tabs.filter { it.url.isNotBlank() && it.url.trim() !in existingUrls }.map {
+                TabState(
+                    url = it.url,
+                    title = it.title.ifBlank { it.url },
+                    pinned = it.pinned,
+                    groupId = it.groupId,
+                    groupName = (it.groupName as String?) ?: ""
+                )
+            }
+            val nextSettings = merged.settings.applyTo(st.settings)
+            st.copy(
+                bookmarks = merged.bookmarks,
+                tabs = st.tabs + addedTabs,
+                settings = nextSettings
+            )
+        }
+        persist()
+    }
+
+    fun stopLanSyncHost() {
+        lanSyncManager.stopHost()
+        _uiState.update {
+            it.copy(
+                lanSyncHosting = false,
+                lanSyncHostAddress = null
+            )
+        }
+    }
+
+    fun toggleLanSyncHost(enable: Boolean, pin: String) {
+        if (!enable) {
+            stopLanSyncHost()
+            _uiState.update { it.copy(lanSyncStatus = appString(R.string.lan_sync_host_stopped)) }
+            return
+        }
+        if (!_uiState.value.settings.lanSyncEnabled) return
+        val cleanPin = pin.trim()
+        if (cleanPin.length < LanSyncManager.MIN_PIN_LENGTH) {
+            _uiState.update { it.copy(lanSyncStatus = appString(R.string.lan_sync_pin_short)) }
+            return
+        }
+        try {
+            val port = lanSyncManager.startHost(
+                port = LanSyncManager.DEFAULT_PORT,
+                pinProvider = { cleanPin },
+                localPayloadProvider = { buildLanSyncPayload() },
+                onMergedRemote = { merged ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        applyMergedLanSyncPayload(merged)
+                        _uiState.update {
+                            it.copy(lanSyncStatus = appString(R.string.lan_sync_merged_ok, merged.bookmarks.size, merged.tabs.size))
+                        }
+                    }
+                }
+            )
+            val ip = LanSyncManager.localWifiIpAddress() ?: "127.0.0.1"
+            val addr = "$ip:$port"
+            _uiState.update {
+                it.copy(
+                    lanSyncHosting = true,
+                    lanSyncHostAddress = addr,
+                    lanSyncStatus = appString(R.string.lan_sync_hosting_at, addr)
+                )
+            }
+        } catch (e: Exception) {
+            stopLanSyncHost()
+            _uiState.update { it.copy(lanSyncStatus = e.message ?: appString(R.string.lan_sync_failed)) }
+        }
+    }
+
+    fun lanSyncPull(peer: String, pin: String) {
+        if (!_uiState.value.settings.lanSyncEnabled) return
+        _uiState.update { it.copy(lanSyncBusy = true, lanSyncStatus = appString(R.string.lan_sync_syncing)) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val remote = LanSyncManager.pullFromPeer(peer, pin)
+                val merged = LanSyncManager.mergePayloads(buildLanSyncPayload(), remote)
+                withContext(Dispatchers.Main) {
+                    applyMergedLanSyncPayload(merged)
+                    val msg = appString(R.string.lan_sync_merged_ok, merged.bookmarks.size, merged.tabs.size)
+                    _uiState.update { it.copy(lanSyncBusy = false, lanSyncStatus = msg, statusMessage = msg) }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    val msg = e.message ?: appString(R.string.lan_sync_failed)
+                    _uiState.update { it.copy(lanSyncBusy = false, lanSyncStatus = msg, statusMessage = msg) }
+                }
+            }
+        }
+    }
+
+    fun lanSyncPush(peer: String, pin: String) {
+        if (!_uiState.value.settings.lanSyncEnabled) return
+        _uiState.update { it.copy(lanSyncBusy = true, lanSyncStatus = appString(R.string.lan_sync_syncing)) }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val merged = LanSyncManager.pushToPeer(peer, pin, buildLanSyncPayload())
+                withContext(Dispatchers.Main) {
+                    applyMergedLanSyncPayload(merged)
+                    val msg = appString(R.string.lan_sync_pushed_ok, merged.bookmarks.size, merged.tabs.size)
+                    _uiState.update { it.copy(lanSyncBusy = false, lanSyncStatus = msg, statusMessage = msg) }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    val msg = e.message ?: appString(R.string.lan_sync_failed)
+                    _uiState.update { it.copy(lanSyncBusy = false, lanSyncStatus = msg, statusMessage = msg) }
+                }
+            }
+        }
     }
 
     fun reopenOnboarding() {
@@ -1303,6 +1488,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         ) {
             webPool.reapplySiteControls(reloadAll = true)
         }
+        if (previousSettings.lanSyncEnabled && !migrated.lanSyncEnabled) {
+            stopLanSyncHost()
+        }
         if (bgChanged) {
             val js = if (migrated.backgroundPlaybackEnabled) BackgroundPlayback.VISIBILITY_SHIM_JS else BackgroundPlayback.REMOVE_SHIM_JS
             _uiState.value.tabs.forEach { webPool.runJsOnTab(it.id, js) }
@@ -1971,7 +2159,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             autoplayBlockedDomains = st.autoplayBlockedDomains,
             autoplayAllowedDomains = st.autoplayAllowedDomains,
             notificationsAllowedDomains = st.notificationsAllowedDomains,
-            notificationsBlockedDomains = st.notificationsBlockedDomains
+            notificationsBlockedDomains = st.notificationsBlockedDomains,
+            siteZoomLevels = st.settings.siteZoomLevels
         )
     }
     override fun isHoverConverterEnabled(): Boolean = _uiState.value.settings.hoverConverterEnabled
@@ -2108,19 +2297,26 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val st = _uiState.value
         if (!st.settings.perSiteControlsEnabled) return
         val next = transform(siteControlRules())
+        val activeHost = SiteControls.hostOf(st.activeTab?.url)
+        val nextActiveZoom = if (activeHost.isNotEmpty()) SiteControls.zoomForHost(activeHost, next) else st.activeSiteZoom
         _uiState.update {
             it.copy(
+                settings = it.settings.copy(siteZoomLevels = next.siteZoomLevels),
                 jsDisabledDomains = next.jsDisabledDomains,
                 autoplayBlockedDomains = next.autoplayBlockedDomains,
                 autoplayAllowedDomains = next.autoplayAllowedDomains,
                 notificationsAllowedDomains = next.notificationsAllowedDomains,
-                notificationsBlockedDomains = next.notificationsBlockedDomains
+                notificationsBlockedDomains = next.notificationsBlockedDomains,
+                activeSiteZoom = nextActiveZoom
             )
         }
         persist()
         webPool.reapplySiteControls(reloadAll = false)
         if (reloadActive) st.activeTab?.let { webPool.reload(it.id) }
     }
+
+    fun setSiteZoomControl(host: String, zoomPercent: Int) =
+        updateSiteRules({ SiteControls.withZoom(it, host, zoomPercent) }, reloadActive = false)
 
     fun setSiteJavascript(host: String, choice: SiteChoice) =
         updateSiteRules({ SiteControls.withJs(it, host, choice) }, reloadActive = true)
@@ -2326,6 +2522,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
+        lanSyncManager.stopHost()
         stopDownloadObserver()
         persist()
         markCleanExit()

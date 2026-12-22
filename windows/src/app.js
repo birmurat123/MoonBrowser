@@ -584,7 +584,55 @@ function buildTabElement(t, groupMap, isVertical) {
   return div;
 }
 
+// Tabs seen in the last render, per strip: a new or newly active tab is scrolled into view, so
+// tabs opened while the strip is full never end up hidden past its edge.
+const stripSeen = new WeakMap();
+function revealTabs(container, isVertical, scrollPos) {
+  if (isVertical) container.scrollTop = scrollPos; else container.scrollLeft = scrollPos;
+  const els = [...container.querySelectorAll('[data-tab-id]')];
+  const ids = new Set(els.map(e => e.dataset.tabId));
+  const prev = stripSeen.get(container);
+  const active = snapshot.active_tab_id;
+  stripSeen.set(container, { ids, active });
+  const box = container.getBoundingClientRect();
+  const show = (el) => {
+    const r = el.getBoundingClientRect();
+    if (isVertical) {
+      if (r.top < box.top) container.scrollTop -= box.top - r.top;
+      else if (r.bottom > box.bottom) container.scrollTop += r.bottom - box.bottom;
+    } else if (r.left < box.left) container.scrollLeft -= box.left - r.left;
+    else if (r.right > box.right) container.scrollLeft += r.right - box.right;
+  };
+  if (!prev || prev.active !== active) {
+    const el = els.find(e => e.dataset.tabId === active);
+    if (el) show(el);
+  } else {
+    const added = els.filter(e => !prev.ids.has(e.dataset.tabId));
+    if (added.length) show(added[added.length - 1]);
+  }
+  if (!isVertical) updateStripFade(container);
+}
+function updateStripFade(strip) {
+  const max = strip.scrollWidth - strip.clientWidth;
+  strip.classList.toggle('more-left', strip.scrollLeft > 1);
+  strip.classList.toggle('more-right', strip.scrollLeft < max - 1);
+}
+{
+  const strip = document.getElementById('tabs-list');
+  if (strip) {
+    strip.addEventListener('wheel', (e) => {
+      const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (!d || strip.scrollWidth <= strip.clientWidth) return;
+      e.preventDefault();
+      strip.scrollLeft += d;
+    }, { passive: false });
+    strip.addEventListener('scroll', () => updateStripFade(strip), { passive: true });
+    window.addEventListener('resize', () => updateStripFade(strip), { passive: true });
+  }
+}
+
 function renderTabsInto(container, isVertical) {
+  const scrollPos = isVertical ? container.scrollTop : container.scrollLeft;
   container.innerHTML = '';
   const groupMap = new Map((snapshot.tab_groups || []).map(g => [g.id, g]));
   const renderedGroups = new Set();
@@ -615,6 +663,7 @@ function renderTabsInto(container, isVertical) {
     }
     container.appendChild(buildTabElement(t, groupMap, isVertical));
   }
+  revealTabs(container, isVertical, scrollPos);
 }
 
 // --- Rendering Chrome ---
@@ -1578,11 +1627,10 @@ function panelDataKey() {
   if (openPanel === 'bookmarks') return 'bookmarks|' + JSON.stringify(snapshot.bookmarks) + '|' + ((activeTab() || {}).url || '');
   return '';
 }
-// Bumped every time a snapshot is applied, so a get_snapshot request that started
-// earlier can tell that newer tab state has already been rendered.
-let snapshotGeneration = 0;
 function applySnapshot(next) {
-  snapshotGeneration++;
+  // Responses can arrive out of order. The host numbers every snapshot, so an older one
+  // never replaces newer tab state (a tab that was just opened would vanish from the strip).
+  if (!next || (snapshot && next.seq < snapshot.seq)) return;
   snapshot = next;
   renderChrome();
   if (typeof moonRefreshVisitedBookmarkFavicons === 'function' && snapshot) moonRefreshVisitedBookmarkFavicons(snapshot.tabs);
@@ -1603,13 +1651,7 @@ function applySnapshot(next) {
 }
 
 async function refreshSnapshot() {
-  const startedAt = snapshotGeneration;
-  const next = await invoke('get_snapshot');
-  // Drop a response that raced with a newer applied snapshot (for example the
-  // result of opening a background tab); otherwise the tab strip would fall
-  // back to the older tab list until the next tab activity.
-  if (startedAt !== snapshotGeneration) return;
-  applySnapshot(next);
+  applySnapshot(await invoke('get_snapshot'));
 }
 
 // Coalesce bursts of 'tabs-changed' events (a single page load fires many) into one

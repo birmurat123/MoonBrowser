@@ -6,10 +6,10 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions,
-    ICoreWebView2, ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Deferral,
+    ICoreWebView2, ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Deferral, ICoreWebView2Frame2,
     ICoreWebView2DevToolsProtocolEventReceiver,
     ICoreWebView2DownloadOperation, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Environment, ICoreWebView2Environment10,
-    ICoreWebView2Environment2, ICoreWebView2Profile3, ICoreWebView2Profile7, ICoreWebView2Settings2,
+    ICoreWebView2Environment2, ICoreWebView2EnvironmentOptions, ICoreWebView2Profile3, ICoreWebView2Profile7, ICoreWebView2Settings2,
     ICoreWebView2Settings4, ICoreWebView2Settings8, ICoreWebView2Settings9,
     ICoreWebView2WebResourceRequestedEventArgs, ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2_13, ICoreWebView2_16,
     ICoreWebView2_19, ICoreWebView2_2, ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_7,
@@ -38,13 +38,14 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
 };
 use webview2_com::{
-    take_pwstr, AcceleratorKeyPressedEventHandler,
+    take_pwstr, AcceleratorKeyPressedEventHandler, CoreWebView2EnvironmentOptions,
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, BytesReceivedChangedEventHandler,
     CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler,
     DevToolsProtocolEventReceivedEventHandler,
     CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler,
-    DocumentTitleChangedEventHandler, DownloadStartingEventHandler, HistoryChangedEventHandler,
+    DocumentTitleChangedEventHandler, DownloadStartingEventHandler, FrameCreatedEventHandler,
+    FrameWebMessageReceivedEventHandler, HistoryChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, IsMutedChangedEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler, ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler, BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler, ContextMenuRequestedEventHandler, PermissionRequestedEventHandler, PrintToPdfCompletedHandler,
@@ -105,6 +106,8 @@ struct WebViewHost {
     tab_host_hwnd: Option<HWND>,
     env: Option<ICoreWebView2Environment>,
     container_envs: HashMap<String, ICoreWebView2Environment>,
+    container_fallbacks: std::collections::HashSet<String>,
+    container_retries: std::collections::HashSet<String>,
     pending_container_envs: HashMap<String, Vec<(AppHandle, Arc<SharedState>, String, String, bool)>>,
     chrome_webview: Option<ICoreWebView2>,
     tabs: HashMap<String, TabController>,
@@ -125,6 +128,8 @@ struct WebViewHost {
     active_tab_id: Option<String>,
     secondary_tab_id: Option<String>,
     active_is_ntp: bool,
+    /// The window is completely hidden behind other windows: pages stay loaded but are not drawn.
+    covered: bool,
     insets: LayoutInsets,
     scale_factor: f64,
     html_fullscreen_tab_id: Option<String>,
@@ -1109,6 +1114,31 @@ pub fn exit_fullscreen(app: &AppHandle) {
     });
 }
 
+/// Pause or resume drawing of the visible page(s) when the window becomes fully covered.
+/// `still_valid` runs on the UI thread, where focus changes are handled too, so a late pause can
+/// never hide the page of a window the user has just come back to.
+pub fn set_window_covered(app: &AppHandle, covered: bool, still_valid: impl FnOnce() -> bool + Send + 'static) {
+    let _ = app.run_on_main_thread(move || {
+        if !still_valid() {
+            return;
+        }
+        HOST.with(|h| {
+            let mut host = h.borrow_mut();
+            if host.covered != covered {
+                host.covered = covered;
+                apply_bounds_to_active(&host);
+            }
+        });
+    });
+}
+
+pub fn main_window_covered(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| crate::occlusion::is_window_covered(HWND(h.0)))
+        .unwrap_or(false)
+}
+
 fn apply_bounds_to_active(host: &WebViewHost) {
     let rect = compute_rect(host);
     let width = (rect.right - rect.left).max(0);
@@ -1196,7 +1226,7 @@ fn apply_bounds_to_active(host: &WebViewHost) {
     for (id, tc) in &host.tabs {
         let is_primary = host.active_tab_id.as_deref() == Some(id.as_str()) && !host.active_is_ntp;
         let is_secondary = has_split && host.secondary_tab_id.as_deref() == Some(id.as_str());
-        let visible = show_host && (is_primary || is_secondary);
+        let visible = show_host && !host.covered && (is_primary || is_secondary);
         unsafe {
             if visible {
                 let target_rect = if is_secondary {
@@ -2130,6 +2160,9 @@ fn create_tab_controller(
             .and_then(|t| t.container_id.clone())
     };
 
+    // Containers whose own engine cannot start run in the main one, in a separate profile.
+    let container_id =
+        container_id.filter(|c| !HOST.with(|h| h.borrow().container_fallbacks.contains(c)));
     if let Some(cid) = container_id {
         let cached = HOST.with(|h| h.borrow().container_envs.get(&cid).cloned());
         if let Some(cenv) = cached {
@@ -2159,9 +2192,11 @@ fn create_tab_controller(
                                 });
                                 ce
                             } else {
+                                mark_container_fallback(&cid_cb);
                                 fallback_env.clone()
                             }
                         } else {
+                            mark_container_fallback(&cid_cb);
                             fallback_env.clone()
                         };
                         let queued = HOST.with(|h| {
@@ -2186,14 +2221,16 @@ fn create_tab_controller(
                     },
                 ));
                 unsafe {
+                    let options = container_environment_options();
                     if CreateCoreWebView2EnvironmentWithOptions(
                         windows::core::PCWSTR::null(),
                         windows::core::PCWSTR(cdir_h.as_ptr()),
-                        None,
+                        &options,
                         &env_handler,
                     )
                     .is_err()
                     {
+                        mark_container_fallback(&cid);
                         let queued = HOST.with(|h| {
                             h.borrow_mut()
                                 .pending_container_envs
@@ -2224,7 +2261,8 @@ fn create_tab_controller(
 }
 
 /// Complete a deferred window.open(): attach `webview` as the new window (keeps opener) or
-/// cancel the request when no WebView could be created. Returns true if a popup was pending.
+/// cancel the request when no WebView could be created. Returns true if the popup was attached
+/// (the engine then loads its page); on false the caller must navigate the tab itself.
 /// A popup always inherits its opener's profile: Ghost/private openers can only spawn
 /// Ghost/private popups, and an empty URI (window.open() + document.write) is still managed.
 pub(crate) fn popup_tab_profile(uri: &str, is_ghost_window: bool, opener_private: bool) -> (String, bool) {
@@ -2243,8 +2281,86 @@ fn finish_pending_popup(tab_id: &str, webview: Option<&ICoreWebView2>) -> bool {
             let _ = args.SetHandled(true);
         }
         let _ = deferral.Complete();
+        // Not attached: the caller loads the address itself instead of leaving a blank tab.
+        attached
     }
+}
+
+static BROWSER_ARGS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Remember the engine arguments the main browser was started with, for container tabs.
+pub fn set_browser_args(args: &str) {
+    let _ = BROWSER_ARGS.set(args.to_string());
+}
+
+/// Containers run in their own engine instance, which inherits nothing from the main one. Give it
+/// exactly the same arguments, or container tabs would skip the proxy/VPN, custom DNS, WebRTC
+/// leak protection and third-party cookie blocking.
+fn container_environment_options() -> ICoreWebView2EnvironmentOptions {
+    let options = CoreWebView2EnvironmentOptions::default();
+    if let Some(args) = BROWSER_ARGS.get() {
+        unsafe { options.set_additional_browser_arguments(args.clone()) };
+    }
+    options.into()
+}
+
+/// This container's own engine could not start (for example its folder is in use by an instance
+/// with other settings), so its tabs run in the main engine this session.
+fn mark_container_fallback(container_id: &str) {
+    HOST.with(|h| {
+        h.borrow_mut().container_fallbacks.insert(container_id.to_string());
+    });
+}
+
+/// A container folder still held by an engine with other settings (typically one that is closing
+/// after a VPN or DNS change) only fails here, when its first tab is created. Try once more after
+/// a moment, then use the fallback profile. Returns false when the tab is not in a container of
+/// its own, so the normal error handling applies.
+fn retry_container_tab(app: &AppHandle, state: &Arc<SharedState>, tab_id: &str, incognito: bool) -> bool {
+    let cid = {
+        let tabs = state.tabs.lock().unwrap();
+        tabs.iter().find(|t| t.id == tab_id && !t.incognito).and_then(|t| t.container_id.clone())
+    };
+    let Some(cid) = cid.filter(|_| !incognito && !state.is_ghost_window) else {
+        return false;
+    };
+    let retry = HOST.with(|h| {
+        let mut host = h.borrow_mut();
+        if host.container_fallbacks.contains(&cid) {
+            return None;
+        }
+        host.container_envs.remove(&cid);
+        let url = host.pending_create.get(tab_id).cloned().unwrap_or_default();
+        let first = host.container_retries.insert(tab_id.to_string());
+        if !first {
+            host.container_fallbacks.insert(cid.clone());
+        }
+        Some((url, first))
+    });
+    let Some((url, first)) = retry else {
+        return false;
+    };
+    let (app, state, tab_id) = (app.clone(), state.clone(), tab_id.to_string());
+    tauri::async_runtime::spawn(async move {
+        if first {
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+        }
+        let app_main = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            create_tab_controller(app_main, state, tab_id, url, incognito);
+        });
+    });
     true
+}
+
+/// Storage profile for a tab. A container that had to fall back to the main engine still gets a
+/// profile of its own, so it never shares cookies or sign-ins with normal tabs.
+fn profile_name_for(incognito: bool, fallback_container: Option<&str>) -> String {
+    match (incognito, fallback_container) {
+        (true, _) => "incognito".to_string(),
+        (false, Some(id)) => format!("container-{id}"),
+        (false, None) => "browsing".to_string(),
+    }
 }
 
 fn create_tab_controller_inner(
@@ -2256,6 +2372,17 @@ fn create_tab_controller_inner(
     env: ICoreWebView2Environment,
     try_with_options: bool,
 ) {
+    let fallback_container = {
+        let cid = state
+            .tabs
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|t| t.id == tab_id)
+            .and_then(|t| t.container_id.clone());
+        cid.filter(|c| HOST.with(|h| h.borrow().container_fallbacks.contains(c)))
+    };
+    let profile_name = HSTRING::from(profile_name_for(incognito, fallback_container.as_deref()));
     let tab_id_cb = tab_id.clone();
     let app_cb = app.clone();
     let state_cb = state.clone();
@@ -2265,6 +2392,9 @@ fn create_tab_controller_inner(
     let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
         move |err, controller| {
             if err.is_err() || controller.is_none() {
+                if retry_container_tab(&app_cb, &state_cb, &tab_id_cb, incognito) {
+                    return Ok(());
+                }
                 if try_with_options {
                     let retry_parent = HWND(parent_raw as *mut core::ffi::c_void);
                     create_tab_controller_inner(
@@ -2443,13 +2573,8 @@ fn create_tab_controller_inner(
         if try_with_options {
             if let Ok(env10) = env.cast::<ICoreWebView2Environment10>() {
                 if let Ok(opts) = env10.CreateCoreWebView2ControllerOptions() {
-                    if incognito {
-                        let _ = opts.SetProfileName(w!("incognito"));
-                        let _ = opts.SetIsInPrivateModeEnabled(true);
-                    } else {
-                        let _ = opts.SetProfileName(w!("browsing"));
-                        let _ = opts.SetIsInPrivateModeEnabled(false);
-                    }
+                    let _ = opts.SetProfileName(&profile_name);
+                    let _ = opts.SetIsInPrivateModeEnabled(incognito);
                     if env10
                         .CreateCoreWebView2ControllerWithOptions(parent_hwnd, &opts, &handler)
                         .is_ok()
@@ -3926,9 +4051,49 @@ fn configure_webview_security_and_handlers(
             let _ = wv11.add_ContextMenuRequested(&cm_handler, &mut tok_cm);
         }
 
+        // 7b. Links middle-clicked inside embedded frames: frame messages never reach the page's
+        // own WebMessageReceived, so without this the click would be swallowed. Frames are only
+        // allowed the two link/menu messages, nothing else from the page protocol.
+        if let Ok(wv4) = webview.cast::<ICoreWebView2_4>() {
+            let app_fr = app.clone();
+            let state_fr = state.clone();
+            let tab_fr = tab_id.clone();
+            let fr_handler = FrameCreatedEventHandler::create(Box::new(move |_wv, args| {
+                let Some(frame) = args.and_then(|a| a.Frame().ok()) else { return Ok(()) };
+                let Ok(frame2) = frame.cast::<ICoreWebView2Frame2>() else { return Ok(()) };
+                let (app_fm, state_fm, tab_fm) = (app_fr.clone(), state_fr.clone(), tab_fr.clone());
+                let fm_handler = FrameWebMessageReceivedEventHandler::create(Box::new(move |_f, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let mut msg_ptr = PWSTR::null();
+                    if args.TryGetWebMessageAsString(&mut msg_ptr).is_err() {
+                        return Ok(());
+                    }
+                    let raw = take_pwstr(msg_ptr);
+                    let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else { return Ok(()) };
+                    match val.get("type").and_then(|v| v.as_str()).unwrap_or("") {
+                        "moon_middle_link" => {
+                            let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                            handle_middle_click_link(&app_fm, &state_fm, &tab_fm, &url);
+                        }
+                        "moon_menu_dismiss" => {
+                            let _ = app_fm.emit("page-menu-dismiss", ());
+                        }
+                        _ => {}
+                    }
+                    Ok(())
+                }));
+                let mut tok = 0i64;
+                let _ = frame2.add_WebMessageReceived(&fm_handler, &mut tok);
+                Ok(())
+            }));
+            let mut tok_fr = 0i64;
+            let _ = wv4.add_FrameCreated(&fr_handler, &mut tok_fr);
+        }
+
         // 8. NewWindowRequested -> open in new MoonBrowser tab (ALWAYS stays inside Ghost Window Tor env!)
         let state_nw = state.clone();
         let app_nw = app.clone();
+        let tab_nw = tab_id.clone();
         let nw_handler = NewWindowRequestedEventHandler::create(Box::new(move |wv, args| {
             let Some(args) = args else { return Ok(()) };
             let mut uri_ptr = PWSTR::null();
@@ -3971,6 +4136,7 @@ fn configure_webview_security_and_handlers(
                     } else {
                         state_nw.create_tab_meta(meta_url.clone(), popup_private, false)
                     };
+                    state_nw.inherit_container(&new_id, &tab_nw);
                     // Keep window.opener: defer the request and hand the new tab's WebView
                     // (same environment + same profile as the opener) back via SetNewWindow.
                     if let Ok(deferral) = args.GetDeferral() {
@@ -4268,6 +4434,10 @@ mod tests {
         assert_eq!(popup_tab_profile(g, false, true).1, true);
         assert_eq!(popup_tab_profile(g, true, false).1, true, "Ghost popups must never fall back to a normal profile");
         assert_eq!(popup_tab_profile("", true, false), ("about:blank".to_string(), true));
+        // A container that falls back to the main engine never shares the normal profile.
+        assert_eq!(profile_name_for(false, None), "browsing");
+        assert_eq!(profile_name_for(false, Some("work")), "container-work");
+        assert_eq!(profile_name_for(true, Some("work")), "incognito");
         assert!(is_blocked_navigation_scheme("javascript:alert(1)"));
         assert!(!is_blocked_navigation_scheme(g));
     }
@@ -4511,6 +4681,7 @@ pub fn handle_middle_click_link(app: &AppHandle, state: &Arc<SharedState>, tab_i
         || state.tabs.lock().unwrap().iter().find(|t| t.id == tab_id).map(|t| t.incognito).unwrap_or(false);
     if background {
         let nid = state.create_tab_meta_background(url.clone(), incog);
+        state.inherit_container(&nid, tab_id);
         {
             let mut tabs = state.tabs.lock().unwrap();
             if let Some(t) = tabs.iter_mut().find(|t| t.id == nid) {
@@ -4520,6 +4691,7 @@ pub fn handle_middle_click_link(app: &AppHandle, state: &Arc<SharedState>, tab_i
         create_tab_controller(app.clone(), state.clone(), nid, url, incog);
     } else {
         let nid = state.create_tab_meta(url, incog, false);
+        state.inherit_container(&nid, tab_id);
         activate_tab(app, state.clone(), nid);
     }
     let _ = app.emit("tabs-changed", ());
@@ -4691,13 +4863,18 @@ const TRANSFER_ACTIVITY_SCRIPT: &str = r#"(function () {
 pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
   if (window.__moonMiddleInit) return;
   Object.defineProperty(window, '__moonMiddleInit', { value: true });
+  // The host listens to the page and its direct frames. Deeper frames keep the engine's own
+  // new-window handling, so their links still open.
+  if (window !== window.top && window.parent !== window.top) return;
   const linkOf = (e) => {
-    const t = e.target;
-    const el = t && t.nodeType === 1 ? t : (t && t.parentElement);
-    const a = el && el.closest ? el.closest('a[href], area[href]') : null;
-    if (!a) return null;
-    const h = a.href || '';
-    return /^https?:/i.test(h) ? h : null;
+    // composedPath() also sees links inside open shadow roots (web components).
+    const path = e.composedPath ? e.composedPath() : [e.target];
+    for (const n of path) {
+      if (!n || n.nodeType !== 1 || !n.matches || !n.matches('a[href], area[href]')) continue;
+      const h = n.href || '';
+      return typeof h === 'string' && /^https?:/i.test(h) ? h : null;
+    }
+    return null;
   };
   const send = (obj) => {
     const s = JSON.stringify(obj);
@@ -4706,18 +4883,41 @@ pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
       else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon) window.webkit.messageHandlers.moon.postMessage(s);
     } catch (e) {}
   };
-  window.addEventListener('mousedown', (e) => { if (e.button === 1 && linkOf(e)) e.preventDefault(); }, true);
+  // Pages such as video grids can swap the element under the pointer between press and
+  // release (hover previews); no auxclick reaches the link then, so remember what was pressed.
+  let pressed = null;
+  const open = (h) => { pressed = null; send({ type: 'moon_middle_link', url: h }); };
+  window.addEventListener('mousedown', (e) => {
+    pressed = null;
+    if (e.button !== 1 || !e.isTrusted) return;
+    const h = linkOf(e);
+    if (!h) return;
+    e.preventDefault();
+    pressed = { h, x: e.clientX, y: e.clientY };
+  }, true);
+  window.addEventListener('mouseup', (e) => {
+    const p = pressed;
+    if (e.button !== 1 || !p) return;
+    if (Math.abs(e.clientX - p.x) > 8 || Math.abs(e.clientY - p.y) > 8) { pressed = null; return; }
+    setTimeout(() => { if (pressed === p) open(p.h); }, 0);
+  }, true);
   window.addEventListener('auxclick', (e) => {
-    if (e.button !== 1) return;
+    if (e.button !== 1 || !e.isTrusted) return;
     const h = linkOf(e);
     if (!h) return;
     e.preventDefault();
     e.stopPropagation();
-    send({ type: 'moon_middle_link', url: h });
+    open(h);
   }, true);
   const dismiss = () => send({ type: 'moon_menu_dismiss' });
   window.addEventListener('pointerdown', dismiss, true);
-  window.addEventListener('wheel', dismiss, { capture: true, passive: true });
+  // Scrolling fires many wheel events; a few per second are enough to close a menu.
+  let lastWheel = -1000;
+  window.addEventListener('wheel', (e) => {
+    if (e.timeStamp - lastWheel < 200) return;
+    lastWheel = e.timeStamp;
+    dismiss();
+  }, { capture: true, passive: true });
 })();"#;
 
 

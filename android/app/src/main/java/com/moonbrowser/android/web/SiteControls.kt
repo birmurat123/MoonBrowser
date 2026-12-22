@@ -14,6 +14,7 @@ data class SiteControlRules(
     val autoplayAllowedDomains: Set<String> = emptySet(),
     val notificationsAllowedDomains: Set<String> = emptySet(),
     val notificationsBlockedDomains: Set<String> = emptySet(),
+    val siteZoomLevels: Map<String, Int> = emptyMap(),
 )
 
 /**
@@ -100,9 +101,54 @@ object SiteControls {
             notificationsBlockedDomains = if (choice == SiteChoice.BLOCK) rules.notificationsBlockedDomains.with(host) else rules.notificationsBlockedDomains.without(host)
         )
 
+    const val MIN_ZOOM = 50
+    const val MAX_ZOOM = 200
+    const val DEFAULT_ZOOM = 100
+    const val ZOOM_STEP = 10
+
+    fun clampZoom(percent: Int): Int = percent.coerceIn(MIN_ZOOM, MAX_ZOOM)
+
+    fun zoomForHost(host: String, rules: SiteControlRules): Int {
+        if (!rules.enabled || host.isEmpty()) return DEFAULT_ZOOM
+        val key = host.lowercase().trim('.')
+        val exact = rules.siteZoomLevels[key]
+        if (exact != null) return clampZoom(exact)
+        return DEFAULT_ZOOM
+    }
+
+    fun withZoom(rules: SiteControlRules, host: String, zoomPercent: Int): SiteControlRules {
+        val key = host.lowercase().trim('.')
+        if (key.isEmpty()) return rules
+        val clamped = clampZoom(zoomPercent)
+        val next = rules.siteZoomLevels.filterKeys { !it.equals(key, ignoreCase = true) }.toMutableMap()
+        if (clamped != DEFAULT_ZOOM) next[key] = clamped
+        return rules.copy(siteZoomLevels = next)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun sanitizeZoomLevels(map: Map<String, Int>?): Map<String, Int> {
+        val raw = (map as Map<Any?, Any?>?) ?: return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        for ((k, v) in raw) {
+            val host = (k as? String)?.trim()?.lowercase()?.trim('.') ?: continue
+            if (host.isEmpty() || host.length > 253) continue
+            val num = when (v) {
+                is Number -> v.toInt()
+                else -> continue
+            }
+            val clamped = clampZoom(num)
+            if (clamped != DEFAULT_ZOOM) out[host] = clamped
+        }
+        return out
+    }
+
     /** Clears every per-site override for [host]. */
     fun resetHost(rules: SiteControlRules, host: String): SiteControlRules =
-        withNotifications(withAutoplay(withJs(rules, host, SiteChoice.DEFAULT), host, SiteChoice.DEFAULT), host, SiteChoice.DEFAULT)
+        withZoom(
+            withNotifications(withAutoplay(withJs(rules, host, SiteChoice.DEFAULT), host, SiteChoice.DEFAULT), host, SiteChoice.DEFAULT),
+            host,
+            DEFAULT_ZOOM
+        )
 
     /** Null-safe clean-up of a persisted domain set (null / non-string entries dropped). */
     @Suppress("UNCHECKED_CAST")

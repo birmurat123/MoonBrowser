@@ -3,6 +3,8 @@ package com.moonbrowser.android.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
@@ -46,6 +49,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -184,9 +191,20 @@ private fun OrganizedTabRow(
 ) {
     val cs = MaterialTheme.colorScheme
     var menu by remember { mutableStateOf(false) }
+    var dragOffsetY by remember(tab.id) { mutableStateOf(0f) }
+    var dragging by remember(tab.id) { mutableStateOf(false) }
+    val stepPx = with(LocalDensity.current) { 56.dp.toPx() }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .zIndex(if (dragging) 1f else 0f)
+            .graphicsLayer {
+                translationY = dragOffsetY
+                val scale = if (dragging) 1.02f else 1f
+                scaleX = scale
+                scaleY = scale
+            }
             .padding(start = if (indented) 14.dp else 0.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(
@@ -196,11 +214,57 @@ private fun OrganizedTabRow(
                     else -> cs.surfaceVariant
                 }
             )
-            .border(1.dp, if (isActive) cs.primary else cs.outline, RoundedCornerShape(10.dp))
+            .border(1.dp, if (dragging || isActive) cs.primary else cs.outline, RoundedCornerShape(10.dp))
+            .pointerInput(tab.id) {
+                detectDragGesturesAfterLongPress(
+                    onDragStart = { dragging = true },
+                    onDragEnd = { dragging = false; dragOffsetY = 0f },
+                    onDragCancel = { dragging = false; dragOffsetY = 0f },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        dragOffsetY += dragAmount.y
+                        while (dragOffsetY >= stepPx) {
+                            actions.onMove(tab.id, 1)
+                            dragOffsetY -= stepPx
+                        }
+                        while (dragOffsetY <= -stepPx) {
+                            actions.onMove(tab.id, -1)
+                            dragOffsetY += stepPx
+                        }
+                    }
+                )
+            }
             .clickable { actions.onSwitch(tab.id) }
-            .padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
+            .padding(start = 6.dp, end = 2.dp, top = 6.dp, bottom = 6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Default.DragHandle,
+                contentDescription = stringResource(R.string.tab_drag_reorder),
+                tint = if (dragging) cs.primary else MoonMuted,
+                modifier = Modifier
+                    .size(26.dp)
+                    .pointerInput(tab.id) {
+                        detectVerticalDragGestures(
+                            onDragStart = { dragging = true },
+                            onDragEnd = { dragging = false; dragOffsetY = 0f },
+                            onDragCancel = { dragging = false; dragOffsetY = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffsetY += dragAmount
+                                while (dragOffsetY >= stepPx) {
+                                    actions.onMove(tab.id, 1)
+                                    dragOffsetY -= stepPx
+                                }
+                                while (dragOffsetY <= -stepPx) {
+                                    actions.onMove(tab.id, -1)
+                                    dragOffsetY += stepPx
+                                }
+                            }
+                        )
+                    }
+                    .padding(end = 4.dp)
+            )
             if (tab.pinned) {
                 Icon(
                     Icons.Default.PushPin,

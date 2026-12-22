@@ -13,13 +13,13 @@
 
 <br />
 
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.30-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser_1.1.30_x64-setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.32-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.32/MoonBrowser_1.1.32_x64-setup.exe)
 &nbsp;
-[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.30%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/latest)
+[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.30%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/tag/v1.1.30)
 &nbsp;
-[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.30-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.30-android.apk)
+[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.32-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.32/MoonBrowser-1.1.32-android.apk)
 
-**Linux direct downloads (v1.1.30):** [`moonbrowser_1.1.30_amd64.deb` (4.38 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/moonbrowser_1.1.30_amd64.deb) · [`MoonBrowser-1.1.30-x86_64.AppImage` (144.04 MB)](https://github.com/birmurat123/MoonBrowser/releases/latest/download/MoonBrowser-1.1.30-x86_64.AppImage)
+**Linux direct downloads (v1.1.30):** [`moonbrowser_1.1.30_amd64.deb` (4.38 MB)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.30/moonbrowser_1.1.30_amd64.deb) · [`MoonBrowser-1.1.30-x86_64.AppImage` (144.04 MB)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.30/MoonBrowser-1.1.30-x86_64.AppImage)
 
 [Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Guide](docs/installing-windows.md) · [Linux Guide](docs/installing-linux.md) · [Android Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
 
@@ -34,6 +34,35 @@
 | ![MoonBrowser Dark New Tab Page](docs/screenshots/moonbrowser-newtab.png) | ![MoonBrowser Browsing with Moon Shield](docs/screenshots/moonbrowser-browsing.png) | ![MoonBrowser Running on Linux](docs/screenshots/linux.png) |
 
 ---
+
+## New in v1.1.32
+
+### Windows
+- **Container-Tab Privacy & Proxy Fix:** Container tabs now inherit the same WebRTC leak protection, third-party cookie blocking, VPN/proxy, and custom DNS settings as normal tabs. If a container's storage folder is temporarily locked by a closing process (for example right after changing VPN settings), the tab retries once and falls back to a separate isolated profile instead of the normal profile.
+- **Missing-Tab Fixes:** The tab strip now scrolls to new tabs, supports mouse-wheel scrolling, and fades at the edge when more tabs are hidden. Fixed swallowed middle-clicks inside embedded frames, lost tabs when a page redraws a link mid-click, and blank popups from container tabs.
+- **Resource Savings:** When the window is fully covered by other windows, pages pause drawing while continuing to run, cutting covered-window CPU by ~99% (`1,405M` → `13M` cycles/s) and resuming within a second of uncovering. Disk saves while opening sites are batched 4× more efficiently (`16` → `4` file write events), while closing normally still saves everything immediately.
+
+### Android
+
+- **Account-Free LAN Sync:** Sync bookmarks, open tabs, and settings between devices on the same Wi-Fi using a pairing PIN. Transfers are encrypted with AES-256-GCM (key derived from the PIN), the host listens on local Wi-Fi only while turned on, and passwords are never synced. No account or cloud server is required.
+- **Userscript Install from URL & Presets:** Install a userscript directly from an HTTPS `.user.js` link, and install or remove built-in presets with one tap.
+- **Touch Drag-to-Reorder Tabs:** Press and drag a tab in the tab switcher to move it into a new order.
+- **Per-Site Zoom:** Set a page zoom from `50%` to `200%` for each site from the Site controls sheet, remembered per site.
+- **High-Contrast Dark Offline Error Pages:** When a page cannot load, MoonBrowser now shows its own dark error page with high-contrast text that stays easy to read, including before Force Dark is turned on.
+- Every new optional feature is **off by default** and uses **zero resources** while disabled. Includes everything from v1.1.31 below.
+
+## New in v1.1.31 (Android)
+
+- **Crash & Freeze Fixes:** Fixed a crash that could happen when reopening MoonBrowser after Android closed it in the background (your tabs are restored, with a **Restore** or **Fresh** choice), and a Settings freeze that could happen after changing an option while the proxy was off.
+- **One-Handed Bottom Toolbar:** Move the address bar and navigation buttons to the bottom of the screen, and choose which buttons appear.
+- **Background Audio & Video Playback:** Keep media playing when you switch apps or lock the screen.
+- **Keep Links in Browser & Hide "Open in App" Banners:** Stop websites from handing links off to other apps, and hide banners that ask you to open their app. Smarter per-site Force Dark from the Moon Shield panel.
+- **Tab Groups, Pinning & Reordering:** Organize tabs into named groups, pin important tabs so they cannot be closed by accident, and reorder them in the tab switcher.
+- **One-Tap Page Translation:** Translate the current page with one tap and tap again to restore the original. Online translation is blocked in Private and Ghost tabs.
+- **Bookmark & Settings Backup:** Export bookmarks as HTML or a full backup as JSON, and import either later — no account needed, and passwords and vault data are never included.
+- **Per-Site Controls:** Set Notifications, JavaScript, and Autoplay (Default, Allow, or Block) for each site from the address-bar shield.
+- **Userscripts, Media Saver, Multiple Profiles & Mobile DevTools:** An upgraded userscripts manager, a cookie-aware Page Media Saver with Reader Mode themes and font size, isolated browser profiles, and a lightweight DevTools panel with Console, Network, and Page views.
+- Every new optional feature is **off by default** and can be turned on in Settings. See [Android Features](#android-features) for details. Includes every v1.1.30 improvement.
 
 ## New in v1.1.30
 
@@ -73,6 +102,25 @@
 
 ---
 
+## Android Features
+
+MoonBrowser for Android is a native Kotlin app with Moon Shield, Ghost Tabs over Tor, the local encrypted Password Vault, and the same dark design as desktop. **Every optional feature below is off by default and uses zero resources while disabled** — turn on only what you want in **Settings**. All features are available in all 12 interface languages.
+
+- **One-Handed Ergonomics:** Move the address bar and navigation buttons to the bottom of the screen with the **Bottom toolbar (one-handed)** option, which stays above the keyboard while typing. Choose which of the 12 toolbar buttons appear: Back, Forward, Reload / Stop, Home, New tab, Tabs, Share, Bookmarks, Find in page, Reader mode, Force dark, and Settings.
+- **Background Audio & Video Playback:** Keep audio and video playing when the app is in the background or the screen is locked, with playback controls in the notification.
+- **Link Guard & Annoyance Blocking:** **Keep links in browser** stops websites from handing links off to other apps, and **Hide "Open in app" banners** hides "Open in app", "Continue in app", and "Get the app" banners. Smarter per-site **Force Dark** from the Moon Shield panel handles pages that are already dark, and pages that fail to load show a high-contrast dark offline error page that stays easy to read.
+- **Tab Organization:** Group tabs into named groups (rename, collapse, expand, or ungroup), pin important tabs so they are protected from accidental closing, and touch drag-to-reorder tabs in the tab switcher.
+- **One-Tap Full-Page Translation:** Translate the current page in place with one tap, and tap again to restore the original. Online translation is automatically disabled in Private and Ghost tabs for privacy.
+- **Per-Site Controls:** Tap the shield in the address bar to set Notifications, JavaScript, Autoplay media (Default, Allow, or Block), and page Zoom (`50%–200%`) for the current site, or reset that site's settings.
+- **Account-Free Portability & LAN Sync:** Export bookmarks as a standard HTML file or a full backup (bookmarks, settings, and more) as JSON, and import either later. Passwords and vault data are never included. **Account-free LAN Sync** merges bookmarks, open tabs, and settings between devices on the same Wi-Fi, encrypted with AES-256-GCM and protected by a pairing PIN — no account or cloud server required, and the host listens only while turned on.
+- **Power-User Tools (All Opt-In):**
+  - **Userscripts Manager:** Add, edit, turn on or off, and delete userscripts with `@match`, `@include`, and `@exclude` rules; install from an HTTPS `.user.js` URL or from built-in presets. Userscripts never run on internal or non-web pages, and are disabled in Private and Ghost tabs.
+  - **Cookie-Aware Media Saver & Reader Mode:** Save page images, videos, and audio, including media that needs the site's session cookies. Reader Mode offers Dark, Sepia, and Light themes with adjustable font size.
+  - **Multiple Profiles:** Keep separate profiles with their own bookmarks, history, and settings, and switch, rename, or delete them.
+  - **Mobile DevTools:** A lightweight panel with Console logs, recent Network requests, and Page info including `localStorage`, opened from the Command Palette.
+
+---
+
 ## Benchmarks & Tests
 
 Every benchmark below lists the **exact MoonBrowser version**, **test date**, and **measurement conditions** it was taken under. Desktop benchmarks were measured on a Windows 11 (x64) test laptop (Intel Core i9-13900HX, 32 GB RAM, RTX 4080 Laptop GPU, 120 Hz display, AC power) using clean isolated Minimal profiles with default settings (1 GB memory budget, no optional hubs enabled). Full methodology and version history are in [TEST-REPORT.md](TEST-REPORT.md) and [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
@@ -90,6 +138,8 @@ Every benchmark below lists the **exact MoonBrowser version**, **test date**, an
 | **HTML5 Capabilities (GPUScore Web 4.0)** | **`76 / 76 (100%)`** | **v1.1.23** (Dec 18, 2026) — Windows 11 x64, clean profile |
 | **Tor Ghost Window Leak Tests** | **`5 / 5 PASS`** *(0 IP / DNS / WebRTC leaks)* | **v1.1.24** (Dec 20, 2026) — `--ghost` mode, 5 live leak-test tabs |
 | **Automated Release Verification** | **118 / 118 Rust PASS · Linux GUI PASS · Ed25519 OK** | **v1.1.28** (Dec 21, 2026) — 118 Rust unit/integration tests (`0` failed, `1` ignored), `0` release compiler warnings, all 12 locales verified (`0` missing keys, `0` clipped elements), live multi-tab smoke test, Ubuntu 22.04 `Xvfb 1280×800` GUI test, Android `versionCode 30` APK & signed `SHA256SUMS.txt` |
+| **Windows Release Verification** | **127 / 127 Rust PASS · ~99% less covered CPU** | **v1.1.32** (Dec 23, 2026) — 127 Rust unit/integration tests passed (`0` failed, `1` ignored), NSIS installer (`5.96 MB`, `6,245,415` B), container-tab proxy/privacy isolation verified, covered-window CPU `1,405M` → `13M` cycles/s, disk saves `16` → `4` |
+| **Android Release Verification** | **80 / 80 PASS · 0 crashes · 0 ANRs** | **v1.1.32** (`versionCode 34`, Dec 22, 2026) — 80 Android unit tests passed (`0` failed, `1` skipped, `1.79 s`), signed release APK (`4.15 MB`, `4,150,504` B), 7/7 Wave 4 emulator checks passed with all optional features verified off by default |
 
 ### v1.1.27 vs v1.1.28 Memory & Startup Comparison
 
@@ -108,11 +158,11 @@ Measured on Windows 11 (x64) with clean isolated profiles and the same 4-tab wor
 ---
 ## System Requirements
 
-| Platform | Requirement | Package Size (v1.1.30) |
+| Platform | Requirement | Package Size |
 |---|---|---:|
-| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.91 MB` (`6,198,704` B) |
-| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.38 MB` / `.AppImage` `144.04 MB` |
-| **Android** | Android 13 / 14+ (native APK, `versionCode 30`) | `3.58 MB` (`3,752,488` B) |
+| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.96 MB` (`6,245,415` B, v1.1.32) |
+| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.38 MB` / `.AppImage` `144.04 MB` (v1.1.30) |
+| **Android** | Android 13 / 14+ (native APK) | `4.15 MB` (`4,150,504` B, v1.1.32, `versionCode 34`) |
 ### Linux Platform Notes
 
 MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield, single-instance link opening, `xdg-settings` default-browser integration, Tor Ghost Windows, the local encrypted Password Vault (with 2FA TOTP), Local Wi-Fi QR Sync, `/proc` Moon Control, themes, and tab sleep. A few Windows-specific features differ on Linux:
@@ -144,7 +194,7 @@ MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield,
 
 ## Quick FAQ
 
-- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent open-source release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.30_x64-setup.exe`, and click **Run anyway**.
+- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent open-source release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.32_x64-setup.exe`, and click **Run anyway**.
 - **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.38 MB`).
 - **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
 - **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.

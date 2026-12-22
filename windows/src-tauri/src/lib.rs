@@ -12,6 +12,8 @@ pub mod install_mods;
 #[cfg(target_os = "linux")]
 pub mod linux_adblock;
 pub mod nss_crypto;
+#[cfg(any(target_os = "windows", test))]
+pub mod occlusion;
 pub mod popup_guard;
 pub mod privacy;
 pub mod release_sig;
@@ -40,7 +42,7 @@ use safeguard::{SafeGuardManager, SafeGuardWarningEvent};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tor_mgr::{GhostTorDaemon, GhostTorStatus};
@@ -98,6 +100,9 @@ pub struct SharedState {
     pub detected_import_sources: Mutex<Vec<DetectedBrowserSource>>,
     pub pending_crash_recovery: Mutex<Option<crash_safety::SessionAutosave>>,
     pub last_autosave_fp: Mutex<u64>,
+    /// Wakes the background state writer; unset until the app is running.
+    pub persist_tx: std::sync::OnceLock<std::sync::mpsc::Sender<()>>,
+    pub persist_dirty: AtomicBool,
     pub process_start: std::time::Instant,
     pub window_built_ms: Mutex<Option<u64>>,
     pub first_paint_ms: Mutex<Option<u64>>,
@@ -322,6 +327,8 @@ impl SharedState {
             detected_import_sources: Mutex::new(Vec::new()),
             pending_crash_recovery: Mutex::new(pending_recovery),
             last_autosave_fp: Mutex::new(0),
+            persist_tx: std::sync::OnceLock::new(),
+            persist_dirty: AtomicBool::new(false),
             process_start,
             window_built_ms: Mutex::new(None),
             first_paint_ms: Mutex::new(None),
@@ -520,10 +527,48 @@ impl SharedState {
         });
     }
 
+    /// Save soon, off the UI thread. For frequent, low-stakes changes (history, opened tabs): one
+    /// page load used to rewrite the whole state file several times. The writer thread sleeps on
+    /// its channel, so it costs nothing while idle. Anything the user expects to be saved or
+    /// erased right away calls `persist()`, which also covers whatever is still pending.
+    pub fn persist_soon(&self) {
+        match self.persist_tx.get() {
+            Some(tx) => {
+                if !self.persist_dirty.swap(true, Ordering::SeqCst) && tx.send(()).is_err() {
+                    self.persist();
+                }
+            }
+            None => self.persist(),
+        }
+    }
+
+    pub fn start_state_writer(self: &Arc<Self>) {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        if self.persist_tx.set(tx).is_err() {
+            return;
+        }
+        let st = Arc::clone(self);
+        std::thread::spawn(move || {
+            while rx.recv().is_ok() {
+                // Long enough to merge the several saves of one page load into one. Closing the
+                // window saves immediately, and tabs are also autosaved separately.
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                if st.persist_dirty.load(Ordering::SeqCst) {
+                    st.persist();
+                }
+            }
+        });
+    }
+
     pub fn persist(&self) {
         if self.is_ghost_window || self.is_satellite {
             return;
         }
+        // One writer at a time, and the state is read inside the lock: an older copy can never
+        // land on disk after a newer one.
+        static WRITING: Mutex<()> = Mutex::new(());
+        let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+        self.persist_dirty.store(false, Ordering::SeqCst);
         let settings = self.settings.lock().unwrap().clone();
         let bookmarks = self.bookmarks.lock().unwrap().clone();
         let history = self.history.lock().unwrap().clone();
@@ -582,6 +627,12 @@ impl SharedState {
     /// Add a tab without making it the active tab (links opened "in background").
     pub fn create_tab_meta_background(&self, url: String, incognito: bool) -> String {
         let mut tab = TabMeta::new(url, incognito, false);
+        // Name it after its site until the page reports a title, not "New Tab".
+        if !state::is_internal_page(&tab.url) {
+            if let Some(host) = extract_host(&tab.url) {
+                tab.title = host;
+            }
+        }
         tab.workspace_id = self.active_workspace_id.lock().unwrap().clone();
         let id = tab.id.clone();
         let mut tabs = self.tabs.lock().unwrap();
@@ -594,8 +645,25 @@ impl SharedState {
         let pos = pos.min(tabs.len());
         tabs.insert(pos, tab);
         drop(tabs);
-        self.persist();
+        self.persist_soon();
         id
+    }
+
+    /// A tab opened from a link stays in its opener's container, so its sign-ins stay separate.
+    pub fn inherit_container(&self, tab_id: &str, opener_id: &str) {
+        if self.is_ghost_window {
+            return;
+        }
+        let mut tabs = self.tabs.lock().unwrap();
+        let container = tabs.iter().find(|t| t.id == opener_id).and_then(|t| t.container_id.clone());
+        if container.is_none() {
+            return;
+        }
+        if let Some(t) = tabs.iter_mut().find(|t| t.id == tab_id && !t.incognito) {
+            t.container_id = container;
+        }
+        drop(tabs);
+        self.persist_soon();
     }
 
     pub fn create_tab_meta(&self, url: String, incognito: bool, sleeping: bool) -> String {
@@ -622,7 +690,7 @@ impl SharedState {
         let id = tab.id.clone();
         self.tabs.lock().unwrap().push(tab);
         *self.active_tab_id.lock().unwrap() = Some(id.clone());
-        self.persist();
+        self.persist_soon();
         id
     }
 
@@ -650,12 +718,14 @@ impl SharedState {
             hist.truncate(1000);
         }
         drop(hist);
-        self.persist();
+        self.persist_soon();
     }
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct BrowserSnapshot {
+    /// Increases with every snapshot, so the UI can ignore one that arrives late.
+    pub seq: u64,
     pub tabs: Vec<TabMeta>,
     pub active_tab_id: Option<String>,
     pub secondary_tab_id: Option<String>,
@@ -685,6 +755,8 @@ pub struct BrowserSnapshot {
 }
 
 fn build_snapshot(state: &SharedState) -> BrowserSnapshot {
+    static SNAPSHOT_SEQ: AtomicU64 = AtomicU64::new(1);
+    let seq = SNAPSHOT_SEQ.fetch_add(1, Ordering::SeqCst);
     let tabs = state.tabs.lock().unwrap().clone();
     let active_tab_id = state.active_tab_id.lock().unwrap().clone();
     let secondary_tab_id = state.secondary_tab_id.lock().unwrap().clone();
@@ -749,6 +821,7 @@ fn build_snapshot(state: &SharedState) -> BrowserSnapshot {
         .map(crash_safety::build_recovery_info);
 
     BrowserSnapshot {
+        seq,
         tabs,
         active_tab_id,
         secondary_tab_id,
@@ -4134,6 +4207,7 @@ fn detach_tab(
         cmd.spawn().map_err(|e| e.to_string())?;
     }
     if total <= 1 {
+        state.persist();
         app.exit(0);
         return Ok(build_snapshot(&state));
     }
@@ -6493,6 +6567,7 @@ pub fn run() {
                 // Extensions load only in the normal browsing profile, never in the Ghost Window
                 wb = wb.browser_extensions_enabled(!shared.is_ghost_window);
                 wb = wb.additional_browser_args(&browser_args);
+                webview_mgr::set_browser_args(&browser_args);
             }
             #[cfg(not(target_os = "windows"))]
             {
@@ -6520,6 +6595,7 @@ pub fn run() {
                 Some(shared.process_start.elapsed().as_millis() as u64);
 
             let handle = app.handle().clone();
+            shared.start_state_writer();
 
             // Defer heavy disk filter-list hydration (221k+ rules) until the first external http/https
             // navigation so idle moon://newtab startup stays ultra-lean. If startup already has an
@@ -7414,6 +7490,7 @@ mod win_lifecycle {
 
     pub fn on_minimized(window: &tauri::Window) {
         FOCUS_GEN.fetch_add(1, Ordering::SeqCst);
+        webview_mgr::set_window_covered(window.app_handle(), false, || true);
         let has_transfer = if let Some(st) = window.try_state::<Arc<SharedState>>() {
             webview_mgr::suspend_tabs_on_minimize(window.app_handle(), st.inner().clone());
             st.inner().has_any_active_transfer()
@@ -7432,11 +7509,45 @@ mod win_lifecycle {
     pub fn on_active(window: &tauri::Window) {
         FOCUS_GEN.fetch_add(1, Ordering::SeqCst);
         let _ = sys_monitor::set_self_tree_efficiency_mode(false);
+        webview_mgr::set_window_covered(window.app_handle(), false, || true);
         webview_mgr::update_layout(window.app_handle(), None);
+    }
+
+    /// While another app is in front, stop drawing pages once the window is completely covered
+    /// and start again as soon as any part of it shows. Pages are only marked hidden, never
+    /// suspended, so messages, timers and notifications keep working. Tabs playing audio and
+    /// running transfers are left alone. Ends when the window is focused or minimized.
+    fn watch_coverage(window: &tauri::Window, gen: u64) {
+        let app = window.app_handle().clone();
+        tauri::async_runtime::spawn(async move {
+            let mut covered_checks = 0u32;
+            let mut paused = false;
+            loop {
+                let wait = if paused { 150 } else { 1000 };
+                tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
+                if FOCUS_GEN.load(Ordering::SeqCst) != gen {
+                    return;
+                }
+                let Some(st) = app.try_state::<Arc<SharedState>>() else { return };
+                let busy = st.tabs.lock().unwrap().iter().any(|t| t.playing_audio)
+                    || st.has_any_active_transfer();
+                let covered = !busy && webview_mgr::main_window_covered(&app);
+                covered_checks = if covered { covered_checks + 1 } else { 0 };
+                // Three checks in a row, so passing windows do not make the page flicker.
+                let pause = covered && (paused || covered_checks >= 3);
+                if pause != paused {
+                    paused = pause;
+                    webview_mgr::set_window_covered(&app, paused, move || {
+                        FOCUS_GEN.load(Ordering::SeqCst) == gen
+                    });
+                }
+            }
+        });
     }
 
     pub fn on_unfocused(window: &tauri::Window) {
         let gen = FOCUS_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        watch_coverage(window, gen);
         tauri::async_runtime::spawn_blocking(|| {
             let _ = sys_monitor::trim_process_tree_working_set_throttled(10);
         });

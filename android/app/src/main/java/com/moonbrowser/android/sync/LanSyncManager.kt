@@ -16,10 +16,14 @@ import java.net.Socket
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.GeneralSecurityException
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
+import javax.crypto.Mac
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
@@ -81,6 +85,11 @@ private data class EncryptedEnvelope(
     val ct: String = ""
 )
 
+private data class ChallengeResponse(val nonce: String? = "", val salt: String? = "")
+
+/** Authenticated sync request: HMAC-SHA256 proof over a single-use challenge nonce. payload is set for push only. */
+private data class AuthRequest(val nonce: String? = "", val mac: String? = "", val payload: String? = null)
+
 /**
  * Account-free, opt-in local Wi-Fi sync using AES-256-GCM derived from a user-entered pairing PIN.
  * Strictly restricted to private LAN IPv4 addresses; zero listeners run unless explicitly started.
@@ -91,6 +100,13 @@ class LanSyncManager {
     private var serverSocket: ServerSocket? = null
     @Volatile
     private var serverThread: Thread? = null
+
+    // Challenge-response state: outstanding single-use nonces and per-IP failure counters.
+    private val pendingChallenges = ConcurrentHashMap<String, PendingChallenge>()
+    private val authFailures = ConcurrentHashMap<String, FailureWindow>()
+
+    private data class PendingChallenge(val salt: ByteArray, val expiresAtMs: Long)
+    private class FailureWindow(@Volatile var windowStartMs: Long, val count: AtomicInteger = AtomicInteger(0))
 
     val isHosting: Boolean get() = running.get()
 
@@ -155,18 +171,50 @@ class LanSyncManager {
                 writeHttpResponse(s, 403, "PIN not configured")
                 return
             }
-            if (req.path != SYNC_PATH) {
-                writeHttpResponse(s, 404, "Not Found")
+            // Brute-force guard: too many failed PIN proofs from one IP -> temporarily refuse.
+            if (isRateLimited(remoteIp)) {
+                writeHttpResponse(s, 429, "Too Many Requests")
                 return
             }
-            when (req.method) {
-                "GET" -> {
-                    val enc = encryptPayload(localPayloadProvider(), pin)
-                    writeHttpResponse(s, 200, enc, "application/json")
+            when {
+                req.method == "GET" && req.path == CHALLENGE_PATH -> {
+                    pruneChallenges()
+                    if (pendingChallenges.size >= MAX_PENDING_CHALLENGES) {
+                        writeHttpResponse(s, 429, "Too Many Requests")
+                        return
+                    }
+                    val nonce = ByteArray(NONCE_BYTES).also { rng.nextBytes(it) }
+                    val salt = ByteArray(SALT_BYTES).also { rng.nextBytes(it) }
+                    val nonceHex = toHex(nonce)
+                    pendingChallenges[nonceHex] = PendingChallenge(salt, System.currentTimeMillis() + CHALLENGE_TTL_MS)
+                    val body = "{\"nonce\":\"$nonceHex\",\"salt\":\"${Base64.getEncoder().encodeToString(salt)}\"}"
+                    writeHttpResponse(s, 200, body, "application/json")
                 }
-                "POST" -> {
+                // Security: never serve sync ciphertext to an unauthenticated GET. Clients must
+                // prove knowledge of the PIN via POST /moon-sync with a challenge HMAC.
+                req.method == "GET" && req.path == SYNC_PATH -> {
+                    writeHttpResponse(s, 403, "Authentication required: use challenge-response")
+                }
+                req.method == "POST" && req.path == SYNC_PATH -> {
+                    val auth = try {
+                        gson.fromJson(req.body, AuthRequest::class.java)
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (auth == null || !verifyChallenge(auth, pin)) {
+                        recordAuthFailure(remoteIp)
+                        writeHttpResponse(s, 403, "Invalid PIN or challenge")
+                        return
+                    }
+                    val remotePayload = auth.payload
+                    if (remotePayload.isNullOrBlank()) {
+                        // Pull: authenticated read of the host payload.
+                        val enc = encryptPayload(localPayloadProvider(), pin)
+                        writeHttpResponse(s, 200, enc, "application/json")
+                        return
+                    }
                     val remote = try {
-                        decryptPayload(req.body, pin)
+                        decryptPayload(remotePayload, pin)
                     } catch (_: Exception) {
                         writeHttpResponse(s, 403, "Invalid PIN or payload")
                         return
@@ -176,9 +224,45 @@ class LanSyncManager {
                     val enc = encryptPayload(merged, pin)
                     writeHttpResponse(s, 200, enc, "application/json")
                 }
+                req.path != SYNC_PATH && req.path != CHALLENGE_PATH -> writeHttpResponse(s, 404, "Not Found")
                 else -> writeHttpResponse(s, 405, "Method Not Allowed")
             }
         }
+    }
+
+    /** Consumes the nonce (single use) and checks HMAC-SHA256(PBKDF2(pin, salt), nonce) in constant time. */
+    private fun verifyChallenge(auth: AuthRequest, pin: String): Boolean {
+        val nonceHex = auth.nonce?.trim()?.lowercase().orEmpty()
+        val macHex = auth.mac?.trim()?.lowercase().orEmpty()
+        if (nonceHex.length != NONCE_BYTES * 2 || macHex.length != 64) return false
+        val pending = pendingChallenges.remove(nonceHex) ?: return false
+        if (System.currentTimeMillis() > pending.expiresAtMs) return false
+        val nonce = fromHex(nonceHex) ?: return false
+        val given = fromHex(macHex) ?: return false
+        val expected = computeChallengeMac(pin, pending.salt, nonce)
+        return MessageDigest.isEqual(expected, given)
+    }
+
+    private fun pruneChallenges() {
+        val now = System.currentTimeMillis()
+        pendingChallenges.entries.removeIf { now > it.value.expiresAtMs }
+    }
+
+    private fun isRateLimited(ip: String): Boolean {
+        val w = authFailures[ip] ?: return false
+        if (System.currentTimeMillis() - w.windowStartMs > AUTH_FAILURE_WINDOW_MS) {
+            authFailures.remove(ip)
+            return false
+        }
+        return w.count.get() >= MAX_AUTH_FAILURES
+    }
+
+    private fun recordAuthFailure(ip: String) {
+        val now = System.currentTimeMillis()
+        val w = authFailures.compute(ip) { _, old ->
+            if (old == null || now - old.windowStartMs > AUTH_FAILURE_WINDOW_MS) FailureWindow(now) else old
+        }!!
+        w.count.incrementAndGet()
     }
 
     private data class SimpleHttpRequest(val method: String, val path: String, val body: String)
@@ -232,6 +316,7 @@ class LanSyncManager {
             403 -> "Forbidden"
             404 -> "Not Found"
             405 -> "Method Not Allowed"
+            429 -> "Too Many Requests"
             else -> "Error"
         }
         val bytes = body.toByteArray(StandardCharsets.UTF_8)
@@ -247,8 +332,14 @@ class LanSyncManager {
 
     companion object {
         const val DEFAULT_PORT = 48291
-        const val MIN_PIN_LENGTH = 4
+        const val MIN_PIN_LENGTH = 6
         const val SYNC_PATH = "/moon-sync"
+        const val CHALLENGE_PATH = "/moon-sync/challenge"
+        private const val NONCE_BYTES = 32
+        private const val CHALLENGE_TTL_MS = 30_000L
+        private const val MAX_PENDING_CHALLENGES = 64
+        private const val MAX_AUTH_FAILURES = 5
+        private const val AUTH_FAILURE_WINDOW_MS = 60_000L
         private const val SOCKET_TIMEOUT_MS = 5000
         private const val MAX_PAYLOAD_BYTES = 2 * 1024 * 1024
         private const val PBKDF2_ITERATIONS = 100_000
@@ -409,10 +500,22 @@ class LanSyncManager {
             )
         }
 
-        fun pullFromPeer(peerAddress: String, pin: String): LanSyncPayload {
-            val (host, port) = parsePeerAddress(peerAddress)
-                ?: throw IllegalArgumentException("Peer must be a private LAN IP (e.g. 192.168.1.20:48291)")
-            val conn = (URL("http://$host:$port$SYNC_PATH").openConnection() as HttpURLConnection).apply {
+        private fun computeChallengeMac(pin: String, salt: ByteArray, nonce: ByteArray): ByteArray {
+            val key = deriveKey(pin.trim(), salt)
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(key.encoded, "HmacSHA256"))
+            return mac.doFinal(nonce)
+        }
+
+        private fun toHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+
+        private fun fromHex(s: String): ByteArray? {
+            if (s.length % 2 != 0 || !s.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
+            return ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        }
+
+        private fun fetchChallenge(host: String, port: Int): Pair<String, ByteArray> {
+            val conn = (URL("http://$host:$port$CHALLENGE_PATH").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = SOCKET_TIMEOUT_MS
                 readTimeout = SOCKET_TIMEOUT_MS
@@ -420,18 +523,31 @@ class LanSyncManager {
             }
             try {
                 val code = conn.responseCode
-                if (code != 200) throw IOException("Peer returned HTTP $code")
+                if (code != 200) throw IOException("Peer returned HTTP $code for challenge")
                 val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                return decryptPayload(body, pin)
+                val ch = gson.fromJson(body, ChallengeResponse::class.java)
+                    ?: throw IOException("Malformed challenge")
+                val nonce = ch.nonce?.trim()?.lowercase().orEmpty()
+                if (nonce.length != NONCE_BYTES * 2 || fromHex(nonce) == null || ch.salt.isNullOrBlank()) {
+                    throw IOException("Malformed challenge")
+                }
+                return nonce to Base64.getDecoder().decode(ch.salt)
             } finally {
                 conn.disconnect()
             }
         }
 
-        fun pushToPeer(peerAddress: String, pin: String, payload: LanSyncPayload): LanSyncPayload {
-            val (host, port) = parsePeerAddress(peerAddress)
-                ?: throw IllegalArgumentException("Peer must be a private LAN IP (e.g. 192.168.1.20:48291)")
-            val encrypted = encryptPayload(payload, pin).toByteArray(StandardCharsets.UTF_8)
+        /** Builds the authenticated POST body: fresh challenge nonce + HMAC proof (+ optional encrypted payload for push). */
+        private fun buildAuthRequest(host: String, port: Int, pin: String, encryptedPayload: String?): String {
+            val cleanPin = pin.trim()
+            require(cleanPin.length >= MIN_PIN_LENGTH) { "Pairing PIN must be at least $MIN_PIN_LENGTH characters" }
+            val (nonceHex, salt) = fetchChallenge(host, port)
+            val mac = computeChallengeMac(cleanPin, salt, fromHex(nonceHex)!!)
+            return gson.toJson(AuthRequest(nonce = nonceHex, mac = toHex(mac), payload = encryptedPayload))
+        }
+
+        private fun postAuth(host: String, port: Int, body: String): String {
+            val bytes = body.toByteArray(StandardCharsets.UTF_8)
             val conn = (URL("http://$host:$port$SYNC_PATH").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
@@ -439,17 +555,31 @@ class LanSyncManager {
                 readTimeout = SOCKET_TIMEOUT_MS
                 instanceFollowRedirects = false
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                setFixedLengthStreamingMode(encrypted.size)
+                setFixedLengthStreamingMode(bytes.size)
             }
             try {
-                conn.outputStream.use { it.write(encrypted) }
+                conn.outputStream.use { it.write(bytes) }
                 val code = conn.responseCode
                 if (code != 200) throw IOException("Peer returned HTTP $code")
-                val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                return decryptPayload(body, pin)
+                return conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
             } finally {
                 conn.disconnect()
             }
+        }
+
+        fun pullFromPeer(peerAddress: String, pin: String): LanSyncPayload {
+            val (host, port) = parsePeerAddress(peerAddress)
+                ?: throw IllegalArgumentException("Peer must be a private LAN IP (e.g. 192.168.1.20:48291)")
+            val body = postAuth(host, port, buildAuthRequest(host, port, pin, null))
+            return decryptPayload(body, pin)
+        }
+
+        fun pushToPeer(peerAddress: String, pin: String, payload: LanSyncPayload): LanSyncPayload {
+            val (host, port) = parsePeerAddress(peerAddress)
+                ?: throw IllegalArgumentException("Peer must be a private LAN IP (e.g. 192.168.1.20:48291)")
+            val encrypted = encryptPayload(payload, pin)
+            val body = postAuth(host, port, buildAuthRequest(host, port, pin, encrypted))
+            return decryptPayload(body, pin)
         }
 
         fun localWifiIpAddress(): String? {

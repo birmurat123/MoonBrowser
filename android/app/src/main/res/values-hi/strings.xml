@@ -141,7 +141,7 @@
     <string name="settings_wave4_header">लोकल वाई-फाई सिंक (वैकल्पिक)</string>
     <string name="setting_lan_sync">बिना खाते के LAN सिंक</string>
     <string name="setting_lan_sync_desc">पेयरिंग PIN के साथ लोकल वाई-फाई पर बुकमार्क, टैब और सेटिंग्स सिंक करें। पासवर्ड कभी सिंक नहीं होते।</string>
-    <string name="lan_sync_pin_label">पेयरिंग PIN (4+ अक्षर)</string>
+    <string name="lan_sync_pin_label">पेयरिंग PIN (6+ अक्षर)</string>
     <string name="lan_sync_pin_placeholder">साझा PIN दर्ज करें</string>
     <string name="lan_sync_peer_label">पीयर लोकल IP:पोर्ट</string>
     <string name="lan_sync_host_toggle">वाई-फाई पर होस्ट करें</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">अभी सिंक करें</string>
     <string name="lan_sync_push_btn">पीयर को भेजें</string>
     <string name="lan_sync_host_stopped">वाई-फाई सिंक होस्ट बंद</string>
-    <string name="lan_sync_pin_short">पहले कम से कम 4 अक्षरों का PIN दर्ज करें</string>
+    <string name="lan_sync_pin_short">पहले कम से कम 6 अक्षरों का PIN दर्ज करें</string>
     <string name="lan_sync_syncing">लोकल वाई-फाई पर सिंक हो रहा है…</string>
     <string name="lan_sync_merged_ok">%1$d बुकमार्क और %2$d टैब सिंक हुए</string>
     <string name="lan_sync_pushed_ok">%1$d बुकमार्क और %2$d टैब भेजे गए</string>

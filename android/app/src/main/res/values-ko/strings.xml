@@ -141,7 +141,7 @@
     <string name="settings_wave4_header">로컬 Wi-Fi 동기화 (선택)</string>
     <string name="setting_lan_sync">계정 없는 LAN 동기화</string>
     <string name="setting_lan_sync_desc">페어링 PIN으로 로컬 Wi-Fi에서 북마크, 탭, 설정을 동기화합니다. 비밀번호는 동기화되지 않습니다.</string>
-    <string name="lan_sync_pin_label">페어링 PIN (4자 이상)</string>
+    <string name="lan_sync_pin_label">페어링 PIN (6자 이상)</string>
     <string name="lan_sync_pin_placeholder">공유 PIN 입력</string>
     <string name="lan_sync_peer_label">상대 로컬 IP:포트</string>
     <string name="lan_sync_host_toggle">Wi-Fi에서 호스트</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">지금 동기화</string>
     <string name="lan_sync_push_btn">상대에 전송</string>
     <string name="lan_sync_host_stopped">Wi-Fi 동기화 호스트 중지됨</string>
-    <string name="lan_sync_pin_short">먼저 4자 이상의 PIN을 입력하세요</string>
+    <string name="lan_sync_pin_short">먼저 6자 이상의 PIN을 입력하세요</string>
     <string name="lan_sync_syncing">로컬 Wi-Fi로 동기화 중…</string>
     <string name="lan_sync_merged_ok">북마크 %1$d개, 탭 %2$d개 동기화됨</string>
     <string name="lan_sync_pushed_ok">북마크 %1$d개, 탭 %2$d개 전송됨</string>

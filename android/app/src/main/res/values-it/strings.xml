@@ -141,7 +141,7 @@
     <string name="settings_wave4_header">Sincronizzazione Wi-Fi locale (Opzionale)</string>
     <string name="setting_lan_sync">Sincronizzazione LAN senza account</string>
     <string name="setting_lan_sync_desc">Sincronizza segnalibri, schede e impostazioni su Wi-Fi locale con un PIN. Le password non vengono mai sincronizzate.</string>
-    <string name="lan_sync_pin_label">PIN di abbinamento (4+ caratteri)</string>
+    <string name="lan_sync_pin_label">PIN di abbinamento (6+ caratteri)</string>
     <string name="lan_sync_pin_placeholder">Inserisci PIN condiviso</string>
     <string name="lan_sync_peer_label">IP:porta locale del peer</string>
     <string name="lan_sync_host_toggle">Ospita su Wi-Fi</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">Sincronizza ora</string>
     <string name="lan_sync_push_btn">Invia al peer</string>
     <string name="lan_sync_host_stopped">Host Wi-Fi fermato</string>
-    <string name="lan_sync_pin_short">Inserisci prima un PIN di almeno 4 caratteri</string>
+    <string name="lan_sync_pin_short">Inserisci prima un PIN di almeno 6 caratteri</string>
     <string name="lan_sync_syncing">Sincronizzazione Wi-Fi locale…</string>
     <string name="lan_sync_merged_ok">%1$d segnalibri e %2$d schede sincronizzati</string>
     <string name="lan_sync_pushed_ok">%1$d segnalibri e %2$d schede inviati</string>

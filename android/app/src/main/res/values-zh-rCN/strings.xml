@@ -141,7 +141,7 @@
     <string name="settings_wave4_header">局域网 Wi-Fi 同步（可选）</string>
     <string name="setting_lan_sync">免账号局域网同步</string>
     <string name="setting_lan_sync_desc">使用配对 PIN 通过本地 Wi-Fi 直接同步书签、标签页和设置。绝不同步密码。</string>
-    <string name="lan_sync_pin_label">配对 PIN（至少 4 位）</string>
+    <string name="lan_sync_pin_label">配对 PIN（至少 6 位）</string>
     <string name="lan_sync_pin_placeholder">输入共享 PIN</string>
     <string name="lan_sync_peer_label">对端局域网 IP:端口</string>
     <string name="lan_sync_host_toggle">在 Wi-Fi 上开启主机</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">立即同步（拉取并合并）</string>
     <string name="lan_sync_push_btn">推送到对端</string>
     <string name="lan_sync_host_stopped">Wi-Fi 同步主机已停止</string>
-    <string name="lan_sync_pin_short">请先输入至少 4 位的配对 PIN</string>
+    <string name="lan_sync_pin_short">请先输入至少 6 位的配对 PIN</string>
     <string name="lan_sync_syncing">正在通过本地 Wi-Fi 同步…</string>
     <string name="lan_sync_merged_ok">已同步 %1$d 个书签和 %2$d 个标签页</string>
     <string name="lan_sync_pushed_ok">已推送并合并 %1$d 个书签和 %2$d 个标签页</string>

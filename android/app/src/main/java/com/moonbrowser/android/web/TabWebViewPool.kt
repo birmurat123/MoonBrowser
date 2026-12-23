@@ -246,6 +246,19 @@ class TabWebViewPool(
     private val activeViews = HashMap<String, WebView>()
     private val hungRenderers = ConcurrentHashMap<String, WebViewRenderProcess>()
     private val ghostTabIds = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * True when a Private/Ghost tab ran on a WebView without multi-profile support, so its
+     * cookies landed in the shared default cookie store and must be purged afterwards.
+     */
+    @Volatile
+    private var fallbackPrivateCookiesDirty = false
+
+    private fun isMultiProfileSupported(): Boolean = try {
+        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+    } catch (_: Throwable) {
+        false
+    }
     private val docStartHandlers = HashMap<String, ScriptHandler>()
     private val contextWrappers = HashMap<String, MutableContextWrapper>()
     private val savedBundles = HashMap<String, Bundle>()
@@ -367,12 +380,17 @@ class TabWebViewPool(
 
         val effectiveIncognito = incognito || isGhost
         if (effectiveIncognito) {
-            try {
-                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            if (isMultiProfileSupported()) {
+                try {
                     WebViewCompat.setProfile(wv, if (isGhost) "Ghost" else "Incognito")
+                } catch (_: Exception) {
                 }
-            } catch (_: Exception) {
+            } else {
+                fallbackPrivateCookiesDirty = true
             }
+        } else if (fallbackPrivateCookiesDirty && activeViews.isEmpty()) {
+            // A normal tab is starting with nothing else open: purge leftover private cookies first.
+            purgeFallbackPrivateCookies()
         }
 
         val pkgVersion = try {
@@ -1096,6 +1114,30 @@ class TabWebViewPool(
         if (wasIncognito && !effectiveGhost && !anyIncognitoRemaining) {
             clearIsolatedProfile("Incognito")
         }
+        if (fallbackPrivateCookiesDirty) {
+            if (activeViews.isEmpty()) {
+                // Nothing open any more: remove every cookie written during the private session.
+                purgeFallbackPrivateCookies()
+            } else if (effectiveIncognito && !anyIncognitoRemaining && !anyGhostRemaining && ghostTabIds.isEmpty()) {
+                // Normal tabs still open and share the cookie store: drop private session cookies now.
+                try {
+                    @Suppress("DEPRECATION")
+                    CookieManager.getInstance().removeSessionCookies(null)
+                    CookieManager.getInstance().flush()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun purgeFallbackPrivateCookies() {
+        if (!fallbackPrivateCookiesDirty) return
+        try {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {
+        }
+        fallbackPrivateCookiesDirty = false
     }
 
     private fun clearIsolatedProfile(profileName: String) {
@@ -1125,6 +1167,7 @@ class TabWebViewPool(
             wv.destroy()
         }
         activeViews.clear()
+        purgeFallbackPrivateCookies()
         contextWrappers.clear()
         savedBundles.clear()
         ghostTabIds.clear()

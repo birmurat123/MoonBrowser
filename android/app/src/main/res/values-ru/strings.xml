@@ -141,7 +141,7 @@
     <string name="settings_wave4_header">Локальная Wi-Fi синхронизация (Опционально)</string>
     <string name="setting_lan_sync">LAN-синхронизация без аккаунта</string>
     <string name="setting_lan_sync_desc">Синхронизация закладок, вкладок и настроек по Wi-Fi с PIN-кодом. Пароли никогда не передаются.</string>
-    <string name="lan_sync_pin_label">PIN-код пары (от 4 символов)</string>
+    <string name="lan_sync_pin_label">PIN-код пары (от 6 символов)</string>
     <string name="lan_sync_pin_placeholder">Введите общий PIN</string>
     <string name="lan_sync_peer_label">Локальный IP:порт устройства</string>
     <string name="lan_sync_host_toggle">Хост в Wi-Fi</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">Синхронизировать</string>
     <string name="lan_sync_push_btn">Отправить</string>
     <string name="lan_sync_host_stopped">Wi-Fi хост остановлен</string>
-    <string name="lan_sync_pin_short">Сначала введите PIN длиной от 4 символов</string>
+    <string name="lan_sync_pin_short">Сначала введите PIN длиной от 6 символов</string>
     <string name="lan_sync_syncing">Синхронизация по локальному Wi-Fi…</string>
     <string name="lan_sync_merged_ok">Синхронизировано: %1$d закладок и %2$d вкладок</string>
     <string name="lan_sync_pushed_ok">Отправлено: %1$d закладок и %2$d вкладок</string>

@@ -141,7 +141,7 @@
     <string name="settings_wave4_header">Synchronisation Wi-Fi locale (Optionnel)</string>
     <string name="setting_lan_sync">Synchro LAN sans compte</string>
     <string name="setting_lan_sync_desc">Synchronisez favoris, onglets et réglages en Wi-Fi local avec un code PIN. Les mots de passe ne sont jamais synchronisés.</string>
-    <string name="lan_sync_pin_label">Code PIN (4+ caractères)</string>
+    <string name="lan_sync_pin_label">Code PIN (6+ caractères)</string>
     <string name="lan_sync_pin_placeholder">Saisir le PIN partagé</string>
     <string name="lan_sync_peer_label">IP:port local de l\'pair</string>
     <string name="lan_sync_host_toggle">Héberger en Wi-Fi</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">Synchroniser</string>
     <string name="lan_sync_push_btn">Envoyer</string>
     <string name="lan_sync_host_stopped">Hôte Wi-Fi arrêté</string>
-    <string name="lan_sync_pin_short">Saisissez un PIN d\'au moins 4 caractères</string>
+    <string name="lan_sync_pin_short">Saisissez un PIN d\'au moins 6 caractères</string>
     <string name="lan_sync_syncing">Synchronisation Wi-Fi locale…</string>
     <string name="lan_sync_merged_ok">%1$d favoris et %2$d onglets synchronisés</string>
     <string name="lan_sync_pushed_ok">%1$d favoris et %2$d onglets envoyés</string>

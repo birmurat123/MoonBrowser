@@ -841,8 +841,13 @@ fn handle_script_message(app: &AppHandle, state: &Arc<SharedState>, tab_id: &str
             drop(tabs);
             let _ = app.emit("tabs-changed", ());
         }
-        "moon_save_password" => {
+        "moon_save_password" | "moon_login_submit" => {
             if state.is_ghost_window {
+                return;
+            }
+            // Never offer to save passwords from Private tabs.
+            let tab_incognito = HOST.with(|h| h.borrow().tabs.get(tab_id).map(|t| t.incognito).unwrap_or(true));
+            if tab_incognito {
                 return;
             }
             let Some(native_origin) = extract_http_origin(current_url) else {

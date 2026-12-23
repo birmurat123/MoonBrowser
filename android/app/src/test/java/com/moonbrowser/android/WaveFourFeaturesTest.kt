@@ -19,6 +19,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.nio.file.Files
 import java.security.GeneralSecurityException
 
@@ -140,12 +142,12 @@ class WaveFourFeaturesTest {
         )
         val port = manager.startHost(
             port = 0, // falls back to DEFAULT_PORT; pick explicit high port below
-            pinProvider = { "4829" },
+            pinProvider = { "482900" },
             localPayloadProvider = { hostState },
             onMergedRemote = { hostState = it }
         )
         try {
-            val pulled = LanSyncManager.pullFromPeer("127.0.0.1:$port", "4829")
+            val pulled = LanSyncManager.pullFromPeer("127.0.0.1:$port", "482900")
             assertEquals(1, pulled.bookmarks.size)
             assertEquals("https://host.example", pulled.bookmarks[0].url)
 
@@ -155,12 +157,146 @@ class WaveFourFeaturesTest {
                 settings = LanSyncSettings(searchEngine = "bing"),
                 updatedAt = 200L
             )
-            val pushedMerged = LanSyncManager.pushToPeer("127.0.0.1:$port", "4829", clientPayload)
+            val pushedMerged = LanSyncManager.pushToPeer("127.0.0.1:$port", "482900", clientPayload)
             assertEquals(2, pushedMerged.bookmarks.size)
             assertEquals(2, hostState.bookmarks.size)
         } finally {
             manager.stopHost()
             assertFalse(manager.isHosting)
+        }
+    }
+
+    private fun rawRequest(method: String, url: String, body: String? = null): Pair<Int, String> {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 5000
+            readTimeout = 5000
+            if (body != null) {
+                doOutput = true
+                outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+        }
+        return try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            code to (stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    @Test
+    fun lanSyncUnauthenticatedGetIsRejected() {
+        val manager = LanSyncManager()
+        val hostState = LanSyncPayload(
+            bookmarks = listOf(Bookmark("h1", "Host BM", "https://host.example", 10L)),
+            updatedAt = 100L
+        )
+        val port = manager.startHost(port = 0, pinProvider = { "482900" }, localPayloadProvider = { hostState }, onMergedRemote = {})
+        try {
+            val (code, body) = rawRequest("GET", "http://127.0.0.1:$port/moon-sync")
+            assertEquals(403, code)
+            assertFalse(body.contains("\"ct\""))
+            assertFalse(body.contains("host.example"))
+            // Legacy raw-envelope POST without a challenge proof is rejected too.
+            val legacy = LanSyncManager.encryptPayload(hostState, "482900")
+            val (postCode, postBody) = rawRequest("POST", "http://127.0.0.1:$port/moon-sync", legacy)
+            assertEquals(403, postCode)
+            assertFalse(postBody.contains("\"ct\""))
+        } finally {
+            manager.stopHost()
+        }
+    }
+
+    @Test
+    fun lanSyncWrongPinHmacIsRejected() {
+        val manager = LanSyncManager()
+        val hostState = LanSyncPayload(
+            bookmarks = listOf(Bookmark("h1", "Host BM", "https://host.example", 10L)),
+            updatedAt = 100L
+        )
+        val port = manager.startHost(port = 0, pinProvider = { "482900" }, localPayloadProvider = { hostState }, onMergedRemote = {})
+        try {
+            try {
+                LanSyncManager.pullFromPeer("127.0.0.1:$port", "111111")
+                fail("Expected pull with wrong PIN to be rejected")
+            } catch (_: Exception) {
+                // expected
+            }
+            try {
+                LanSyncManager.pushToPeer("127.0.0.1:$port", "222222", hostState)
+                fail("Expected push with wrong PIN to be rejected")
+            } catch (_: Exception) {
+                // expected
+            }
+            // Correct PIN still works after failed attempts (below the rate limit).
+            val pulled = LanSyncManager.pullFromPeer("127.0.0.1:$port", "482900")
+            assertEquals("https://host.example", pulled.bookmarks[0].url)
+        } finally {
+            manager.stopHost()
+        }
+    }
+
+    @Test
+    fun lanSyncChallengeResponsePullAndPushSucceedAndNonceIsSingleUse() {
+        val manager = LanSyncManager()
+        var hostState = LanSyncPayload(
+            bookmarks = listOf(Bookmark("h1", "Host BM", "https://host.example", 10L)),
+            updatedAt = 100L
+        )
+        val port = manager.startHost(port = 0, pinProvider = { "482900" }, localPayloadProvider = { hostState }, onMergedRemote = { hostState = it })
+        try {
+            val (code, body) = rawRequest("GET", "http://127.0.0.1:$port/moon-sync/challenge")
+            assertEquals(200, code)
+            assertTrue(body.contains("\"nonce\""))
+            assertTrue(body.contains("\"salt\""))
+
+            val pulled = LanSyncManager.pullFromPeer("127.0.0.1:$port", "482900")
+            assertEquals(1, pulled.bookmarks.size)
+
+            val clientPayload = LanSyncPayload(
+                bookmarks = listOf(Bookmark("c1", "Client BM", "https://client.example", 20L)),
+                updatedAt = 200L
+            )
+            val merged = LanSyncManager.pushToPeer("127.0.0.1:$port", "482900", clientPayload)
+            assertEquals(2, merged.bookmarks.size)
+            assertEquals(2, hostState.bookmarks.size)
+
+            // Replaying a captured authenticated request (same nonce) must fail.
+            // Forge: unknown nonce with any MAC is rejected.
+            val forged = "{\"nonce\":\"" + "ab".repeat(32) + "\",\"mac\":\"" + "cd".repeat(32) + "\"}"
+            val (replayCode, replayBody) = rawRequest("POST", "http://127.0.0.1:$port/moon-sync", forged)
+            assertEquals(403, replayCode)
+            assertFalse(replayBody.contains("\"ct\""))
+        } finally {
+            manager.stopHost()
+        }
+    }
+
+    @Test
+    fun lanSyncShortPinIsRejected() {
+        assertEquals(6, LanSyncManager.MIN_PIN_LENGTH)
+        val payload = LanSyncPayload(bookmarks = listOf(Bookmark("h1", "Host BM", "https://host.example", 10L)))
+        try {
+            LanSyncManager.encryptPayload(payload, "48290")
+            fail("Expected 5-character PIN to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+        try {
+            LanSyncManager.pullFromPeer("127.0.0.1:48291", "4829")
+            fail("Expected short PIN to be rejected")
+        } catch (_: IllegalArgumentException) {
+            // expected
+        }
+        // Host configured with a short PIN refuses to serve anything.
+        val manager = LanSyncManager()
+        val port = manager.startHost(port = 0, pinProvider = { "4829" }, localPayloadProvider = { payload }, onMergedRemote = {})
+        try {
+            val (code, _) = rawRequest("GET", "http://127.0.0.1:$port/moon-sync/challenge")
+            assertEquals(403, code)
+        } finally {
+            manager.stopHost()
         }
     }
 

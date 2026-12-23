@@ -1988,12 +1988,18 @@ pub const PASSWORD_MANAGER_SCRIPT: &str = r#"
     if (key === lastSentKey) return;
     lastSentKey = key;
     try {
-      window.chrome.webview.postMessage(JSON.stringify({
+      const msg = JSON.stringify({
         type: 'moon_login_submit',
         origin: origin,
         username: username,
         password: password
-      }));
+      });
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.postMessage(msg);
+      } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon) {
+        // WebKitGTK (Linux): offer to save the submitted login.
+        window.webkit.messageHandlers.moon.postMessage(msg);
+      }
     } catch (_) {}
   }
 

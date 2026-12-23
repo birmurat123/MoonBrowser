@@ -55,6 +55,18 @@ fn cache_dir() -> PathBuf {
     crate::state::data_dir().join("favicons")
 }
 
+/// Removes every cached favicon (memory + disk) so visited hostnames do not remain on disk
+/// after the user clears browsing history.
+pub fn clear_cache() {
+    if let Ok(mut mem) = MEM_CACHE.lock() {
+        mem.clear();
+    }
+    let dir = cache_dir();
+    if dir.is_dir() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 fn host_cache_key(origin: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(origin.as_bytes());

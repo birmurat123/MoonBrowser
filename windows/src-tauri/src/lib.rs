@@ -2239,6 +2239,7 @@ fn get_history(state: State<'_, Arc<SharedState>>) -> Vec<HistoryEntry> {
 #[tauri::command]
 fn clear_history(state: State<'_, Arc<SharedState>>) {
     state.history.lock().unwrap().clear();
+    favicons::clear_cache();
     state.persist();
 }
 

@@ -141,7 +141,7 @@
     <string name="settings_wave4_header">ローカルWi-Fi同期（オプション）</string>
     <string name="setting_lan_sync">アカウント不要のLAN同期</string>
     <string name="setting_lan_sync_desc">ペアリングPINでローカルWi-Fi経由のブックマーク・タブ・設定を同期します。パスワードは同期されません。</string>
-    <string name="lan_sync_pin_label">ペアリングPIN（4文字以上）</string>
+    <string name="lan_sync_pin_label">ペアリングPIN（6文字以上）</string>
     <string name="lan_sync_pin_placeholder">共通PINを入力</string>
     <string name="lan_sync_peer_label">接続先ローカルIP:ポート</string>
     <string name="lan_sync_host_toggle">Wi-Fiでホスト</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">今すぐ同期（取得）</string>
     <string name="lan_sync_push_btn">相手に送信</string>
     <string name="lan_sync_host_stopped">Wi-Fi同期ホストを停止しました</string>
-    <string name="lan_sync_pin_short">4文字以上のPINを入力してください</string>
+    <string name="lan_sync_pin_short">6文字以上のPINを入力してください</string>
     <string name="lan_sync_syncing">ローカルWi-Fiで同期中…</string>
     <string name="lan_sync_merged_ok">ブックマーク%1$d件・タブ%2$d件を同期しました</string>
     <string name="lan_sync_pushed_ok">ブックマーク%1$d件・タブ%2$d件を送信しました</string>

@@ -585,6 +585,43 @@ fn attach_download_handler(ctx: &WebContext, app: AppHandle, state: Arc<SharedSt
             });
             let _ = app_dl.emit("downloads-changed", ());
 
+            // Progress: WebKit reports received bytes via received-data; without this the
+            // Downloads UI stayed at 0% / 0 B for the whole download.
+            let state_prog = state_dl.clone();
+            let app_prog = app_dl.clone();
+            let id_prog = dl_id.clone();
+            let last_prog = std::cell::Cell::new(
+                std::time::Instant::now() - std::time::Duration::from_secs(1),
+            );
+            dl.connect_received_data(move |dl, _len| {
+                if last_prog.get().elapsed() < std::time::Duration::from_millis(250) {
+                    return;
+                }
+                last_prog.set(std::time::Instant::now());
+                let rec = dl.received_data_length() as i64;
+                let tot = dl
+                    .response()
+                    .map(|r| webkit2gtk::URIResponseExt::content_length(&r) as i64)
+                    .unwrap_or(0);
+                let mut changed = false;
+                {
+                    let mut dls = state_prog.downloads.lock().unwrap();
+                    if let Some(item) = dls.iter_mut().find(|d| d.id == id_prog) {
+                        if rec > item.bytes_received {
+                            item.bytes_received = rec;
+                            changed = true;
+                        }
+                        if tot > 0 && item.total_bytes != tot {
+                            item.total_bytes = tot;
+                            changed = true;
+                        }
+                    }
+                }
+                if changed {
+                    let _ = app_prog.emit("downloads-changed", ());
+                }
+            });
+
             // `failed` fires before `finished`: mark failed/cancelled downloads so they are not shown as completed
             let state_fail = state_dl.clone();
             let id_fail = dl_id.clone();
@@ -600,12 +637,20 @@ fn attach_download_handler(ctx: &WebContext, app: AppHandle, state: Arc<SharedSt
             let state_fin = state_dl.clone();
             let app_fin = app_dl.clone();
             let id_fin = dl_id.clone();
-            dl.connect_finished(move |_| {
+            dl.connect_finished(move |dl| {
                 {
                     let mut dls = state_fin.downloads.lock().unwrap();
                     if let Some(item) = dls.iter_mut().find(|d| d.id == id_fin) {
                         if item.state == "in_progress" {
                             item.state = "completed".to_string();
+                        }
+                        // Final byte count (the last progress event may have been throttled).
+                        let rec = dl.received_data_length() as i64;
+                        if rec > item.bytes_received {
+                            item.bytes_received = rec;
+                        }
+                        if item.total_bytes <= 0 {
+                            item.total_bytes = item.bytes_received;
                         }
                     }
                 }

@@ -322,6 +322,186 @@ fn register_webview2_download(
         }));
     let _ = op.add_StateChanged(&state_handler, &mut t2);
     }
+
+    // WebView2 does not reliably deliver BytesReceivedChanged / StateChanged for every download,
+    // which left the Downloads UI at "0% - 0 B" while the file kept growing (and finished
+    // downloads stuck on "Downloading"). Poll the live operations on the UI thread instead.
+    start_download_progress_poller(app, state);
+}
+
+/// How often active downloads are re-read from their WebView2 operation.
+const DOWNLOAD_POLL_MS: u64 = 500;
+
+/// Starts (once per process) a UI-thread timer that syncs active download progress and state.
+fn start_download_progress_poller(app: &AppHandle, state: &Arc<SharedState>) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let app = app.clone();
+    let state = state.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(DOWNLOAD_POLL_MS));
+        let app_cb = app.clone();
+        let state_cb = state.clone();
+        if app
+            .run_on_main_thread(move || poll_download_progress(&app_cb, &state_cb))
+            .is_err()
+        {
+            break;
+        }
+    });
+}
+
+/// Pure progress/state merge used by the poller (kept separate for tests).
+/// Returns true when the item changed.
+fn apply_download_poll(
+    d: &mut crate::state::DownloadItem,
+    received: i64,
+    total: i64,
+    completed: bool,
+    interrupted_resumable: Option<bool>,
+) -> bool {
+    let before = (d.bytes_received, d.total_bytes, d.state.clone(), d.paused, d.can_resume);
+    if received > d.bytes_received {
+        d.bytes_received = received;
+    }
+    if total > 0 {
+        d.total_bytes = total;
+    }
+    if d.state != "cancelled" {
+        if completed {
+            d.state = "completed".to_string();
+            d.paused = false;
+            d.can_resume = false;
+            if d.total_bytes > 0 {
+                d.bytes_received = d.bytes_received.max(d.total_bytes);
+            }
+        } else if let Some(can_resume) = interrupted_resumable {
+            let st = if can_resume { "paused" } else { "interrupted" };
+            d.state = st.to_string();
+            d.paused = can_resume;
+            d.can_resume = can_resume;
+        } else if d.state == "paused" || d.state == "interrupted" {
+            // The operation is in progress again (resumed).
+            d.state = "in_progress".to_string();
+            d.paused = false;
+        }
+    }
+    before != (d.bytes_received, d.total_bytes, d.state.clone(), d.paused, d.can_resume)
+}
+
+/// UI thread: read BytesReceived / TotalBytesToReceive / State from every tracked download.
+fn poll_download_progress(app: &AppHandle, state: &Arc<SharedState>) {
+    let ops: Vec<(String, ICoreWebView2DownloadOperation)> =
+        HOST.with(|h| h.borrow().downloads.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+    if ops.is_empty() {
+        return;
+    }
+    let mut changed = false;
+    let mut finished_any = false;
+    for (id, op) in ops {
+        let (mut rec, mut tot) = (0i64, 0i64);
+        let mut st = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+        let mut can_res = BOOL::default();
+        unsafe {
+            let _ = op.BytesReceived(&mut rec);
+            let _ = op.TotalBytesToReceive(&mut tot);
+            let _ = op.State(&mut st);
+            let _ = op.CanResume(&mut can_res);
+        }
+        let completed = st == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;
+        let interrupted = if st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
+            Some(can_res.as_bool())
+        } else {
+            None
+        };
+        let mut dls = state.downloads.lock().unwrap();
+        if let Some(d) = dls.iter_mut().find(|d| d.id == id) {
+            // Fallback: if the operation reports no bytes yet, use the bytes written to disk.
+            if rec <= 0 && !completed {
+                if let Ok(meta) = std::fs::metadata(&d.path) {
+                    let len = meta.len() as i64;
+                    rec = len;
+                }
+            }
+            if apply_download_poll(d, rec, tot, completed, interrupted) {
+                changed = true;
+            }
+            if completed && d.state == "completed" {
+                finished_any = true;
+            }
+        }
+        drop(dls);
+        if completed {
+            HOST.with(|h| {
+                h.borrow_mut().downloads.remove(&id);
+            });
+        }
+    }
+    if finished_any {
+        state.save_downloads();
+    }
+    if changed {
+        let _ = app.emit("downloads-changed", ());
+    }
+}
+
+#[cfg(test)]
+mod download_poll_tests {
+    use super::apply_download_poll;
+    use crate::state::DownloadItem;
+
+    fn item() -> DownloadItem {
+        DownloadItem {
+            id: "a".into(),
+            filename: "f.rar".into(),
+            path: "C:\\f.rar".into(),
+            url: "https://example.com/f.rar".into(),
+            bytes_received: 0,
+            total_bytes: 10_921_690_122,
+            state: "in_progress".into(),
+            can_resume: false,
+            paused: false,
+            started_at: 0,
+            user_chosen: false,
+        }
+    }
+
+    #[test]
+    fn progress_updates_and_never_goes_backwards() {
+        let mut d = item();
+        assert!(apply_download_poll(&mut d, 1_960_000_000, 10_921_690_122, false, None));
+        assert_eq!(d.bytes_received, 1_960_000_000);
+        assert!(!apply_download_poll(&mut d, 5, 10_921_690_122, false, None));
+        assert_eq!(d.bytes_received, 1_960_000_000);
+    }
+
+    #[test]
+    fn completion_marks_done_and_fills_bytes() {
+        let mut d = item();
+        assert!(apply_download_poll(&mut d, 0, 10_921_690_122, true, None));
+        assert_eq!(d.state, "completed");
+        assert_eq!(d.bytes_received, 10_921_690_122);
+    }
+
+    #[test]
+    fn cancelled_state_is_preserved() {
+        let mut d = item();
+        d.state = "cancelled".into();
+        apply_download_poll(&mut d, 10, 0, true, None);
+        assert_eq!(d.state, "cancelled");
+    }
+
+    #[test]
+    fn interrupted_maps_to_paused_or_interrupted() {
+        let mut d = item();
+        apply_download_poll(&mut d, 10, 0, false, Some(true));
+        assert_eq!(d.state, "paused");
+        apply_download_poll(&mut d, 10, 0, false, Some(false));
+        assert_eq!(d.state, "interrupted");
+    }
 }
 
 /// Complete a deferred "ask where to save" download on the UI thread.

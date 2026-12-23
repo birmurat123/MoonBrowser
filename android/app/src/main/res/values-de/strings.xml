@@ -140,9 +140,9 @@
     <string name="cmd_devtools">DevTools</string>
     <string name="settings_wave4_header">Lokale WLAN-Synchronisierung (Optional)</string>
     <string name="setting_lan_sync">Kontofreie LAN-Synchronisierung</string>
-    <string name="setting_lan_sync_desc">Synchronisiere Lesezeichen, Tabs und Einstellungen per Pairing-PIN im lokalen WLAN. Passwörter werden nie synchronisiert.</string>
-    <string name="lan_sync_pin_label">Pairing-PIN (min. 6 Zeichen)</string>
-    <string name="lan_sync_pin_placeholder">Gemeinsame PIN eingeben</string>
+    <string name="setting_lan_sync_desc">Synchronisiere Lesezeichen, Tabs und Einstellungen mit einem 256-Bit-Kopplungsschlüssel im lokalen WLAN. Passwörter werden nie synchronisiert.</string>
+    <string name="lan_sync_pin_label">Kopplungsschlüssel (256 Bit)</string>
+    <string name="lan_sync_pin_placeholder">Kopplungsschlüssel des Hosts einfügen</string>
     <string name="lan_sync_peer_label">Lokale IP:Port des Geräts</string>
     <string name="lan_sync_host_toggle">Im WLAN hosten</string>
     <string name="lan_sync_host_desc">Nur aktiv, solange dieser Schalter eingeschaltet ist.</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">Jetzt synchronisieren</string>
     <string name="lan_sync_push_btn">An Gerät senden</string>
     <string name="lan_sync_host_stopped">WLAN-Sync-Host gestoppt</string>
-    <string name="lan_sync_pin_short">Bitte zuerst eine PIN mit mindestens 6 Zeichen eingeben</string>
+    <string name="lan_sync_pin_short">Bitte zuerst einen 256-Bit-Kopplungsschlüssel erzeugen oder einfügen</string>
     <string name="lan_sync_syncing">Synchronisiere über lokales WLAN…</string>
     <string name="lan_sync_merged_ok">%1$d Lesezeichen und %2$d Tabs synchronisiert</string>
     <string name="lan_sync_pushed_ok">%1$d Lesezeichen und %2$d Tabs gesendet</string>

@@ -140,9 +140,9 @@
     <string name="cmd_devtools">DevTools</string>
     <string name="settings_wave4_header">Yerel Wi-Fi Eşitleme (İsteğe Bağlı)</string>
     <string name="setting_lan_sync">Hesapsız LAN Eşitleme</string>
-    <string name="setting_lan_sync_desc">Yer imlerini, açık sekmeleri ve ayarları eşleştirme PIN\'i ile yerel Wi-Fi üzerinden eşitleyin. Parolalar asla eşitlenmez.</string>
-    <string name="lan_sync_pin_label">Eşleştirme PIN\'i (6+ karakter)</string>
-    <string name="lan_sync_pin_placeholder">Ortak PIN girin</string>
+    <string name="setting_lan_sync_desc">Yer imlerini, açık sekmeleri ve ayarları 256 bit eşleştirme anahtarı ile yerel Wi-Fi üzerinden eşitleyin. Parolalar asla eşitlenmez.</string>
+    <string name="lan_sync_pin_label">Eşleştirme anahtarı (256 bit)</string>
+    <string name="lan_sync_pin_placeholder">Ana cihazın eşleştirme anahtarını yapıştırın</string>
     <string name="lan_sync_peer_label">Eş yerel IP:port</string>
     <string name="lan_sync_host_toggle">Wi-Fi\'de sunucu aç</string>
     <string name="lan_sync_host_desc">Yalnızca açıkken yerel Wi-Fi üzerinde dinler.</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">Şimdi Eşitle (Çek)</string>
     <string name="lan_sync_push_btn">Eşe Gönder</string>
     <string name="lan_sync_host_stopped">Wi-Fi eşitleme sunucusu durduruldu</string>
-    <string name="lan_sync_pin_short">Önce en az 6 karakterli bir PIN girin</string>
+    <string name="lan_sync_pin_short">Önce 256 bitlik bir eşleştirme anahtarı oluşturun veya yapıştırın</string>
     <string name="lan_sync_syncing">Yerel Wi-Fi üzerinden eşitleniyor…</string>
     <string name="lan_sync_merged_ok">%1$d yer imi ve %2$d sekme eşitlendi</string>
     <string name="lan_sync_pushed_ok">%1$d yer imi ve %2$d sekme gönderildi</string>

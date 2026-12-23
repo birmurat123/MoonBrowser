@@ -1,6 +1,6 @@
 [package]
 name = "moonbrowser"
-version = "1.1.32"
+version = "1.1.33"
 description = "MoonBrowser - Lightweight privacy-focused web browser"
 authors = ["birmurat"]
 license = "GPL-3.0-only"

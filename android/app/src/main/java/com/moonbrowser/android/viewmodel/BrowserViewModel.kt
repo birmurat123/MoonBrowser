@@ -678,7 +678,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         if (!_uiState.value.settings.lanSyncEnabled) return
         val cleanPin = pin.trim()
-        if (cleanPin.length < LanSyncManager.MIN_PIN_LENGTH) {
+        if (!LanSyncManager.isStrongPairingKey(cleanPin)) {
             _uiState.update { it.copy(lanSyncStatus = appString(R.string.lan_sync_pin_short)) }
             return
         }

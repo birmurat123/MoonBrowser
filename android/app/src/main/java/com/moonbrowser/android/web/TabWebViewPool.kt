@@ -254,6 +254,15 @@ class TabWebViewPool(
     @Volatile
     private var fallbackPrivateCookiesDirty = false
 
+    /** Tab ids known to be normal (non-Private/Ghost), including sleeping ones, for cookie snapshots. */
+    private val normalTabIds = ConcurrentHashMap.newKeySet<String>()
+    private val fallbackPrivateTabIds = ConcurrentHashMap.newKeySet<String>()
+    /** Normal-tab cookies (url -> Cookie header) captured before the first fallback Private/Ghost tab. */
+    private val normalCookieSnapshot = ConcurrentHashMap<String, String>()
+    /** True while the async wipe+restore after the last fallback Private/Ghost tab is still running. */
+    @Volatile
+    private var fallbackCookieCleanupPending = false
+
     private fun isMultiProfileSupported(): Boolean = try {
         WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
     } catch (_: Throwable) {
@@ -350,6 +359,12 @@ class TabWebViewPool(
     @SuppressLint("SetJavaScriptEnabled")
     fun getOrCreate(tabId: String, url: String, incognito: Boolean, uiContext: Context? = null, isGhost: Boolean = false): WebView {
         if (isGhost) ghostTabIds.add(tabId)
+        if (incognito || isGhost) {
+            normalTabIds.remove(tabId)
+        } else {
+            normalTabIds.add(tabId)
+            if (url.startsWith("http://") || url.startsWith("https://")) tabCurrentUrls.putIfAbsent(tabId, url)
+        }
         activeViews[tabId]?.let { existing ->
             if (uiContext != null) {
                 contextWrappers[tabId]?.baseContext = uiContext
@@ -385,10 +400,10 @@ class TabWebViewPool(
                     WebViewCompat.setProfile(wv, if (isGhost) "Ghost" else "Incognito")
                 } catch (_: Exception) {
                     // Profile isolation failed: this private tab uses the shared cookie store.
-                    fallbackPrivateCookiesDirty = true
+                    beginFallbackPrivateSession(tabId)
                 }
             } else {
-                fallbackPrivateCookiesDirty = true
+                beginFallbackPrivateSession(tabId)
             }
         }
         // Note: leftover private cookies are NOT purged here. activeViews excludes sleeping normal tabs,
@@ -1117,27 +1132,77 @@ class TabWebViewPool(
         if (wasIncognito && !effectiveGhost && !anyIncognitoRemaining) {
             clearIsolatedProfile("Incognito")
         }
-        if (fallbackPrivateCookiesDirty) {
-            val privateRemaining = anyIncognitoRemaining || anyGhostRemaining || ghostTabIds.isNotEmpty()
-            if (!privateRemaining) {
-                if (!hasNormalTabs) {
-                    // No normal tabs exist (including sleeping ones): remove every cookie from the private session.
-                    purgeFallbackPrivateCookies()
-                } else if (effectiveIncognito) {
-                    // Normal tabs (possibly sleeping) still share the cookie store: drop private session
-                    // cookies now and keep the flag so the full wipe runs once all normal tabs are gone.
-                    removeFallbackPrivateSessionCookies()
-                }
-            }
+        fallbackPrivateTabIds.remove(tabId)
+        normalTabIds.remove(tabId)
+        if (fallbackPrivateCookiesDirty && fallbackPrivateTabIds.isEmpty()) {
+            // Last fallback Private/Ghost tab closed: wipe the shared store (including persistent
+            // private cookies) and restore the normal-tab cookies captured beforehand.
+            endFallbackPrivateSession()
         }
     }
 
-    private fun removeFallbackPrivateSessionCookies() {
+    private fun beginFallbackPrivateSession(tabId: String) {
+        // While a wipe+restore is pending, the previous snapshot is kept for the next cleanup.
+        if (fallbackPrivateTabIds.isEmpty() && !fallbackPrivateCookiesDirty && !fallbackCookieCleanupPending) {
+            snapshotNormalCookies()
+        }
+        fallbackPrivateTabIds.add(tabId)
+        fallbackPrivateCookiesDirty = true
+    }
+
+    private fun snapshotNormalCookies() {
+        normalCookieSnapshot.clear()
         try {
-            @Suppress("DEPRECATION")
-            CookieManager.getInstance().removeSessionCookies(null)
-            CookieManager.getInstance().flush()
+            val cm = CookieManager.getInstance()
+            for (id in normalTabIds) {
+                val urls = listOfNotNull(tabCurrentUrls[id], activeViews[id]?.url).distinct()
+                for (u in urls) {
+                    if (!(u.startsWith("http://") || u.startsWith("https://"))) continue
+                    val c = cm.getCookie(u)
+                    if (!c.isNullOrBlank()) normalCookieSnapshot[u] = c
+                }
+            }
         } catch (_: Exception) {
+        }
+    }
+
+    private fun endFallbackPrivateSession() {
+        val snapshot = HashMap(normalCookieSnapshot)
+        fallbackCookieCleanupPending = true
+        fallbackPrivateCookiesDirty = true
+        try {
+            CookieManager.getInstance().removeAllCookies {
+                finishFallbackPrivateCleanup(snapshot)
+            }
+        } catch (_: Exception) {
+            finishFallbackPrivateCleanup(snapshot)
+        }
+    }
+
+    @Synchronized
+    private fun finishFallbackPrivateCleanup(snapshot: Map<String, String>) {
+        try {
+            val cm = CookieManager.getInstance()
+            for ((u, header) in snapshot) {
+                for (part in header.split(';')) {
+                    val cookie = part.trim()
+                    if (cookie.isNotEmpty()) cm.setCookie(u, cookie)
+                }
+            }
+            cm.flush()
+        } catch (_: Exception) {
+        }
+        fallbackCookieCleanupPending = false
+        if (fallbackPrivateTabIds.isEmpty()) {
+            // No new fallback Private/Ghost tab opened meanwhile: session fully cleaned.
+            normalCookieSnapshot.clear()
+            fallbackPrivateCookiesDirty = false
+        } else {
+            // A new fallback private session started during cleanup: keep the original normal
+            // snapshot and wipe+restore again when that session's last tab closes.
+            normalCookieSnapshot.clear()
+            normalCookieSnapshot.putAll(snapshot)
+            fallbackPrivateCookiesDirty = true
         }
     }
 
@@ -1178,7 +1243,7 @@ class TabWebViewPool(
             wv.destroy()
         }
         activeViews.clear()
-        purgeFallbackPrivateCookies()
+        if (fallbackPrivateCookiesDirty) { fallbackPrivateTabIds.clear(); endFallbackPrivateSession() }
         contextWrappers.clear()
         savedBundles.clear()
         ghostTabIds.clear()

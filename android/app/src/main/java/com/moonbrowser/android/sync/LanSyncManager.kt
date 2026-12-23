@@ -91,7 +91,7 @@ private data class ChallengeResponse(val serverNonce: String? = "", val salt: St
 private data class AuthRequest(val nonce: String? = "", val mac: String? = "", val payload: String? = null, val clientNonce: String? = "")
 
 /**
- * Account-free, opt-in local Wi-Fi sync using AES-256-GCM derived from a user-entered pairing PIN.
+ * Account-free, opt-in local Wi-Fi sync using AES-256-GCM keyed from a random 256-bit pairing key.
  * Strictly restricted to private LAN IPv4 addresses; zero listeners run unless explicitly started.
  */
 class LanSyncManager {
@@ -167,7 +167,7 @@ class LanSyncManager {
                 return
             }
             val pin = pinProvider().trim()
-            if (pin.length < MIN_PIN_LENGTH) {
+            if (!isStrongPairingKey(pin)) {
                 writeHttpResponse(s, 403, "PIN not configured")
                 return
             }
@@ -345,7 +345,9 @@ class LanSyncManager {
 
     companion object {
         const val DEFAULT_PORT = 48291
-        const val MIN_PIN_LENGTH = 6
+        /** Minimum decoded pairing-key size: 32 bytes (64 hex chars or 43+ base64url chars). */
+        const val MIN_KEY_BYTES = 32
+        const val PAIRING_KEY_HEX_LENGTH = 64
         const val SYNC_PATH = "/moon-sync"
         const val CHALLENGE_PATH = "/moon-sync/challenge"
         private const val NONCE_BYTES = 32
@@ -412,20 +414,59 @@ class LanSyncManager {
             return if (isPrivateLanHost(host)) host to port else null
         }
 
-        private fun deriveKey(pin: String, salt: ByteArray): SecretKeySpec {
-            val spec = PBEKeySpec(pin.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_BITS)
-            val skf = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            val keyBytes = skf.generateSecret(spec).encoded
-            spec.clearPassword()
-            return SecretKeySpec(keyBytes, "AES")
+        /** Generates a fresh cryptographically random 256-bit pairing key as 64 lowercase hex chars. */
+        fun generatePairingKey(): String {
+            val bytes = ByteArray(MIN_KEY_BYTES).also { rng.nextBytes(it) }
+            return toHex(bytes)
         }
+
+        /**
+         * Decodes a pairing key: exactly 64 hex chars, or base64url/base64 decoding to >= 32 bytes
+         * (43+ chars). Returns null for short or malformed keys.
+         */
+        fun decodePairingKey(raw: String?): ByteArray? {
+            val k = raw?.trim().orEmpty()
+            if (k.isEmpty()) return null
+            if (k.length == PAIRING_KEY_HEX_LENGTH && k.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                return fromHex(k)
+            }
+            if (k.length < 43 || !k.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '+' || it == '/' || it == '=' }) return null
+            val decoded = try {
+                if (k.contains('-') || k.contains('_')) Base64.getUrlDecoder().decode(k) else Base64.getDecoder().decode(k)
+            } catch (_: Exception) {
+                try { Base64.getUrlDecoder().decode(k) } catch (_: Exception) { return null }
+            }
+            return if (decoded.size >= MIN_KEY_BYTES) decoded else null
+        }
+
+        fun isStrongPairingKey(raw: String?): Boolean = decodePairingKey(raw) != null
+
+        private fun hmac(key: ByteArray, vararg parts: ByteArray): ByteArray {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(if (key.isEmpty()) ByteArray(32) else key, "HmacSHA256"))
+            for (p in parts) mac.update(p)
+            return mac.doFinal()
+        }
+
+        /** HKDF-SHA256 (extract + expand, 32-byte output) of the 256-bit pairing key with the given salt and label. */
+        private fun hkdfSubkey(pairingKey: String, salt: ByteArray, info: String): ByteArray {
+            val ikm = decodePairingKey(pairingKey) ?: throw GeneralSecurityException("Pairing key must be a random 256-bit key")
+            val prk = hmac(salt, ikm)
+            return hmac(prk, info.toByteArray(StandardCharsets.UTF_8), byteArrayOf(1))
+        }
+
+        private fun deriveEncKey(pairingKey: String, salt: ByteArray): SecretKeySpec =
+            SecretKeySpec(hkdfSubkey(pairingKey, salt, "moon-lan-sync-enc"), "AES")
+
+        private fun deriveAuthKey(pairingKey: String, salt: ByteArray): ByteArray =
+            hkdfSubkey(pairingKey, salt, "moon-lan-sync-auth")
 
         fun encryptPayload(payload: LanSyncPayload, pin: String): String {
             val cleanPin = pin.trim()
-            require(cleanPin.length >= MIN_PIN_LENGTH) { "Pairing PIN must be at least $MIN_PIN_LENGTH characters" }
+            require(isStrongPairingKey(cleanPin)) { "Pairing key must be a random 256-bit key (64 hex characters)" }
             val salt = ByteArray(SALT_BYTES).also { rng.nextBytes(it) }
             val iv = ByteArray(IV_BYTES).also { rng.nextBytes(it) }
-            val key = deriveKey(cleanPin, salt)
+            val key = deriveEncKey(cleanPin, salt)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
             val plain = gson.toJson(payload).toByteArray(StandardCharsets.UTF_8)
@@ -441,7 +482,7 @@ class LanSyncManager {
 
         fun decryptPayload(encryptedJson: String, pin: String): LanSyncPayload {
             val cleanPin = pin.trim()
-            if (cleanPin.length < MIN_PIN_LENGTH) throw GeneralSecurityException("PIN too short")
+            if (!isStrongPairingKey(cleanPin)) throw GeneralSecurityException("Pairing key too short or weak")
             val env = gson.fromJson(encryptedJson, EncryptedEnvelope::class.java)
                 ?: throw GeneralSecurityException("Malformed sync envelope")
             if (env.v != 1 || env.salt.isBlank() || env.iv.isBlank() || env.ct.isBlank()) {
@@ -450,7 +491,7 @@ class LanSyncManager {
             val salt = Base64.getDecoder().decode(env.salt)
             val iv = Base64.getDecoder().decode(env.iv)
             val ct = Base64.getDecoder().decode(env.ct)
-            val key = deriveKey(cleanPin, salt)
+            val key = deriveEncKey(cleanPin, salt)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
             val plain = cipher.doFinal(ct)
@@ -516,10 +557,7 @@ class LanSyncManager {
         }
 
         private fun proofMac(pin: String, salt: ByteArray, message: String): ByteArray {
-            val key = deriveKey(pin.trim(), salt)
-            val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(key.encoded, "HmacSHA256"))
-            return mac.doFinal(message.toByteArray(StandardCharsets.UTF_8))
+            return hmac(deriveAuthKey(pin.trim(), salt), message.toByteArray(StandardCharsets.UTF_8))
         }
 
         private fun queryParam(query: String, name: String): String? {
@@ -581,7 +619,7 @@ class LanSyncManager {
         /** Builds the authenticated POST body: fresh challenge nonce + HMAC proof (+ optional encrypted payload for push). */
         private fun buildAuthRequest(host: String, port: Int, pin: String, encryptedPayload: String?): String {
             val cleanPin = pin.trim()
-            require(cleanPin.length >= MIN_PIN_LENGTH) { "Pairing PIN must be at least $MIN_PIN_LENGTH characters" }
+            require(isStrongPairingKey(cleanPin)) { "Pairing key must be a random 256-bit key (64 hex characters)" }
             val ch = fetchChallenge(host, port, cleanPin)
             val mac = proofMac(cleanPin, ch.salt, "client:${ch.serverNonceHex}:${ch.clientNonceHex}")
             return gson.toJson(AuthRequest(nonce = ch.serverNonceHex, mac = toHex(mac), payload = encryptedPayload, clientNonce = ch.clientNonceHex))

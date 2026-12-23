@@ -141,8 +141,8 @@
     <string name="settings_wave4_header">Local Wi-Fi Sync (Optional)</string>
     <string name="setting_lan_sync">Account-free LAN Sync</string>
     <string name="setting_lan_sync_desc">Sync bookmarks, open tabs, and settings directly over local Wi-Fi with a pairing PIN. Passwords are never synced.</string>
-    <string name="lan_sync_pin_label">Pairing PIN (6+ chars)</string>
-    <string name="lan_sync_pin_placeholder">Enter shared PIN</string>
+    <string name="lan_sync_pin_label">Pairing key (256-bit)</string>
+    <string name="lan_sync_pin_placeholder">Paste the host pairing key</string>
     <string name="lan_sync_peer_label">Peer local IP:port</string>
     <string name="lan_sync_host_toggle">Host on Wi-Fi</string>
     <string name="lan_sync_host_desc">Listen on local Wi-Fi only while turned on.</string>
@@ -150,7 +150,7 @@
     <string name="lan_sync_pull_btn">Sync Now (Pull &amp; Merge)</string>
     <string name="lan_sync_push_btn">Push to Peer</string>
     <string name="lan_sync_host_stopped">Wi-Fi sync host stopped</string>
-    <string name="lan_sync_pin_short">Enter a pairing PIN of at least 6 characters first</string>
+    <string name="lan_sync_pin_short">Generate or paste a 256-bit pairing key first</string>
     <string name="lan_sync_syncing">Syncing over local Wi-Fi…</string>
     <string name="lan_sync_merged_ok">Synced %1$d bookmarks and %2$d tabs</string>
     <string name="lan_sync_pushed_ok">Pushed &amp; merged %1$d bookmarks and %2$d tabs</string>

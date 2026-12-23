@@ -6293,7 +6293,7 @@ fn build_browser_args(
         // background networking, and WebRTC non-proxied UDP.
         let socks_port = tor_daemon.map(|t| t.socks_port).unwrap_or(1);
         return format!(
-            "--lang=en-US --proxy-server=\"socks5://127.0.0.1:{}\" --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --dns-over-https-mode=off --disable-background-networking --disable-sync --disable-default-apps --disable-extensions --no-pings --disable-breakpad --disable-domain-reliability --disable-component-update --autoplay-policy=document-user-activation-required --force-webrtc-ip-handling-policy=disable_non_proxied_udp --test-third-party-cookie-phaseout --site-per-process --in-process-gpu --disable-gpu-rasterization --disable-gpu-shader-disk-cache --disable-skia-graphite --use-gl=angle --use-angle=d3d11 --renderer-process-limit=2 --js-flags=--optimize-for-size,--max-old-space-size=192 --disk-cache-size=16777216 --media-cache-size=8388608 --enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,SitePerProcess --disable-features=Translate,OptimizationHints,MediaRouter,SkiaGraphite,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,WebGPU,Vulkan,CalculateNativeWinOcclusion,AsyncDns,DnsOverHttps,NetworkPrediction,PrefetchPrivacyChanges,PreconnectToSearch,Prerender2",
+            "--lang=en-US --proxy-server=\"socks5://127.0.0.1:{}\" --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --dns-over-https-mode=off --disable-background-networking --disable-sync --disable-default-apps --disable-extensions --no-pings --disable-breakpad --disable-domain-reliability --disable-component-update --disable-crash-reporter --metrics-recording-only --autoplay-policy=document-user-activation-required --force-webrtc-ip-handling-policy=disable_non_proxied_udp --test-third-party-cookie-phaseout --site-per-process --in-process-gpu --disable-gpu-rasterization --disable-gpu-shader-disk-cache --disable-skia-graphite --use-gl=angle --use-angle=d3d11 --renderer-process-limit=2 --js-flags=--optimize-for-size,--max-old-space-size=192 --disk-cache-size=16777216 --media-cache-size=8388608 --enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,SitePerProcess --disable-features=Translate,OptimizationHints,MediaRouter,SkiaGraphite,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,WebGPU,Vulkan,CalculateNativeWinOcclusion,AsyncDns,DnsOverHttps,NetworkPrediction,PrefetchPrivacyChanges,PreconnectToSearch,Prerender2",
             socks_port
         );
     }
@@ -6305,6 +6305,8 @@ fn build_browser_args(
         "--disable-breakpad".to_string(),
         "--disable-domain-reliability".to_string(),
         "--disable-component-update".to_string(),
+        "--disable-crash-reporter".to_string(),
+        "--metrics-recording-only".to_string(),
         "--no-first-run".to_string(),
         "--no-default-browser-check".to_string(),
         "--autoplay-policy=document-user-activation-required".to_string(),
@@ -6322,7 +6324,7 @@ fn build_browser_args(
         "--js-flags=--optimize-for-size,--max-old-space-size=512".to_string(),
         "--disk-cache-size=16777216".to_string(),
         "--media-cache-size=8388608".to_string(),
-        "--enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,ParallelDownloading,SitePerProcess,msSmartScreenProtection,WebAuthenticationConditionalUI".to_string(),
+        "--enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,ParallelDownloading,SitePerProcess,WebAuthenticationConditionalUI".to_string(),
         "--disable-features=Translate,OptimizationHints,MediaRouter,SkiaGraphite,Vulkan,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,Prerender2,WebGPU,CalculateNativeWinOcclusion,InterestFeedContentSuggestions,AutofillServerCommunication,HeavyAdPrivacyMitigations,MediaFeeds".to_string(),
     ];
 

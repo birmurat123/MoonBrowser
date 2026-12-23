@@ -928,6 +928,10 @@ pub fn init_host_from_main_window(app: &AppHandle) -> Result<(), String> {
             if let Ok(settings) = core.Settings() {
                 let _ = settings.SetIsStatusBarEnabled(false);
                 let _ = settings.SetAreDefaultContextMenusEnabled(false);
+                let _ = settings.SetAreHostObjectsAllowed(false);
+                if let Ok(s8) = settings.cast::<ICoreWebView2Settings8>() {
+                    let _ = s8.SetIsReputationCheckingRequired(false);
+                }
                 if let Ok(s4) = settings.cast::<ICoreWebView2Settings4>() {
                     let _ = s4.SetIsPasswordAutosaveEnabled(false);
                     let _ = s4.SetIsGeneralAutofillEnabled(false);
@@ -3032,7 +3036,7 @@ fn configure_webview_security_and_handlers(
 ) {
     unsafe {
         // Strict Tracking Prevention (blocks third-party tracking cookies & storage cleanly)
-        if state.settings.lock().unwrap().block_third_party_cookies {
+        if state.is_ghost_window || state.settings.lock().unwrap().block_third_party_cookies {
             if let Ok(wv13) = webview.cast::<ICoreWebView2_13>() {
                 if let Ok(profile) = wv13.Profile() {
                     if let Ok(prof3) = profile.cast::<ICoreWebView2Profile3>() {
@@ -3082,9 +3086,11 @@ fn configure_webview_security_and_handlers(
                 let _ = s4.SetIsPasswordAutosaveEnabled(false);
                 let _ = s4.SetIsGeneralAutofillEnabled(false);
             }
-            // Keep Microsoft SmartScreen malware & phishing protection explicitly ON
+            // Privacy: Microsoft SmartScreen reputation checks send visited URLs to Microsoft.
+            // MoonBrowser blocks phishing/malware locally instead (Moon SafeGuard: OpenPhish + URLhaus
+            // lists), so the remote reputation check stays OFF.
             if let Ok(s8) = settings.cast::<ICoreWebView2Settings8>() {
-                let _ = s8.SetIsReputationCheckingRequired(true);
+                let _ = s8.SetIsReputationCheckingRequired(false);
             }
         }
 

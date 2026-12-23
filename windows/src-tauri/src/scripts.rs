@@ -2064,16 +2064,22 @@ pub const PASSWORD_MANAGER_SCRIPT: &str = r#"
     return true;
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', notifyAutofillReady, { once: true });
-  } else {
-    notifyAutofillReady();
-  }
-  document.addEventListener('focusin', function(e) {
-    if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'password') {
+  // Security: never request saved credentials on page load. Only a real (trusted) user
+  // interaction with a login field asks the browser to autofill, and the native side also
+  // requires a recent hardware mouse/keyboard input before releasing any password.
+  function onLoginFieldGesture(e) {
+    if (!e || e.isTrusted !== true) return;
+    const t = e.target;
+    if (!t || t.tagName !== 'INPUT') return;
+    const ty = (t.type || 'text').toLowerCase();
+    if (ty === 'password' || ty === 'email' || ty === 'text' || ty === 'tel' || ty === 'username') {
+      requestedOrigin = '';
       notifyAutofillReady();
     }
-  }, true);
+  }
+  document.addEventListener('focusin', onLoginFieldGesture, true);
+  document.addEventListener('pointerdown', onLoginFieldGesture, true);
+  document.addEventListener('keydown', onLoginFieldGesture, true);
 })();
 "#;
 

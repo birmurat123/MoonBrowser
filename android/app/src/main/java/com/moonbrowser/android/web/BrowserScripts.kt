@@ -851,10 +851,23 @@ object BrowserScripts {
             try { window.MoonVaultBridge.onAutofillReady(origin); } catch (e) {}
           }
 
-          checkReady();
-          document.addEventListener('focusin', function(e) {
-            if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'password') checkReady();
-          }, true);
+          // Security: never request saved credentials on page load. Only a real (trusted) user
+          // interaction with a login field asks for autofill; the native side also requires a
+          // recent real touch/key input before releasing any password.
+          function onLoginFieldGesture(e) {
+            if (!e || e.isTrusted !== true) return;
+            var t = e.target;
+            if (!t || t.tagName !== 'INPUT') return;
+            var ty = (t.type || 'text').toLowerCase();
+            if (ty === 'password' || ty === 'email' || ty === 'text' || ty === 'tel' || ty === 'username') {
+              requested = '';
+              checkReady();
+            }
+          }
+          document.addEventListener('focusin', onLoginFieldGesture, true);
+          document.addEventListener('touchstart', onLoginFieldGesture, true);
+          document.addEventListener('pointerdown', onLoginFieldGesture, true);
+          document.addEventListener('keydown', onLoginFieldGesture, true);
         })();
     """.trimIndent()
 

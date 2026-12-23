@@ -3867,6 +3867,18 @@ fn configure_webview_security_and_handlers(
                     }
                 }
                 "moon_autofill_ready" => {
+                    // Security: never autofill in private tabs, when the user disabled password autofill,
+                    // or without a recent real (hardware) mouse/keyboard input. Page script can call the
+                    // bridge directly, and a password written into the DOM is readable by that page.
+                    if incognito || state_wm.is_ghost_window {
+                        return Ok(());
+                    }
+                    if !state_wm.settings.lock().unwrap().password_autofill_enabled {
+                        return Ok(());
+                    }
+                    if !autofill_user_gesture_recent() {
+                        return Ok(());
+                    }
                     // Security: prevent cross-origin credential theft by strictly using native WebView2 source origin
                     let Some(origin) = native_origin else {
                         return Ok(());
@@ -3953,7 +3965,9 @@ fn configure_webview_security_and_handlers(
                     // recent middle-button press.
                     let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let tok = val.get("token").and_then(|v| v.as_str());
-                    if middle_link_message_allowed(tok, &mid_tok_wm, &url, middle_button_gesture_recent()) {
+                    // Security: valid per-WebView token + http(s) URL first, then claim exactly one
+                    // native middle-button gesture (one real click authorizes at most one tab).
+                    if middle_link_request_valid(tok, &mid_tok_wm, &url) && claim_middle_button_gesture() {
                         handle_middle_click_link(&app_wm, &state_wm, &tab_wm, &url);
                     }
                 }
@@ -4106,7 +4120,9 @@ fn configure_webview_security_and_handlers(
                             // Security: same token + native middle-button gesture check as the page handler.
                             let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
                             let tok = val.get("token").and_then(|v| v.as_str());
-                            if middle_link_message_allowed(tok, &mid_tok_fm, &url, middle_button_gesture_recent()) {
+                            // Security: valid per-WebView token + http(s) URL first, then claim exactly one
+                            // native middle-button gesture (one real click authorizes at most one tab).
+                            if middle_link_request_valid(tok, &mid_tok_fm, &url) && claim_middle_button_gesture() {
                                 handle_middle_click_link(&app_fm, &state_fm, &tab_fm, &url);
                             }
                         }
@@ -4148,6 +4164,17 @@ fn configure_webview_security_and_handlers(
                 if block_popunders && crate::popup_guard::should_block_popup(&uri, &opener_url, &state_nw.adblock) {
                     let _ = args.SetHandled(true);
                     return Ok(());
+                }
+                // Security: while the popup blocker is on, refuse popups that WebView2 reports were not
+                // opened by a real user gesture (script window.open on load/timers). Fail closed if the
+                // flag cannot be read.
+                if block_popunders {
+                    let mut user_initiated = BOOL::default();
+                    let initiated = args.IsUserInitiated(&mut user_initiated).is_ok() && user_initiated.as_bool();
+                    if !initiated {
+                        let _ = args.SetHandled(true);
+                        return Ok(());
+                    }
                 }
                 {
                     // Empty URI (window.open() then document.write) still becomes a managed tab,
@@ -4748,7 +4775,6 @@ fn middle_link_allowed(token: Option<&str>, expected: &str, url: &str, gesture_r
 }
 
 const MIDDLE_GESTURE_WINDOW_MS: u64 = 1500;
-const MIDDLE_LINK_MIN_INTERVAL_MS: u64 = 120;
 
 fn middle_clock_ms() -> u64 {
     static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -4756,7 +4782,10 @@ fn middle_clock_ms() -> u64 {
 }
 
 static LAST_MIDDLE_INPUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static LAST_MIDDLE_LINK_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Monotonic count of real middle-button presses; each press can authorize one middle-click tab.
+static MIDDLE_GESTURE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Gestures already used by accepted moon_middle_link messages.
+static MIDDLE_GESTURE_CONSUMED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static MIDDLE_HOOK_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Records native middle-button presses/releases seen by this process (low-level mouse hook), so a
@@ -4767,19 +4796,79 @@ unsafe extern "system" fn middle_mouse_hook(
     lparam: windows::Win32::Foundation::LPARAM,
 ) -> windows::Win32::Foundation::LRESULT {
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_NCMBUTTONDBLCLK,
+        CallNextHookEx, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
+        WM_NCMBUTTONDBLCLK, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
         WM_NCMBUTTONDOWN, WM_NCMBUTTONUP,
     };
     if code >= 0 {
         let msg = wparam.0 as u32;
+        let press = matches!(msg, WM_MBUTTONDOWN | WM_MBUTTONDBLCLK | WM_NCMBUTTONDOWN | WM_NCMBUTTONDBLCLK);
+        let release = matches!(msg, WM_MBUTTONUP | WM_NCMBUTTONUP);
+        if press || release {
+            LAST_MIDDLE_INPUT_MS.store(middle_clock_ms(), std::sync::atomic::Ordering::Relaxed);
+        }
+        if press {
+            // A double-click's second press arrives as WM_MBUTTONDBLCLK, so it counts as its own gesture.
+            MIDDLE_GESTURE_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        // Real (not SendInput-injected) button presses count as user gestures for password autofill.
         if matches!(
             msg,
-            WM_MBUTTONDOWN | WM_MBUTTONUP | WM_MBUTTONDBLCLK | WM_NCMBUTTONDOWN | WM_NCMBUTTONUP | WM_NCMBUTTONDBLCLK
-        ) {
-            LAST_MIDDLE_INPUT_MS.store(middle_clock_ms(), std::sync::atomic::Ordering::Relaxed);
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK | WM_MBUTTONDOWN | WM_MBUTTONDBLCLK
+        ) && lparam.0 != 0
+        {
+            let info = &*(lparam.0 as *const windows::Win32::UI::WindowsAndMessaging::MSLLHOOKSTRUCT);
+            if info.flags & windows::Win32::UI::WindowsAndMessaging::LLMHF_INJECTED == 0 {
+                LAST_USER_INPUT_MS.store(middle_clock_ms(), std::sync::atomic::Ordering::Relaxed);
+            }
         }
     }
     CallNextHookEx(None, code, wparam, lparam)
+}
+
+/// Time of the last real (non-injected) mouse button press or key press seen by the low-level hooks.
+static LAST_USER_INPUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static KEYBOARD_HOOK_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const AUTOFILL_GESTURE_WINDOW_MS: u64 = 5000;
+
+/// Records real keyboard presses so password autofill can require a recent user gesture.
+unsafe extern "system" fn user_keyboard_hook(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, WM_KEYDOWN, WM_SYSKEYDOWN,
+    };
+    if code >= 0 && lparam.0 != 0 {
+        let msg = wparam.0 as u32;
+        if msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN {
+            let info = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            if info.flags.0 & LLKHF_INJECTED.0 == 0 {
+                LAST_USER_INPUT_MS.store(middle_clock_ms(), std::sync::atomic::Ordering::Relaxed);
+            }
+        }
+    }
+    CallNextHookEx(None, code, wparam, lparam)
+}
+
+/// Pure rule: a gesture timestamp exists and is within the autofill window.
+fn gesture_within(now: u64, last: u64, window: u64) -> bool {
+    last != 0 && now.saturating_sub(last) <= window
+}
+
+/// True only if a low-level hook is installed and a real user input happened recently.
+/// Fails closed when neither hook could be installed.
+fn autofill_user_gesture_recent() -> bool {
+    use std::sync::atomic::Ordering::SeqCst;
+    if !MIDDLE_HOOK_OK.load(SeqCst) && !KEYBOARD_HOOK_OK.load(SeqCst) {
+        return false;
+    }
+    gesture_within(
+        middle_clock_ms(),
+        LAST_USER_INPUT_MS.load(std::sync::atomic::Ordering::Relaxed),
+        AUTOFILL_GESTURE_WINDOW_MS,
+    )
 }
 
 /// Install the middle-button hook eagerly (app startup and before each tab's page scripts are
@@ -4799,8 +4888,15 @@ pub fn install_middle_mouse_hook() {
                     // thread just pumps messages.
                     let hook = SetWindowsHookExW(WH_MOUSE_LL, Some(middle_mouse_hook), None, 0);
                     MIDDLE_HOOK_OK.store(hook.is_ok(), std::sync::atomic::Ordering::SeqCst);
+                    let kb_hook = SetWindowsHookExW(
+                        windows::Win32::UI::WindowsAndMessaging::WH_KEYBOARD_LL,
+                        Some(user_keyboard_hook),
+                        None,
+                        0,
+                    );
+                    KEYBOARD_HOOK_OK.store(kb_hook.is_ok(), std::sync::atomic::Ordering::SeqCst);
                     let _ = tx.send(());
-                    if hook.is_err() {
+                    if hook.is_err() && kb_hook.is_err() {
                         return;
                     }
                     let mut msg = MSG::default();
@@ -4816,31 +4912,45 @@ pub fn install_middle_mouse_hook() {
     });
 }
 
-/// True when the user physically pressed or released the middle mouse button recently.
-fn middle_button_gesture_recent() -> bool {
-    use std::sync::atomic::Ordering::Relaxed;
+/// Pure one-shot rule: returns the updated consumed count if an unused, recent gesture exists.
+fn claim_gesture_seq(seq: u64, consumed: u64, recent: bool) -> Option<u64> {
+    if recent && seq > consumed {
+        Some(consumed + 1)
+    } else {
+        None
+    }
+}
+
+/// Claims one real, recent middle-button press for this message. Each press authorizes at most one
+/// moon_middle_link, so a single click can never open a burst of tabs.
+fn claim_middle_button_gesture() -> bool {
+    use std::sync::atomic::Ordering::{Relaxed, SeqCst};
     // Fail closed: if the hook was never installed successfully, no gesture can be verified.
-    if !MIDDLE_HOOK_OK.load(std::sync::atomic::Ordering::SeqCst) {
+    if !MIDDLE_HOOK_OK.load(SeqCst) {
         return false;
     }
     let now = middle_clock_ms();
     let down_now = unsafe { (GetAsyncKeyState(VK_MBUTTON.0 as i32) as u16 & 0x8000) != 0 };
     let last = LAST_MIDDLE_INPUT_MS.load(Relaxed);
     let recent = down_now || (last != 0 && now.saturating_sub(last) <= MIDDLE_GESTURE_WINDOW_MS);
-    if !recent {
-        return false;
+    loop {
+        let consumed = MIDDLE_GESTURE_CONSUMED.load(SeqCst);
+        let seq = MIDDLE_GESTURE_SEQ.load(SeqCst);
+        let Some(next) = claim_gesture_seq(seq, consumed, recent) else {
+            return false;
+        };
+        if MIDDLE_GESTURE_CONSUMED
+            .compare_exchange(consumed, next, SeqCst, SeqCst)
+            .is_ok()
+        {
+            return true;
+        }
     }
-    // Basic rate limit so a held button cannot be used to flood tabs.
-    let prev = LAST_MIDDLE_LINK_MS.load(Relaxed);
-    if prev != 0 && now.saturating_sub(prev) < MIDDLE_LINK_MIN_INTERVAL_MS {
-        return false;
-    }
-    LAST_MIDDLE_LINK_MS.store(now, Relaxed);
-    true
 }
 
-fn middle_link_message_allowed(token: Option<&str>, expected: &str, url: &str, gesture_recent: bool) -> bool {
-    middle_link_allowed(token, expected, url, gesture_recent)
+/// Token + URL check without touching the gesture state, so forged messages cannot burn a real click.
+fn middle_link_request_valid(token: Option<&str>, expected: &str, url: &str) -> bool {
+    middle_link_allowed(token, expected, url, true)
 }
 
 /// Middle-click on a link inside a page: open in a background tab (default) or switch to it.
@@ -5054,21 +5164,28 @@ pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
   // before any page script can wrap or replace them to read the token.
   const TOKEN = '__MOON_MIDDLE_TOKEN__';
   const jsonStringify = JSON.stringify;
+  const reflectApply = Reflect.apply;
   const wvBridge = window.chrome && window.chrome.webview;
   const postWv = wvBridge && typeof wvBridge.postMessage === 'function' ? wvBridge.postMessage : null;
   const wkBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon;
   const postWk = wkBridge && typeof wkBridge.postMessage === 'function' ? wkBridge.postMessage : null;
-  const send = (obj) => {
-    const s = jsonStringify(obj);
+  // Sends a pre-built JSON string through the captured bridge function via captured Reflect.apply,
+  // so page-replaced Function.prototype.call / apply can never observe the payload.
+  const post = (s) => {
     try {
-      if (postWv) postWv.call(wvBridge, s);
-      else if (postWk) postWk.call(wkBridge, s);
+      if (postWv) reflectApply(postWv, wvBridge, [s]);
+      else if (postWk) reflectApply(postWk, wkBridge, [s]);
     } catch (e) {}
   };
   // Pages such as video grids can swap the element under the pointer between press and
   // release (hover previews); no auxclick reaches the link then, so remember what was pressed.
   let pressed = null;
-  const open = (h) => { pressed = null; send({ type: 'moon_middle_link', url: h, token: TOKEN }); };
+  // Prototype-free serialization: the token (hex) is concatenated directly and jsonStringify only
+  // ever sees the string URL, so an Object.prototype.toJSON hijack can never read the token.
+  const open = (h) => {
+    pressed = null;
+    post('{"type":"moon_middle_link","token":"' + TOKEN + '","url":' + reflectApply(jsonStringify, null, [h]) + '}');
+  };
   window.addEventListener('mousedown', (e) => {
     pressed = null;
     if (e.button !== 1 || !e.isTrusted) return;
@@ -5091,7 +5208,7 @@ pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
     e.stopPropagation();
     open(h);
   }, true);
-  const dismiss = () => send({ type: 'moon_menu_dismiss' });
+  const dismiss = () => post('{"type":"moon_menu_dismiss"}');
   window.addEventListener('pointerdown', dismiss, true);
   // Scrolling fires many wheel events; a few per second are enough to close a menu.
   let lastWheel = -1000;
@@ -5544,10 +5661,10 @@ mod middle_link_bridge_tests {
         let script = middle_click_script(&tok);
         assert!(!script.contains("__MOON_MIDDLE_TOKEN__"));
         assert!(script.contains(&format!("const TOKEN = '{tok}';")));
-        assert!(script.contains("token: TOKEN"));
+        assert!(!script.contains("token: TOKEN"));
         assert!(script.trim_start().starts_with("(function () {"));
-        assert!(middle_link_message_allowed(Some(&tok), &tok, "https://example.com/", true));
-        assert!(!middle_link_message_allowed(None, &tok, "https://example.com/", true));
+        assert!(middle_link_request_valid(Some(&tok), &tok, "https://example.com/"));
+        assert!(!middle_link_request_valid(None, &tok, "https://example.com/"));
     }
 
     #[test]
@@ -5558,11 +5675,11 @@ mod middle_link_bridge_tests {
         assert!(middle_click_script(&tab_a).contains(&tab_a));
         assert!(!middle_click_script(&tab_b).contains(&tab_a));
         // Tab A's token works in tab A but is rejected by tab B's handler, and vice versa.
-        assert!(middle_link_message_allowed(Some(&tab_a), &tab_a, "https://example.com/", true));
-        assert!(!middle_link_message_allowed(Some(&tab_a), &tab_b, "https://example.com/", true));
-        assert!(!middle_link_message_allowed(Some(&tab_b), &tab_a, "https://example.com/", true));
+        assert!(middle_link_request_valid(Some(&tab_a), &tab_a, "https://example.com/"));
+        assert!(!middle_link_request_valid(Some(&tab_a), &tab_b, "https://example.com/"));
+        assert!(!middle_link_request_valid(Some(&tab_b), &tab_a, "https://example.com/"));
         // A tab whose token is missing (never registered) accepts nothing.
-        assert!(!middle_link_message_allowed(Some(""), "", "https://example.com/", true));
+        assert!(!middle_link_request_valid(Some(""), "", "https://example.com/"));
     }
 
     #[test]
@@ -5570,11 +5687,49 @@ mod middle_link_bridge_tests {
         let script = middle_click_script(&new_middle_click_token());
         let capture = script.find(concat!("const jsonStringify = JSON", ".stringify;")).expect("captures JSON.stringify");
         let token = script.find("const TOKEN = '").expect("token");
-        let send = script.find("jsonStringify(obj)").expect("send uses captured stringify");
+        let send = script.find("reflectApply(jsonStringify, null, [h])").expect("open uses captured stringify on the URL string");
         assert!(capture < send);
         assert!(token < script.len());
         // No bare JSON stringify call remains anywhere in the script.
         assert_eq!(script.matches(concat!("JSON", ".stringify(")).count(), 0);
         assert!(!script.contains("= JSON.stringify(obj)"));
+    }
+
+    #[test]
+    fn injected_script_is_prototype_free_and_uses_reflect_apply() {
+        let script = middle_click_script(&new_middle_click_token());
+        assert!(script.contains("const reflectApply = Reflect.apply;"));
+        assert!(!script.contains(".call("));
+        assert!(!script.contains(".apply("));
+        // The token is never placed in an object literal that gets serialized.
+        assert!(!script.contains("token: TOKEN"));
+        assert!(!script.contains("jsonStringify(obj)"));
+        assert!(script.contains("'{\"type\":\"moon_middle_link\",\"token\":\"' + TOKEN + '\",\"url\":' + reflectApply(jsonStringify, null, [h]) + '}'"));
+        // Every bridge send goes through captured Reflect.apply.
+        assert_eq!(script.matches("reflectApply(postWv, wvBridge, [s])").count(), 1);
+        assert_eq!(script.matches("reflectApply(postWk, wkBridge, [s])").count(), 1);
+    }
+
+    #[test]
+    fn one_native_gesture_authorizes_at_most_one_middle_link() {
+        // No gesture yet.
+        assert_eq!(claim_gesture_seq(0, 0, true), None);
+        // One press: first message claims it, the second for the same gesture is rejected.
+        let consumed = claim_gesture_seq(1, 0, true).expect("first claim");
+        assert_eq!(consumed, 1);
+        assert_eq!(claim_gesture_seq(1, consumed, true), None);
+        // A new press authorizes exactly one more.
+        let consumed = claim_gesture_seq(2, consumed, true).expect("new gesture");
+        assert_eq!(consumed, 2);
+        assert_eq!(claim_gesture_seq(2, consumed, true), None);
+        // Stale gestures outside the time window are not claimable.
+        assert_eq!(claim_gesture_seq(3, consumed, false), None);
+        // Two presses before any message: two claims, then rejected.
+        let c1 = claim_gesture_seq(5, consumed, true).expect("queued gesture");
+        let c2 = claim_gesture_seq(5, c1, true).expect("second queued gesture");
+        assert_eq!((c1, c2), (3, 4));
+        let c3 = claim_gesture_seq(5, c2, true).expect("third queued gesture");
+        assert_eq!(c3, 5);
+        assert_eq!(claim_gesture_seq(5, c3, true), None);
     }
 }

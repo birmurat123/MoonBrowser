@@ -15,6 +15,9 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
@@ -109,6 +112,7 @@ class TabWebViewPool(
     private val userscripts: UserscriptManager? = null
 ) {
     companion object {
+        private const val AUTOFILL_GESTURE_WINDOW_MS = 5000L
         private val CHROME_VERSION_REGEX = Regex("Chrome/(\\d+)(?:\\.(\\d+\\.\\d+\\.\\d+))?")
         private val LEADING_VERSION_REGEX = Regex("^(\\d+)(?:\\.(\\d+\\.\\d+\\.\\d+))?")
 
@@ -340,10 +344,20 @@ class TabWebViewPool(
             return existing
         }
 
+        val lastUserGestureAt = java.util.concurrent.atomic.AtomicLong(0L)
         val wrapper = MutableContextWrapper(uiContext ?: appContext)
         contextWrappers[tabId] = wrapper
 
         val wv = WebView(wrapper).apply {
+            // Record real user touches/keys so password autofill can require a recent user gesture.
+            setOnTouchListener { _, ev ->
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) lastUserGestureAt.set(SystemClock.elapsedRealtime())
+                false
+            }
+            setOnKeyListener { _, _, ev ->
+                if (ev.action == KeyEvent.ACTION_DOWN) lastUserGestureAt.set(SystemClock.elapsedRealtime())
+                false
+            }
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -455,6 +469,11 @@ class TabWebViewPool(
 
             @JavascriptInterface
             fun onAutofillReady(origin: String) {
+                // Security: page JS can call this bridge directly, so require a recent real user
+                // touch/key on this WebView, and never autofill private/Ghost tabs.
+                if (incognito || tabId in ghostTabIds) return
+                val last = lastUserGestureAt.get()
+                if (last == 0L || SystemClock.elapsedRealtime() - last > AUTOFILL_GESTURE_WINDOW_MS) return
                 // Security: prevent cross-origin credential spoofing via native URL origin verification
                 val nativeOrigin = extractHttpOrigin(tabCurrentUrls[tabId]) ?: return
                 mainHandler.post {

@@ -31,6 +31,9 @@ struct DiskCacheEntry {
     fetched_at: i64,
 }
 
+/// Incremented by clear_cache(); in-flight fetches skip caching if it changed meanwhile.
+static CACHE_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 static MEM_CACHE: Lazy<Mutex<HashMap<String, DiskCacheEntry>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
 static IN_FLIGHT: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
@@ -58,6 +61,7 @@ fn cache_dir() -> PathBuf {
 /// Removes every cached favicon (memory + disk) so visited hostnames do not remain on disk
 /// after the user clears browsing history.
 pub fn clear_cache() {
+    CACHE_GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     if let Ok(mut mem) = MEM_CACHE.lock() {
         mem.clear();
     }
@@ -444,18 +448,23 @@ pub async fn get_favicon_data_uri(page_url: &str, is_ghost: bool) -> Option<Stri
         }
     }
 
+    let generation = CACHE_GENERATION.load(std::sync::atomic::Ordering::SeqCst);
     let result = fetch_origin_favicon(&origin).await;
 
     let entry = DiskCacheEntry {
         data_uri: result.clone(),
         fetched_at: now_secs(),
     };
-    write_disk_cache(&key, &entry);
-    if let Ok(mut map) = MEM_CACHE.lock() {
-        if map.len() > 512 {
-            map.clear();
+    // If history (and the favicon cache) was cleared while this fetch was in flight, do not
+    // write the hostname back to disk or memory.
+    if CACHE_GENERATION.load(std::sync::atomic::Ordering::SeqCst) == generation {
+        write_disk_cache(&key, &entry);
+        if let Ok(mut map) = MEM_CACHE.lock() {
+            if map.len() > 512 {
+                map.clear();
+            }
+            map.insert(key.clone(), entry);
         }
-        map.insert(key.clone(), entry);
     }
     // Publish the result before clearing the in-flight marker so waiters see it.
     if let Ok(mut inflight) = IN_FLIGHT.lock() {

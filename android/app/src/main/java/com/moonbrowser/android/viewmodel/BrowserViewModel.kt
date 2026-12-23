@@ -944,7 +944,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 wasIncognito = tab.incognito,
                 anyIncognitoRemaining = others.any { it.incognito && !it.isGhost },
                 wasGhost = tab.isGhost,
-                anyGhostRemaining = others.any { it.isGhost }
+                anyGhostRemaining = others.any { it.isGhost },
+                hasNormalTabs = others.any { !it.incognito && !it.isGhost }
             )
             return
         }
@@ -1031,7 +1032,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             wasIncognito = closing.incognito,
             anyIncognitoRemaining = anyIncogLeft,
             wasGhost = closing.isGhost,
-            anyGhostRemaining = anyGhostLeft
+            anyGhostRemaining = anyGhostLeft,
+            hasNormalTabs = remaining.any { !it.incognito && !it.isGhost }
         )
 
         val nextTabs = remaining.ifEmpty {

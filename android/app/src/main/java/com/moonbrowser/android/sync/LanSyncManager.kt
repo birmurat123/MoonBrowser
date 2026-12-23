@@ -85,10 +85,10 @@ private data class EncryptedEnvelope(
     val ct: String = ""
 )
 
-private data class ChallengeResponse(val nonce: String? = "", val salt: String? = "")
+private data class ChallengeResponse(val serverNonce: String? = "", val salt: String? = "", val serverProof: String? = "")
 
 /** Authenticated sync request: HMAC-SHA256 proof over a single-use challenge nonce. payload is set for push only. */
-private data class AuthRequest(val nonce: String? = "", val mac: String? = "", val payload: String? = null)
+private data class AuthRequest(val nonce: String? = "", val mac: String? = "", val payload: String? = null, val clientNonce: String? = "")
 
 /**
  * Account-free, opt-in local Wi-Fi sync using AES-256-GCM derived from a user-entered pairing PIN.
@@ -105,7 +105,7 @@ class LanSyncManager {
     private val pendingChallenges = ConcurrentHashMap<String, PendingChallenge>()
     private val authFailures = ConcurrentHashMap<String, FailureWindow>()
 
-    private data class PendingChallenge(val salt: ByteArray, val expiresAtMs: Long)
+    private data class PendingChallenge(val salt: ByteArray, val clientNonceHex: String, val expiresAtMs: Long)
     private class FailureWindow(@Volatile var windowStartMs: Long, val count: AtomicInteger = AtomicInteger(0))
 
     val isHosting: Boolean get() = running.get()
@@ -183,11 +183,19 @@ class LanSyncManager {
                         writeHttpResponse(s, 429, "Too Many Requests")
                         return
                     }
+                    // Mutual authentication: the client sends its own nonce and the host must prove
+                    // it knows the PIN (serverProof) before the client reveals its own proof.
+                    val clientNonceHex = queryParam(req.query, "cn")?.trim()?.lowercase().orEmpty()
+                    if (!isValidClientNonce(clientNonceHex)) {
+                        writeHttpResponse(s, 400, "Missing or invalid client nonce")
+                        return
+                    }
                     val nonce = ByteArray(NONCE_BYTES).also { rng.nextBytes(it) }
                     val salt = ByteArray(SALT_BYTES).also { rng.nextBytes(it) }
                     val nonceHex = toHex(nonce)
-                    pendingChallenges[nonceHex] = PendingChallenge(salt, System.currentTimeMillis() + CHALLENGE_TTL_MS)
-                    val body = "{\"nonce\":\"$nonceHex\",\"salt\":\"${Base64.getEncoder().encodeToString(salt)}\"}"
+                    pendingChallenges[nonceHex] = PendingChallenge(salt, clientNonceHex, System.currentTimeMillis() + CHALLENGE_TTL_MS)
+                    val serverProof = toHex(proofMac(pin, salt, "server:$clientNonceHex:$nonceHex"))
+                    val body = "{\"serverNonce\":\"$nonceHex\",\"salt\":\"${Base64.getEncoder().encodeToString(salt)}\",\"serverProof\":\"$serverProof\"}"
                     writeHttpResponse(s, 200, body, "application/json")
                 }
                 // Security: never serve sync ciphertext to an unauthenticated GET. Clients must
@@ -230,16 +238,20 @@ class LanSyncManager {
         }
     }
 
-    /** Consumes the nonce (single use) and checks HMAC-SHA256(PBKDF2(pin, salt), nonce) in constant time. */
+    /**
+     * Consumes the server nonce (single use) and checks the client proof
+     * HMAC-SHA256(PBKDF2(pin, salt), "client:" + serverNonce + ":" + clientNonce) in constant time.
+     */
     private fun verifyChallenge(auth: AuthRequest, pin: String): Boolean {
         val nonceHex = auth.nonce?.trim()?.lowercase().orEmpty()
         val macHex = auth.mac?.trim()?.lowercase().orEmpty()
+        val clientNonceHex = auth.clientNonce?.trim()?.lowercase().orEmpty()
         if (nonceHex.length != NONCE_BYTES * 2 || macHex.length != 64) return false
         val pending = pendingChallenges.remove(nonceHex) ?: return false
         if (System.currentTimeMillis() > pending.expiresAtMs) return false
-        val nonce = fromHex(nonceHex) ?: return false
+        if (clientNonceHex != pending.clientNonceHex) return false
         val given = fromHex(macHex) ?: return false
-        val expected = computeChallengeMac(pin, pending.salt, nonce)
+        val expected = proofMac(pin, pending.salt, "client:$nonceHex:$clientNonceHex")
         return MessageDigest.isEqual(expected, given)
     }
 
@@ -265,7 +277,7 @@ class LanSyncManager {
         w.count.incrementAndGet()
     }
 
-    private data class SimpleHttpRequest(val method: String, val path: String, val body: String)
+    private data class SimpleHttpRequest(val method: String, val path: String, val body: String, val query: String = "")
 
     private fun readHttpRequest(input: BufferedInputStream): SimpleHttpRequest? {
         val headerBuf = ByteArrayOutputStream()
@@ -291,6 +303,7 @@ class LanSyncManager {
         if (reqLine.size < 2) return null
         val method = reqLine[0].uppercase()
         val path = reqLine[1].substringBefore('?')
+        val query = reqLine[1].substringAfter('?', "")
         var contentLength = 0
         for (line in lines.drop(1)) {
             val idx = line.indexOf(':')
@@ -306,7 +319,7 @@ class LanSyncManager {
             if (n <= 0) break
             read += n
         }
-        return SimpleHttpRequest(method, path, String(bodyBytes, 0, read, StandardCharsets.UTF_8))
+        return SimpleHttpRequest(method, path, String(bodyBytes, 0, read, StandardCharsets.UTF_8), query)
     }
 
     private fun writeHttpResponse(socket: Socket, code: Int, body: String, contentType: String = "text/plain") {
@@ -336,6 +349,8 @@ class LanSyncManager {
         const val SYNC_PATH = "/moon-sync"
         const val CHALLENGE_PATH = "/moon-sync/challenge"
         private const val NONCE_BYTES = 32
+        private const val CLIENT_NONCE_MIN_BYTES = 16
+        private const val CLIENT_NONCE_MAX_BYTES = 32
         private const val CHALLENGE_TTL_MS = 30_000L
         private const val MAX_PENDING_CHALLENGES = 64
         private const val MAX_AUTH_FAILURES = 5
@@ -500,12 +515,24 @@ class LanSyncManager {
             )
         }
 
-        private fun computeChallengeMac(pin: String, salt: ByteArray, nonce: ByteArray): ByteArray {
+        private fun proofMac(pin: String, salt: ByteArray, message: String): ByteArray {
             val key = deriveKey(pin.trim(), salt)
             val mac = Mac.getInstance("HmacSHA256")
             mac.init(SecretKeySpec(key.encoded, "HmacSHA256"))
-            return mac.doFinal(nonce)
+            return mac.doFinal(message.toByteArray(StandardCharsets.UTF_8))
         }
+
+        private fun queryParam(query: String, name: String): String? {
+            for (part in query.split('&')) {
+                val idx = part.indexOf('=')
+                if (idx > 0 && part.substring(0, idx) == name) return part.substring(idx + 1)
+            }
+            return null
+        }
+
+        /** Client nonces are 16..32 random bytes, hex encoded. */
+        private fun isValidClientNonce(hex: String): Boolean =
+            hex.length in (CLIENT_NONCE_MIN_BYTES * 2)..(CLIENT_NONCE_MAX_BYTES * 2) && fromHex(hex) != null
 
         private fun toHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
 
@@ -514,8 +541,12 @@ class LanSyncManager {
             return ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
         }
 
-        private fun fetchChallenge(host: String, port: Int): Pair<String, ByteArray> {
-            val conn = (URL("http://$host:$port$CHALLENGE_PATH").openConnection() as HttpURLConnection).apply {
+        private data class VerifiedChallenge(val serverNonceHex: String, val clientNonceHex: String, val salt: ByteArray)
+
+        /** Requests a challenge and verifies the host's serverProof before the client reveals anything PIN-derived. */
+        private fun fetchChallenge(host: String, port: Int, pin: String): VerifiedChallenge {
+            val clientNonceHex = toHex(ByteArray(CLIENT_NONCE_MAX_BYTES).also { rng.nextBytes(it) })
+            val conn = (URL("http://$host:$port$CHALLENGE_PATH?cn=$clientNonceHex").openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = SOCKET_TIMEOUT_MS
                 readTimeout = SOCKET_TIMEOUT_MS
@@ -527,11 +558,21 @@ class LanSyncManager {
                 val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
                 val ch = gson.fromJson(body, ChallengeResponse::class.java)
                     ?: throw IOException("Malformed challenge")
-                val nonce = ch.nonce?.trim()?.lowercase().orEmpty()
-                if (nonce.length != NONCE_BYTES * 2 || fromHex(nonce) == null || ch.salt.isNullOrBlank()) {
+                val nonce = ch.serverNonce?.trim()?.lowercase().orEmpty()
+                val proofHex = ch.serverProof?.trim()?.lowercase().orEmpty()
+                if (nonce.length != NONCE_BYTES * 2 || fromHex(nonce) == null || ch.salt.isNullOrBlank() ||
+                    proofHex.length != 64
+                ) {
                     throw IOException("Malformed challenge")
                 }
-                return nonce to Base64.getDecoder().decode(ch.salt)
+                val salt = Base64.getDecoder().decode(ch.salt)
+                val given = fromHex(proofHex) ?: throw IOException("Malformed challenge")
+                val expected = proofMac(pin, salt, "server:$clientNonceHex:$nonce")
+                if (!MessageDigest.isEqual(expected, given)) {
+                    // Host could not prove it knows the PIN (possible fake host): abort without sending a proof.
+                    throw IOException("Host failed PIN verification (wrong PIN or untrusted peer)")
+                }
+                return VerifiedChallenge(nonce, clientNonceHex, salt)
             } finally {
                 conn.disconnect()
             }
@@ -541,9 +582,9 @@ class LanSyncManager {
         private fun buildAuthRequest(host: String, port: Int, pin: String, encryptedPayload: String?): String {
             val cleanPin = pin.trim()
             require(cleanPin.length >= MIN_PIN_LENGTH) { "Pairing PIN must be at least $MIN_PIN_LENGTH characters" }
-            val (nonceHex, salt) = fetchChallenge(host, port)
-            val mac = computeChallengeMac(cleanPin, salt, fromHex(nonceHex)!!)
-            return gson.toJson(AuthRequest(nonce = nonceHex, mac = toHex(mac), payload = encryptedPayload))
+            val ch = fetchChallenge(host, port, cleanPin)
+            val mac = proofMac(cleanPin, ch.salt, "client:${ch.serverNonceHex}:${ch.clientNonceHex}")
+            return gson.toJson(AuthRequest(nonce = ch.serverNonceHex, mac = toHex(mac), payload = encryptedPayload, clientNonce = ch.clientNonceHex))
         }
 
         private fun postAuth(host: String, port: Int, body: String): String {

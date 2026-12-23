@@ -20,6 +20,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 import java.net.HttpURLConnection
+import java.net.ServerSocket
 import java.net.URL
 import java.nio.file.Files
 import java.security.GeneralSecurityException
@@ -246,9 +247,10 @@ class WaveFourFeaturesTest {
         )
         val port = manager.startHost(port = 0, pinProvider = { "482900" }, localPayloadProvider = { hostState }, onMergedRemote = { hostState = it })
         try {
-            val (code, body) = rawRequest("GET", "http://127.0.0.1:$port/moon-sync/challenge")
+            val (code, body) = rawRequest("GET", "http://127.0.0.1:$port/moon-sync/challenge?cn=" + "ab".repeat(32))
             assertEquals(200, code)
-            assertTrue(body.contains("\"nonce\""))
+            assertTrue(body.contains("\"serverNonce\""))
+            assertTrue(body.contains("\"serverProof\""))
             assertTrue(body.contains("\"salt\""))
 
             val pulled = LanSyncManager.pullFromPeer("127.0.0.1:$port", "482900")
@@ -264,7 +266,7 @@ class WaveFourFeaturesTest {
 
             // Replaying a captured authenticated request (same nonce) must fail.
             // Forge: unknown nonce with any MAC is rejected.
-            val forged = "{\"nonce\":\"" + "ab".repeat(32) + "\",\"mac\":\"" + "cd".repeat(32) + "\"}"
+            val forged = "{\"nonce\":\"" + "ab".repeat(32) + "\",\"mac\":\"" + "cd".repeat(32) + "\",\"clientNonce\":\"" + "ef".repeat(32) + "\"}"
             val (replayCode, replayBody) = rawRequest("POST", "http://127.0.0.1:$port/moon-sync", forged)
             assertEquals(403, replayCode)
             assertFalse(replayBody.contains("\"ct\""))
@@ -293,10 +295,77 @@ class WaveFourFeaturesTest {
         val manager = LanSyncManager()
         val port = manager.startHost(port = 0, pinProvider = { "4829" }, localPayloadProvider = { payload }, onMergedRemote = {})
         try {
-            val (code, _) = rawRequest("GET", "http://127.0.0.1:$port/moon-sync/challenge")
+            val (code, _) = rawRequest("GET", "http://127.0.0.1:$port/moon-sync/challenge?cn=" + "ab".repeat(32))
             assertEquals(403, code)
         } finally {
             manager.stopHost()
+        }
+    }
+
+    @Test
+    fun lanSyncFakeHostWithWrongServerProofIsRejectedWithoutSendingPost() {
+        val fake = ServerSocket(0)
+        val port = fake.localPort
+        val postCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val challengeCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val t = Thread {
+            try {
+                while (!fake.isClosed) {
+                    val sock = fake.accept()
+                    sock.use { c ->
+                        val input = c.getInputStream().bufferedReader(Charsets.UTF_8)
+                        val requestLine = input.readLine() ?: return@use
+                        var len = 0
+                        while (true) {
+                            val line = input.readLine() ?: break
+                            if (line.isEmpty()) break
+                            if (line.startsWith("Content-Length", ignoreCase = true)) len = line.substringAfter(':').trim().toInt()
+                        }
+                        val isPost = requestLine.startsWith("POST")
+                        if (isPost) {
+                            postCount.incrementAndGet()
+                            repeat(len) { input.read() }
+                        } else if (requestLine.contains("/moon-sync/challenge")) {
+                            challengeCount.incrementAndGet()
+                        }
+                        val body = if (isPost) "nope" else
+                            "{\"serverNonce\":\"" + "ab".repeat(32) + "\",\"salt\":\"" +
+                                java.util.Base64.getEncoder().encodeToString(ByteArray(16)) +
+                                "\",\"serverProof\":\"" + "00".repeat(32) + "\"}"
+                        val bytes = body.toByteArray(Charsets.UTF_8)
+                        val status = if (isPost) "403 Forbidden" else "200 OK"
+                        val head = "HTTP/1.1 $status\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+                        c.getOutputStream().write(head.toByteArray(Charsets.US_ASCII))
+                        c.getOutputStream().write(bytes)
+                        c.getOutputStream().flush()
+                    }
+                }
+            } catch (_: Exception) {
+                // socket closed
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            try {
+                LanSyncManager.pullFromPeer("127.0.0.1:$port", "482900")
+                fail("Expected client to abort when the host's serverProof is wrong")
+            } catch (e: java.io.IOException) {
+                assertTrue(e.message.orEmpty().contains("Host failed PIN verification"))
+            }
+            try {
+                LanSyncManager.pushToPeer(
+                    "127.0.0.1:$port", "482900",
+                    LanSyncPayload(bookmarks = listOf(Bookmark("c1", "Client BM", "https://client.example", 20L)))
+                )
+                fail("Expected push to abort when the host's serverProof is wrong")
+            } catch (e: java.io.IOException) {
+                assertTrue(e.message.orEmpty().contains("Host failed PIN verification"))
+            }
+            Thread.sleep(200)
+            assertEquals(2, challengeCount.get())
+            assertEquals(0, postCount.get())
+        } finally {
+            fake.close()
+            t.join(2000)
         }
     }
 

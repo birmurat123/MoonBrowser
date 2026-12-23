@@ -384,14 +384,16 @@ class TabWebViewPool(
                 try {
                     WebViewCompat.setProfile(wv, if (isGhost) "Ghost" else "Incognito")
                 } catch (_: Exception) {
+                    // Profile isolation failed: this private tab uses the shared cookie store.
+                    fallbackPrivateCookiesDirty = true
                 }
             } else {
                 fallbackPrivateCookiesDirty = true
             }
-        } else if (fallbackPrivateCookiesDirty && activeViews.isEmpty()) {
-            // A normal tab is starting with nothing else open: purge leftover private cookies first.
-            purgeFallbackPrivateCookies()
         }
+        // Note: leftover private cookies are NOT purged here. activeViews excludes sleeping normal tabs,
+        // so a full wipe here could log out sleeping normal tabs. destroyTab()/destroyAll() handle cleanup
+        // using the real tab list (hasNormalTabs).
 
         val pkgVersion = try {
             WebViewCompat.getCurrentWebViewPackage(appContext)?.versionName
@@ -1086,7 +1088,8 @@ class TabWebViewPool(
         wasIncognito: Boolean,
         anyIncognitoRemaining: Boolean,
         wasGhost: Boolean = false,
-        anyGhostRemaining: Boolean = false
+        anyGhostRemaining: Boolean = false,
+        hasNormalTabs: Boolean = true
     ) {
         docStartHandlers.remove(tabId)?.remove()
         val trackedGhost = ghostTabIds.remove(tabId)
@@ -1115,18 +1118,26 @@ class TabWebViewPool(
             clearIsolatedProfile("Incognito")
         }
         if (fallbackPrivateCookiesDirty) {
-            if (activeViews.isEmpty()) {
-                // Nothing open any more: remove every cookie written during the private session.
-                purgeFallbackPrivateCookies()
-            } else if (effectiveIncognito && !anyIncognitoRemaining && !anyGhostRemaining && ghostTabIds.isEmpty()) {
-                // Normal tabs still open and share the cookie store: drop private session cookies now.
-                try {
-                    @Suppress("DEPRECATION")
-                    CookieManager.getInstance().removeSessionCookies(null)
-                    CookieManager.getInstance().flush()
-                } catch (_: Exception) {
+            val privateRemaining = anyIncognitoRemaining || anyGhostRemaining || ghostTabIds.isNotEmpty()
+            if (!privateRemaining) {
+                if (!hasNormalTabs) {
+                    // No normal tabs exist (including sleeping ones): remove every cookie from the private session.
+                    purgeFallbackPrivateCookies()
+                } else if (effectiveIncognito) {
+                    // Normal tabs (possibly sleeping) still share the cookie store: drop private session
+                    // cookies now and keep the flag so the full wipe runs once all normal tabs are gone.
+                    removeFallbackPrivateSessionCookies()
                 }
             }
+        }
+    }
+
+    private fun removeFallbackPrivateSessionCookies() {
+        try {
+            @Suppress("DEPRECATION")
+            CookieManager.getInstance().removeSessionCookies(null)
+            CookieManager.getInstance().flush()
+        } catch (_: Exception) {
         }
     }
 

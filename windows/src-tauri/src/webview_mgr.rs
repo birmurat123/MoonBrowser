@@ -13,7 +13,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2Settings4, ICoreWebView2Settings8, ICoreWebView2Settings9,
     ICoreWebView2WebResourceRequestedEventArgs, ICoreWebView2NewWindowRequestedEventArgs, ICoreWebView2_13, ICoreWebView2_16,
     ICoreWebView2_19, ICoreWebView2_2, ICoreWebView2_3, ICoreWebView2_4, ICoreWebView2_7,
-    ICoreWebView2_8, ICoreWebView2_11,
+    ICoreWebView2_8, ICoreWebView2_9, ICoreWebView2_11,
     COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_AUDIO, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE,
     COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_PAGE, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_VIDEO,
     COREWEBVIEW2_COLOR, COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,
@@ -45,6 +45,7 @@ use webview2_com::{
     CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler,
     DocumentTitleChangedEventHandler, DownloadStartingEventHandler, FrameCreatedEventHandler,
+    IsDefaultDownloadDialogOpenChangedEventHandler,
     FrameWebMessageReceivedEventHandler, HistoryChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, IsMutedChangedEventHandler,
     NavigationCompletedEventHandler, NavigationStartingEventHandler,
@@ -207,6 +208,19 @@ fn sandboxed_download_path(filename: &str, base: &std::path::Path) -> Option<std
         }
     }
     Some(base.join(format!("{}_{}", uuid::Uuid::new_v4(), safe_name)))
+}
+
+/// Close WebView2's built-in Downloads flyout if it is open (MoonBrowser shows its own UI).
+fn close_default_download_dialog(wv: Option<&ICoreWebView2>) {
+    let Some(wv) = wv else { return };
+    unsafe {
+        if let Ok(wv9) = wv.cast::<ICoreWebView2_9>() {
+            let mut open = BOOL::default();
+            if wv9.IsDefaultDownloadDialogOpen(&mut open).is_ok() && open.as_bool() {
+                let _ = wv9.CloseDefaultDownloadDialog();
+            }
+        }
+    }
 }
 
 /// Track a started WebView2 download (record, progress, state) after its save path is decided.
@@ -4442,8 +4456,14 @@ fn configure_webview_security_and_handlers(
             let state_dl = state.clone();
             let app_dl = app.clone();
             let tab_dl = tab_id.clone();
-            let dl_handler = DownloadStartingEventHandler::create(Box::new(move |_wv, args| {
+            let dl_handler = DownloadStartingEventHandler::create(Box::new(move |wv, args| {
                 let Some(args) = args else { return Ok(()) };
+                // MoonBrowser draws its own download toast / Downloads list, so hide WebView2's
+                // built-in "Downloads" flyout on every path (including the deferred "Save as"
+                // prompt and early exits). Handled only hides the default UI; the download
+                // itself keeps going unless it is explicitly cancelled below.
+                let _ = args.SetHandled(true);
+                close_default_download_dialog(wv.as_ref());
                 let Ok(op) = args.DownloadOperation() else {
                     return Ok(());
                 };
@@ -4548,6 +4568,18 @@ fn configure_webview_security_and_handlers(
                 Ok(())
             }));
             let _ = wv4.add_DownloadStarting(&dl_handler, &mut token);
+        }
+
+        // 9a. Belt and braces: if WebView2 ever opens its default Downloads flyout anyway
+        // (e.g. downloads that skip DownloadStarting), close it right away so it cannot
+        // sit on top of MoonBrowser's own download toast.
+        if let Ok(wv9) = webview.cast::<ICoreWebView2_9>() {
+            let dlg_handler = IsDefaultDownloadDialogOpenChangedEventHandler::create(Box::new(move |wv, _| {
+                close_default_download_dialog(wv.as_ref());
+                Ok(())
+            }));
+            let mut tok_dlg = 0i64;
+            let _ = wv9.add_IsDefaultDownloadDialogOpenChanged(&dlg_handler, &mut tok_dlg);
         }
 
         // 9b. PermissionRequested -> Explicitly deny silent clipboard-read access by websites

@@ -767,6 +767,25 @@ fn build_tab_init_script(state: &SharedState, middle_token: &str) -> String {
     script
 }
 
+/// Apply the opt-in Microsoft SmartScreen setting to every open browsing tab WebView live.
+/// The UI shell WebView always keeps reputation checking off.
+pub fn apply_smartscreen_setting(app: &AppHandle, state: Arc<SharedState>) {
+    let on = state.settings.lock().unwrap().smartscreen_enabled;
+    let _ = app.run_on_main_thread(move || {
+        HOST.with(|h| {
+            for tc in h.borrow().tabs.values() {
+                unsafe {
+                    if let Ok(settings) = tc.webview.Settings() {
+                        if let Ok(s8) = settings.cast::<ICoreWebView2Settings8>() {
+                            let _ = s8.SetIsReputationCheckingRequired(on);
+                        }
+                    }
+                }
+            }
+        });
+    });
+}
+
 /// Re-register the consolidated document-start privacy script on all live tabs (e.g. after toggling
 /// per-site WebRTC, per-site Shields, or privacy settings) and reload the target tab once registered.
 pub fn refresh_init_scripts(app: &AppHandle, state: Arc<SharedState>, reload_tab_id: Option<String>) {
@@ -3088,9 +3107,10 @@ fn configure_webview_security_and_handlers(
             }
             // Privacy: Microsoft SmartScreen reputation checks send visited URLs to Microsoft.
             // MoonBrowser blocks phishing/malware locally instead (Moon SafeGuard: OpenPhish + URLhaus
-            // lists), so the remote reputation check stays OFF.
+            // lists), so SmartScreen is opt-in and OFF by default (smartscreen_enabled).
             if let Ok(s8) = settings.cast::<ICoreWebView2Settings8>() {
-                let _ = s8.SetIsReputationCheckingRequired(false);
+                let smartscreen_on = state.settings.lock().unwrap().smartscreen_enabled;
+                let _ = s8.SetIsReputationCheckingRequired(smartscreen_on);
             }
         }
 

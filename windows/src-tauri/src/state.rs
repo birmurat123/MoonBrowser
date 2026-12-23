@@ -499,6 +499,10 @@ pub struct BrowserSettings {
     /// Moon SafeGuard phishing & malware navigation shield
     #[serde(default = "default_true")]
     pub safeguard_enabled: bool,
+    /// Opt-in Microsoft SmartScreen reputation checks for browsing tabs (OFF by default:
+    /// SmartScreen sends visited URLs to Microsoft; Moon SafeGuard protects locally instead)
+    #[serde(default)]
+    pub smartscreen_enabled: bool,
     /// Built-in YouTube ad & annoyance blocker script
     #[serde(default = "default_true")]
     pub youtube_adblock_enabled: bool,
@@ -665,6 +669,7 @@ impl Default for BrowserSettings {
             last_seen_version: String::new(),
             block_popunders: true,
             safeguard_enabled: true,
+            smartscreen_enabled: false,
             youtube_adblock_enabled: true,
             video_pip_enabled: true,
             password_autofill_enabled: true,

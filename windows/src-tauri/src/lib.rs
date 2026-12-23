@@ -2454,6 +2454,9 @@ fn update_settings(
         }
     }
     webview_mgr::refresh_init_scripts(&app, state.inner().clone(), None);
+    // Apply the opt-in SmartScreen choice to every open browsing tab right away
+    #[cfg(target_os = "windows")]
+    webview_mgr::apply_smartscreen_setting(&app, state.inner().clone());
     state.persist();
     Ok(build_snapshot(&state))
 }
@@ -6292,10 +6295,19 @@ fn build_browser_args(
         // force en-US locale for Ghost profile only; disable DoH, AsyncDns, prefetch, preconnect, prerender,
         // background networking, and WebRTC non-proxied UDP.
         let socks_port = tor_daemon.map(|t| t.socks_port).unwrap_or(1);
-        return format!(
+        let mut ghost_args = format!(
             "--lang=en-US --proxy-server=\"socks5://127.0.0.1:{}\" --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --dns-over-https-mode=off --disable-background-networking --disable-sync --disable-default-apps --disable-extensions --no-pings --disable-breakpad --disable-domain-reliability --disable-component-update --disable-crash-reporter --metrics-recording-only --autoplay-policy=document-user-activation-required --force-webrtc-ip-handling-policy=disable_non_proxied_udp --test-third-party-cookie-phaseout --site-per-process --in-process-gpu --disable-gpu-rasterization --disable-gpu-shader-disk-cache --disable-skia-graphite --use-gl=angle --use-angle=d3d11 --renderer-process-limit=2 --js-flags=--optimize-for-size,--max-old-space-size=192 --disk-cache-size=16777216 --media-cache-size=8388608 --enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,SitePerProcess --disable-features=Translate,OptimizationHints,MediaRouter,SkiaGraphite,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,WebGPU,Vulkan,CalculateNativeWinOcclusion,AsyncDns,DnsOverHttps,NetworkPrediction,PrefetchPrivacyChanges,PreconnectToSearch,Prerender2",
             socks_port
         );
+        // Opt-in Microsoft SmartScreen (OFF by default): only request the SmartScreen feature when enabled
+        if settings.smartscreen_enabled {
+            ghost_args = ghost_args.replacen(
+                "--enable-features=ThirdPartyStoragePartitioning,",
+                "--enable-features=msSmartScreenProtection,ThirdPartyStoragePartitioning,",
+                1,
+            );
+        }
+        return ghost_args;
     }
 
     let mut args = vec![
@@ -6327,6 +6339,15 @@ fn build_browser_args(
         "--enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,ParallelDownloading,SitePerProcess,WebAuthenticationConditionalUI".to_string(),
         "--disable-features=Translate,OptimizationHints,MediaRouter,SkiaGraphite,Vulkan,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,Prerender2,WebGPU,CalculateNativeWinOcclusion,InterestFeedContentSuggestions,AutofillServerCommunication,HeavyAdPrivacyMitigations,MediaFeeds".to_string(),
     ];
+
+    // Opt-in Microsoft SmartScreen (OFF by default): added to the single --enable-features list only when enabled
+    if settings.smartscreen_enabled {
+        for a in args.iter_mut() {
+            if a.starts_with("--enable-features=") {
+                a.insert_str("--enable-features=".len(), "msSmartScreenProtection,");
+            }
+        }
+    }
 
     // Optional user-configured VPN / SOCKS5 / HTTP / HTTPS proxy (strictly off by default)
     if let Ok(Some(proxy)) = audit_hardening::validate_proxy_config(

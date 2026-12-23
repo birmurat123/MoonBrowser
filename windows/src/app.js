@@ -3413,6 +3413,7 @@ function renderFullSettingsPage(view) {
                 ${sw('set-amp', 'Auto-Redirect AMP to Canonical Pages', s.redirect_amp !== false, '', 'amp canonical redirect')}
                 ${sw('set-https-only', 'HTTPS-Only Mode (with proceed prompt)', Boolean(s.https_only), '', 'https only secure')}
                 ${sw('set-safeguard', 'Moon SafeGuard (Phishing & Malware Protection)', s.safeguard_enabled !== false, 'Blocks known phishing domains, malicious links, and revoked certificates.', 'safeguard phishing malware')}
+                ${sw('set-smartscreen', 'Microsoft SmartScreen (opt-in, off by default)', Boolean(s.smartscreen_enabled), 'Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Moon SafeGuard already protects locally without sharing URLs.', 'smartscreen microsoft reputation opt-in')}
 
                 <div class="row-between" style="margin-top:4px;">
                   <div>
@@ -3735,6 +3736,7 @@ function renderFullSettingsPage(view) {
       ui_scale: parseInt(val('set-ui-scale', s.ui_scale || 100), 10) || 100,
       block_popunders: chk('set-popunders', s.block_popunders !== false),
       safeguard_enabled: chk('set-safeguard', s.safeguard_enabled !== false),
+      smartscreen_enabled: chk('set-smartscreen', Boolean(s.smartscreen_enabled)),
       youtube_adblock_enabled: chk('set-yt-adblock', s.youtube_adblock_enabled !== false),
       video_pip_enabled: chk('set-video-pip', s.video_pip_enabled !== false),
       password_autofill_enabled: chk('set-pw-autofill', s.password_autofill_enabled !== false),

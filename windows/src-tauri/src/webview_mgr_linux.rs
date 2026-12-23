@@ -1,5 +1,6 @@
 use serde::Serialize;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
@@ -8,8 +9,8 @@ use gtk::prelude::*;
 use webkit2gtk::{
     ContextMenuExt, HitTestResultExt,
     CookieAcceptPolicy, CookieManagerExt, Download, DownloadExt,
-    InstallMissingMediaPluginsPermissionRequest, LoadEvent, NavigationPolicyDecision,
-    NavigationPolicyDecisionExt, NetworkProxyMode, NetworkProxySettings, PermissionRequestExt,
+    InstallMissingMediaPluginsPermissionRequest, LoadEvent,
+    NavigationPolicyDecision, NavigationPolicyDecisionExt, NetworkProxyMode, NetworkProxySettings, PermissionRequestExt,
     PolicyDecisionExt, PolicyDecisionType, PrintOperation, PrintOperationExt, SettingsExt,
     URIRequestExt, UserContentInjectedFrames, UserContentManager, UserContentManagerExt,
     UserMediaPermissionRequest, UserScript, UserScriptInjectionTime, UserStyleSheet, WebContext,
@@ -112,7 +113,7 @@ pub fn sanitize_client_hints_brand(_val: &str) -> Option<String> {
     None
 }
 
-fn build_tab_init_script(state: &SharedState) -> String {
+fn build_tab_init_script(state: &SharedState, middle_token: &str) -> String {
     let (fp_on, block_3p, cookie_on, strip_on, amp_on, extras) = {
         let s = state.settings.lock().unwrap();
         (
@@ -160,7 +161,7 @@ fn build_tab_init_script(state: &SharedState) -> String {
         &webrtc_allowed,
         extras,
     );
-    script.push_str(MIDDLE_CLICK_SCRIPT);
+    script.push_str(&middle_click_script(middle_token));
     script
 }
 
@@ -170,6 +171,10 @@ struct LinuxTab {
     #[allow(dead_code)]
     incognito: bool,
     filters_attached: bool,
+    /// Per-WebView secret echoed by the middle-click script; never shared across tabs.
+    middle_token: String,
+    /// Native GTK input tracking for this WebView (middle-click bridge + password autofill).
+    gestures: Rc<TabGestures>,
 }
 
 #[derive(Default)]
@@ -684,8 +689,70 @@ fn handle_script_message(app: &AppHandle, state: &Arc<SharedState>, tab_id: &str
     let msg_type = val.get("type").and_then(|v| v.as_str()).unwrap_or("");
     match msg_type {
         "moon_middle_link" => {
+            // Security: page scripts can call window.webkit.messageHandlers.moon.postMessage
+            // directly, so the message must echo this WebView's token, carry an http(s) URL, and
+            // claim one real native middle-button press on this WebView (one click = one tab).
             let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            handle_middle_click_link(app, state, tab_id, &url);
+            let token = val.get("token").and_then(|v| v.as_str());
+            let allowed = HOST.with(|h| {
+                let host = h.borrow();
+                let Some(tab) = host.tabs.get(tab_id) else {
+                    return false;
+                };
+                middle_link_request_valid(token, &tab.middle_token, &url)
+                    && claim_middle_button_gesture(&tab.gestures)
+            });
+            if allowed {
+                handle_middle_click_link(app, state, tab_id, &url);
+            }
+        }
+        "moon_autofill_ready" => {
+            // Security: never autofill in Private/Ghost tabs, when password autofill is disabled,
+            // or without a recent real pointer/keyboard input on this WebView. Page script can send
+            // this message directly, and a password written into the DOM is readable by that page.
+            let tab_info = HOST.with(|h| {
+                h.borrow()
+                    .tabs
+                    .get(tab_id)
+                    .map(|t| (t.incognito, autofill_user_gesture_recent(&t.gestures)))
+            });
+            let Some((incognito, gesture_recent)) = tab_info else {
+                return;
+            };
+            if incognito || state.is_ghost_window {
+                return;
+            }
+            if !state.settings.lock().unwrap().password_autofill_enabled {
+                return;
+            }
+            if !gesture_recent {
+                return;
+            }
+            // Security: use the native WebKitGTK page URI, never an origin supplied by the page.
+            let Some(origin) = extract_http_origin(current_url) else {
+                return;
+            };
+            let creds = state
+                .vault
+                .lock()
+                .unwrap()
+                .find_for_origin(&origin)
+                .first()
+                .map(|c| (c.username.clone(), c.password.clone()));
+            if let Some((username, password)) = creds {
+                let js = build_autofill_js(&username, &password);
+                HOST.with(|h| {
+                    if let Some(tab) = h.borrow().tabs.get(tab_id) {
+                        tab.webview.evaluate_javascript(
+                                &js,
+                                None,
+                                None,
+                                None::<&gtk::gio::Cancellable>,
+                                |_| {},
+                            );
+                    }
+                });
+            }
         }
         "moon_translate_status" => {
             let _ = app.emit(
@@ -900,7 +967,9 @@ fn create_linux_tab(
     };
     let ctx = ensure_context(&app, &state, incognito, container_id.as_deref());
     let ucm = UserContentManager::new();
-    let init_src = build_tab_init_script(&state);
+    let middle_token = new_middle_click_token();
+    let gestures = Rc::new(TabGestures::default());
+    let init_src = build_tab_init_script(&state, &middle_token);
     let script = UserScript::new(
         &init_src,
         UserContentInjectedFrames::AllFrames,
@@ -1379,6 +1448,11 @@ fn create_linux_tab(
             if block_popunders && crate::popup_guard::should_block_popup(&target_uri, &opener_uri, &state_cr.adblock) {
                 return None;
             }
+            // Security: while the popup blocker is on, refuse popups WebKitGTK reports were not
+            // opened by a real user gesture (script window.open on load/timers).
+            if block_popunders && !action.is_user_gesture() {
+                return None;
+            }
             let incog_new = state_cr.is_ghost_window || incognito;
             // target=_blank link clicks follow the "switch to new tabs" setting; script popups
             // (sign-in flows) always come to front.
@@ -1419,6 +1493,8 @@ fn create_linux_tab(
                 ucm,
                 incognito,
                 filters_attached: shields_active,
+                middle_token,
+                gestures: gestures.clone(),
             },
         );
         host.overlay.clone()
@@ -1427,6 +1503,45 @@ fn create_linux_tab(
         ov.add_overlay(&webview);
     }
     apply_bounds_on_main_thread();
+
+    // Native user-input tracking. WebKitGTK delivers real pointer/keyboard events to the widget;
+    // page script cannot synthesize GTK events, so these timestamps prove a real user gesture.
+    {
+        let g = gestures.clone();
+        webview.connect_button_press_event(move |_w, ev| {
+            let now = gesture_clock_ms();
+            g.last_input_ms.set(now);
+            if ev.button() == 2
+                && matches!(
+                    ev.event_type(),
+                    gtk::gdk::EventType::ButtonPress
+                )
+            {
+                g.middle_seq.set(g.middle_seq.get().saturating_add(1));
+                g.middle_last_ms.set(now);
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        let g = gestures.clone();
+        webview.connect_button_release_event(move |_w, ev| {
+            if ev.button() == 2 {
+                g.middle_last_ms.set(gesture_clock_ms());
+            }
+            gtk::glib::Propagation::Proceed
+        });
+        let g = gestures.clone();
+        webview.connect_key_press_event(move |_w, _ev| {
+            g.last_input_ms.set(gesture_clock_ms());
+            gtk::glib::Propagation::Proceed
+        });
+        // Touchscreens: a tap is a real user gesture for password autofill.
+        webview.connect_touch_event(move |_w, ev| {
+            if ev.event_type() == gtk::gdk::EventType::TouchBegin {
+                gestures.last_input_ms.set(gesture_clock_ms());
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
 
     if !initial_url.is_empty() && !crate::state::is_internal_page(&initial_url) {
         if shields_active && !filters_ready {
@@ -1749,7 +1864,6 @@ pub fn navigate_tab(app: &AppHandle, state: Arc<SharedState>, tab_id: String, ra
 }
 
 pub fn refresh_init_scripts(app: &AppHandle, state: Arc<SharedState>, reload_tab_id: Option<String>) {
-    let script_src = build_tab_init_script(&state);
     let is_ghost = state.is_ghost_window;
     let _ = app.run_on_main_thread(move || {
         reapply_filters_to_all_tabs(&state, true);
@@ -1757,6 +1871,7 @@ pub fn refresh_init_scripts(app: &AppHandle, state: Arc<SharedState>, reload_tab
             let host = h.borrow();
             for (tid, tab) in &host.tabs {
                 tab.ucm.remove_all_scripts();
+                let script_src = build_tab_init_script(&state, &tab.middle_token);
                 let script = UserScript::new(
                     &script_src,
                     UserContentInjectedFrames::AllFrames,
@@ -2054,10 +2169,26 @@ pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
     }
     return null;
   };
+  // Bridge token: replaced natively per WebView. It lives only in this closure (never on
+  // window/DOM), and the bridge function, JSON.stringify and Reflect.apply are captured at
+  // document-start, before any page script can wrap or replace them to read the token.
+  const TOKEN = '__MOON_MIDDLE_TOKEN__';
+  const jsonStringify = JSON.stringify;
+  const reflectApply = Reflect.apply;
+  const wkBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon;
+  const postWk = wkBridge && typeof wkBridge.postMessage === 'function' ? wkBridge.postMessage : null;
+  // Sends a pre-built JSON string through the captured bridge function via captured Reflect.apply,
+  // so page-replaced Function.prototype.call / apply can never observe the payload.
+  const post = (s) => { try { if (postWk) reflectApply(postWk, wkBridge, [s]); } catch (err) {} };
   // Pages such as video grids can swap the element under the pointer between press and
   // release (hover previews); no auxclick reaches the link then, so remember what was pressed.
   let pressed = null;
-  const open = (h) => { pressed = null; try { window.webkit.messageHandlers.moon.postMessage(JSON.stringify({ type: 'moon_middle_link', url: h })); } catch (err) {} };
+  // Prototype-free serialization: the token (hex) is concatenated directly and jsonStringify only
+  // ever sees the string URL, so an Object.prototype.toJSON hijack can never read the token.
+  const open = (h) => {
+    pressed = null;
+    post('{"type":"moon_middle_link","token":"' + TOKEN + '","url":' + reflectApply(jsonStringify, null, [h]) + '}');
+  };
   window.addEventListener('mousedown', (e) => {
     pressed = null;
     if (e.button !== 1 || !e.isTrusted) return;
@@ -2081,6 +2212,158 @@ pub const MIDDLE_CLICK_SCRIPT: &str = r#"(function () {
     open(h);
   }, true);
 })();"#;
+
+/// Page scripts can call the WebKitGTK message handler directly, so moon_middle_link must prove it
+/// came from our script by echoing this token. Each tab gets its own, so a token leaked from one
+/// tab is useless in another.
+fn new_middle_click_token() -> String {
+    use rand::RngCore;
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng.fill_bytes(&mut bytes);
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The middle-click script with this WebView's token baked into its closed IIFE.
+fn middle_click_script(token: &str) -> String {
+    MIDDLE_CLICK_SCRIPT.replace("__MOON_MIDDLE_TOKEN__", token)
+}
+
+/// Native input history of one WebView, written by its GTK event handlers (GTK main thread).
+#[derive(Default)]
+struct TabGestures {
+    /// Real pointer/keyboard input seen on this WebView (password autofill gate).
+    last_input_ms: Cell<u64>,
+    /// Last native middle-button press/release.
+    middle_last_ms: Cell<u64>,
+    /// Monotonic count of native middle-button presses.
+    middle_seq: Cell<u64>,
+    /// Middle-button presses already used by accepted moon_middle_link messages.
+    middle_consumed: Cell<u64>,
+}
+
+const MIDDLE_GESTURE_WINDOW_MS: u64 = 1500;
+const AUTOFILL_GESTURE_WINDOW_MS: u64 = 5000;
+
+fn gesture_clock_ms() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn middle_link_url_ok(url: &str) -> bool {
+    let url = url.trim();
+    (url.starts_with("http://") || url.starts_with("https://")) && url.len() <= 8192
+}
+
+/// Token + URL check without touching the gesture state, so forged messages cannot burn a real click.
+fn middle_link_request_valid(token: Option<&str>, expected: &str, url: &str) -> bool {
+    let Some(token) = token else { return false };
+    if expected.is_empty() || !ct_eq(token.as_bytes(), expected.as_bytes()) {
+        return false;
+    }
+    middle_link_url_ok(url)
+}
+
+/// Pure rule: a gesture timestamp exists and is within the window.
+fn gesture_within(now: u64, last: u64, window: u64) -> bool {
+    last != 0 && now.saturating_sub(last) <= window
+}
+
+/// Pure one-shot rule: returns the updated consumed count if an unused, recent gesture exists.
+fn claim_gesture_seq(seq: u64, consumed: u64, recent: bool) -> Option<u64> {
+    if recent && seq > consumed {
+        Some(consumed + 1)
+    } else {
+        None
+    }
+}
+
+/// Claims one real, recent native middle-button press on this WebView. Each press authorizes at
+/// most one moon_middle_link, so a single click can never open a burst of tabs.
+fn claim_middle_button_gesture(g: &TabGestures) -> bool {
+    let recent = gesture_within(gesture_clock_ms(), g.middle_last_ms.get(), MIDDLE_GESTURE_WINDOW_MS);
+    match claim_gesture_seq(g.middle_seq.get(), g.middle_consumed.get(), recent) {
+        Some(next) => {
+            g.middle_consumed.set(next);
+            true
+        }
+        None => false,
+    }
+}
+
+/// True only if a real pointer/keyboard input happened on this WebView within the autofill window.
+fn autofill_user_gesture_recent(g: &TabGestures) -> bool {
+    gesture_within(
+        gesture_clock_ms(),
+        g.last_input_ms.get(),
+        AUTOFILL_GESTURE_WINDOW_MS,
+    )
+}
+
+#[cfg(test)]
+mod linux_parity_tests {
+    use super::*;
+
+    #[test]
+    fn middle_click_token_is_per_webview_and_hardened() {
+        let a = new_middle_click_token();
+        let b = new_middle_click_token();
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+        let script = middle_click_script(&a);
+        assert!(!script.contains("__MOON_MIDDLE_TOKEN__"));
+        assert!(script.contains(&a));
+        assert!(!middle_click_script(&b).contains(&a));
+        assert!(script.contains("const reflectApply = Reflect.apply;"));
+        assert!(script.contains(r#"'{"type":"moon_middle_link","token":"' + TOKEN + '","url":' + reflectApply(jsonStringify, null, [h]) + '}'"#));
+        assert!(!script.contains("postMessage(JSON.stringify"));
+    }
+
+    #[test]
+    fn middle_link_requires_exact_token_and_http_url() {
+        let tok = new_middle_click_token();
+        assert!(middle_link_request_valid(Some(&tok), &tok, "https://example.com/"));
+        assert!(!middle_link_request_valid(None, &tok, "https://example.com/"));
+        assert!(!middle_link_request_valid(Some("deadbeef"), &tok, "https://example.com/"));
+        assert!(!middle_link_request_valid(Some(&tok), "", "https://example.com/"));
+        assert!(!middle_link_request_valid(Some(&tok), &tok, "javascript:alert(1)"));
+        assert!(!middle_link_request_valid(Some(&tok), &tok, "file:///etc/passwd"));
+    }
+
+    #[test]
+    fn one_native_gesture_authorizes_at_most_one_middle_link() {
+        assert_eq!(claim_gesture_seq(0, 0, true), None);
+        let c = claim_gesture_seq(1, 0, true).expect("first claim");
+        assert_eq!(claim_gesture_seq(1, c, true), None);
+        let c2 = claim_gesture_seq(2, c, true).expect("new gesture");
+        assert_eq!(claim_gesture_seq(2, c2, true), None);
+        assert_eq!(claim_gesture_seq(3, c2, false), None);
+    }
+
+    #[test]
+    fn autofill_needs_recent_native_input() {
+        assert!(!gesture_within(10_000, 0, AUTOFILL_GESTURE_WINDOW_MS));
+        assert!(gesture_within(10_000, 6_000, AUTOFILL_GESTURE_WINDOW_MS));
+        assert!(!gesture_within(10_000, 4_000, AUTOFILL_GESTURE_WINDOW_MS));
+        let g = TabGestures::default();
+        assert!(!autofill_user_gesture_recent(&g));
+        assert!(!claim_middle_button_gesture(&g));
+        g.middle_seq.set(1);
+        g.middle_last_ms.set(gesture_clock_ms());
+        assert!(claim_middle_button_gesture(&g));
+        assert!(!claim_middle_button_gesture(&g));
+    }
+}
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct MenuHoleRect {

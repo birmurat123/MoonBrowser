@@ -2032,10 +2032,16 @@ pub const PASSWORD_MANAGER_SCRIPT: &str = r#"
     if (!origin || origin === 'null' || requestedOrigin === origin) return;
     requestedOrigin = origin;
     try {
-      window.chrome.webview.postMessage(JSON.stringify({
+      const msg = JSON.stringify({
         type: 'moon_autofill_ready',
         origin: origin
-      }));
+      });
+      if (window.chrome && window.chrome.webview) {
+        window.chrome.webview.postMessage(msg);
+      } else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon) {
+        // WebKitGTK (Linux): same request, gated natively on a recent real user input.
+        window.webkit.messageHandlers.moon.postMessage(msg);
+      }
     } catch (_) {}
   }
 

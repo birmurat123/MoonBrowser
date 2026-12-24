@@ -1970,7 +1970,7 @@ function renderShieldsPanel(titleEl, body) {
       <div class="muted">• Tracking URL params stripped &amp; redirects unwrapped: ${s.strip_tracking_params ? 'ON' : 'OFF'}</div>
       <div class="muted">• Auto-redirect AMP to canonical: ${s.redirect_amp ? 'ON' : 'OFF'}</div>
       <div class="muted">• Block autoplay with sound: ${s.block_autoplay_sound ? 'ON' : 'OFF'}</div>
-      <div class="muted">• Safety: Microsoft SmartScreen + Site Isolation + Dangerous Download Guard</div>
+      <div class="muted">• Safety: ${s.safeguard_enabled !== false ? 'Moon SafeGuard + ' : ''}${featIsWindows() && s.smartscreen_enabled && !snapshot.is_ghost_window ? 'Microsoft SmartScreen + ' : ''}Site Isolation + Dangerous Download Guard</div>
       <button id="btn-shield-open-settings" class="btn-secondary btn-sm" style="margin-top:4px;">Privacy Settings</button>
     </div>
   `;
@@ -3413,7 +3413,7 @@ function renderFullSettingsPage(view) {
                 ${sw('set-amp', 'Auto-Redirect AMP to Canonical Pages', s.redirect_amp !== false, '', 'amp canonical redirect')}
                 ${sw('set-https-only', 'HTTPS-Only Mode (with proceed prompt)', Boolean(s.https_only), '', 'https only secure')}
                 ${sw('set-safeguard', 'Moon SafeGuard (Phishing & Malware Protection)', s.safeguard_enabled !== false, 'Blocks known phishing domains, malicious links, and revoked certificates.', 'safeguard phishing malware')}
-                ${sw('set-smartscreen', 'Microsoft SmartScreen (opt-in, off by default)', Boolean(s.smartscreen_enabled), 'Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Moon SafeGuard already protects locally without sharing URLs.', 'smartscreen microsoft reputation opt-in')}
+                ${win ? sw('set-smartscreen', 'Microsoft SmartScreen (opt-in, off by default)', Boolean(s.smartscreen_enabled), 'Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Always off in Ghost Windows. Moon SafeGuard already protects locally without sharing URLs.', 'smartscreen microsoft reputation opt-in') : ''}
 
                 <div class="row-between" style="margin-top:4px;">
                   <div>

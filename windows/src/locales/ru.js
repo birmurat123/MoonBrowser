@@ -268,6 +268,8 @@ I18N_DICTS.ru = {
   "Block Popups & Popunders": "Блокировать всплывающие окна и попандеры",
   "YouTube Ad & Annoyance Blocker": "Блокировщик рекламы YouTube",
   "Moon SafeGuard (Phishing & Malware Protection)": "Moon SafeGuard (защита от фишинга и вредоносных сайтов)",
+  "Microsoft SmartScreen (opt-in, off by default)": "Microsoft SmartScreen (по желанию, по умолчанию выключено)",
+  "Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Always off in Ghost Windows. Moon SafeGuard already protects locally without sharing URLs.": "Дополнительная необязательная проверка на фишинг и вредоносные сайты. Если включено, адреса посещённых страниц отправляются в Microsoft SmartScreen. В окнах Ghost всегда выключено. Moon SafeGuard уже защищает локально, не передавая адреса.",
   "Tabs, Bookmarks & Helpers": "Вкладки, закладки и помощники",
   "Audio Output & Media Controls": "Вывод звука и управление медиа",
   "Show Tab Audio & Mute Indicators": "Показывать значки звука на вкладках",

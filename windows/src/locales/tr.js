@@ -268,6 +268,8 @@ I18N_DICTS.tr = {
   "Block Popups & Popunders": "Açılır Pencereleri ve Popunder'ları Engelle",
   "YouTube Ad & Annoyance Blocker": "YouTube Reklam ve Rahatsızlık Engelleyici",
   "Moon SafeGuard (Phishing & Malware Protection)": "Moon SafeGuard (Kimlik Avı ve Zararlı Site Koruması)",
+  "Microsoft SmartScreen (opt-in, off by default)": "Microsoft SmartScreen (isteğe bağlı, varsayılan olarak kapalı)",
+  "Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Always off in Ghost Windows. Moon SafeGuard already protects locally without sharing URLs.": "İsteğe bağlı ek kimlik avı ve zararlı yazılım denetimi. Açıldığında ziyaret edilen URL'ler Microsoft SmartScreen'e gönderilir. Ghost pencerelerinde her zaman kapalıdır. Moon SafeGuard, URL'leri paylaşmadan zaten yerel olarak korur.",
   "Tabs, Bookmarks & Helpers": "Sekmeler, Yer İmleri ve Yardımcılar",
   "Audio Output & Media Controls": "Ses Çıkışı ve Medya Denetimleri",
   "Show Tab Audio & Mute Indicators": "Sekme Ses ve Sessize Alma Göstergelerini Göster",

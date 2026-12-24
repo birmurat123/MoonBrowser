@@ -268,6 +268,8 @@ I18N_DICTS.ja = {
   "Block Popups & Popunders": "ポップアップ・ポップアンダーをブロック",
   "YouTube Ad & Annoyance Blocker": "YouTube広告・煩わしさブロッカー",
   "Moon SafeGuard (Phishing & Malware Protection)": "Moon SafeGuard（フィッシング・マルウェア保護）",
+  "Microsoft SmartScreen (opt-in, off by default)": "Microsoft SmartScreen（任意、既定でオフ）",
+  "Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Always off in Ghost Windows. Moon SafeGuard already protects locally without sharing URLs.": "フィッシングとマルウェアの追加チェック（任意）。有効にすると、アクセスしたURLがMicrosoft SmartScreenに送信されます。Ghostウィンドウでは常にオフです。Moon SafeGuardはURLを共有せずにローカルで保護しています。",
   "Tabs, Bookmarks & Helpers": "タブ、ブックマーク、補助機能",
   "Audio Output & Media Controls": "音声出力とメディア制御",
   "Show Tab Audio & Mute Indicators": "タブの音声・ミュート表示",

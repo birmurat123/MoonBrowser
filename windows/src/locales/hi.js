@@ -268,6 +268,8 @@ I18N_DICTS.hi = {
   "Block Popups & Popunders": "पॉपअप और पॉपअंडर ब्लॉक करें",
   "YouTube Ad & Annoyance Blocker": "YouTube विज्ञापन अवरोधक",
   "Moon SafeGuard (Phishing & Malware Protection)": "Moon SafeGuard (फ़िशिंग और मैलवेयर सुरक्षा)",
+  "Microsoft SmartScreen (opt-in, off by default)": "Microsoft SmartScreen (वैकल्पिक, डिफ़ॉल्ट रूप से बंद)",
+  "Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Always off in Ghost Windows. Moon SafeGuard already protects locally without sharing URLs.": "फ़िशिंग और मैलवेयर की वैकल्पिक अतिरिक्त जाँच। चालू करने पर देखे गए URL Microsoft SmartScreen को भेजे जाते हैं। Ghost विंडो में हमेशा बंद रहता है। Moon SafeGuard URL साझा किए बिना पहले से ही डिवाइस पर सुरक्षा देता है।",
   "Tabs, Bookmarks & Helpers": "टैब, बुकमार्क और सहायक",
   "Audio Output & Media Controls": "ऑडियो आउटपुट और मीडिया नियंत्रण",
   "Show Tab Audio & Mute Indicators": "टैब ऑडियो और म्यूट संकेतक दिखाएँ",

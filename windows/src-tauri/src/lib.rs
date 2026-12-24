@@ -2454,7 +2454,7 @@ fn update_settings(
         }
     }
     webview_mgr::refresh_init_scripts(&app, state.inner().clone(), None);
-    // Apply the opt-in SmartScreen choice to every open browsing tab right away
+    // Apply the opt-in SmartScreen choice to every open browsing tab right away (never in Ghost Windows)
     #[cfg(target_os = "windows")]
     webview_mgr::apply_smartscreen_setting(&app, state.inner().clone());
     state.persist();
@@ -6295,19 +6295,10 @@ fn build_browser_args(
         // force en-US locale for Ghost profile only; disable DoH, AsyncDns, prefetch, preconnect, prerender,
         // background networking, and WebRTC non-proxied UDP.
         let socks_port = tor_daemon.map(|t| t.socks_port).unwrap_or(1);
-        let mut ghost_args = format!(
+        return format!(
             "--lang=en-US --proxy-server=\"socks5://127.0.0.1:{}\" --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --dns-over-https-mode=off --disable-background-networking --disable-sync --disable-default-apps --disable-extensions --no-pings --disable-breakpad --disable-domain-reliability --disable-component-update --disable-crash-reporter --metrics-recording-only --autoplay-policy=document-user-activation-required --force-webrtc-ip-handling-policy=disable_non_proxied_udp --test-third-party-cookie-phaseout --site-per-process --in-process-gpu --disable-gpu-rasterization --disable-gpu-shader-disk-cache --disable-skia-graphite --use-gl=angle --use-angle=d3d11 --renderer-process-limit=2 --js-flags=--optimize-for-size,--max-old-space-size=192 --disk-cache-size=16777216 --media-cache-size=8388608 --enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,SitePerProcess --disable-features=Translate,OptimizationHints,MediaRouter,SkiaGraphite,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,WebGPU,Vulkan,CalculateNativeWinOcclusion,AsyncDns,DnsOverHttps,NetworkPrediction,PrefetchPrivacyChanges,PreconnectToSearch,Prerender2",
             socks_port
         );
-        // Opt-in Microsoft SmartScreen (OFF by default): only request the SmartScreen feature when enabled
-        if settings.smartscreen_enabled {
-            ghost_args = ghost_args.replacen(
-                "--enable-features=ThirdPartyStoragePartitioning,",
-                "--enable-features=msSmartScreenProtection,ThirdPartyStoragePartitioning,",
-                1,
-            );
-        }
-        return ghost_args;
     }
 
     let mut args = vec![
@@ -6341,7 +6332,7 @@ fn build_browser_args(
     ];
 
     // Opt-in Microsoft SmartScreen (OFF by default): added to the single --enable-features list only when enabled
-    if settings.smartscreen_enabled {
+    if settings.smartscreen_active(is_ghost_window) {
         for a in args.iter_mut() {
             if a.starts_with("--enable-features=") {
                 a.insert_str("--enable-features=".len(), "msSmartScreenProtection,");
@@ -7608,5 +7599,39 @@ mod win_lifecycle {
                 .await;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod smartscreen_tests {
+    use super::*;
+
+    const FEATURE: &str = "msSmartScreenProtection";
+
+    fn settings(smartscreen_enabled: bool) -> BrowserSettings {
+        BrowserSettings { smartscreen_enabled, ..Default::default() }
+    }
+
+    #[test]
+    fn smartscreen_is_off_by_default() {
+        assert!(!BrowserSettings::default().smartscreen_enabled);
+        assert!(!build_browser_args(&BrowserSettings::default(), false, None).contains(FEATURE));
+    }
+
+    #[test]
+    fn smartscreen_opt_in_applies_to_normal_windows() {
+        let args = build_browser_args(&settings(true), false, None);
+        assert_eq!(args.matches(FEATURE).count(), 1);
+    }
+
+    #[test]
+    fn ghost_windows_never_enable_smartscreen() {
+        assert!(settings(true).smartscreen_active(false));
+        assert!(!settings(false).smartscreen_active(false));
+        for enabled in [false, true] {
+            assert!(!settings(enabled).smartscreen_active(true));
+            let args = build_browser_args(&settings(enabled), true, None);
+            assert!(!args.contains(FEATURE), "smartscreen_enabled={enabled}: {args}");
+        }
     }
 }

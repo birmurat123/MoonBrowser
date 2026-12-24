@@ -782,9 +782,9 @@ fn build_tab_init_script(state: &SharedState, middle_token: &str) -> String {
 }
 
 /// Apply the opt-in Microsoft SmartScreen setting to every open browsing tab WebView live.
-/// The UI shell WebView always keeps reputation checking off.
+/// The UI shell WebView always keeps reputation checking off, and so does every Ghost Window tab.
 pub fn apply_smartscreen_setting(app: &AppHandle, state: Arc<SharedState>) {
-    let on = state.settings.lock().unwrap().smartscreen_enabled;
+    let on = state.settings.lock().unwrap().smartscreen_active(state.is_ghost_window);
     let _ = app.run_on_main_thread(move || {
         HOST.with(|h| {
             for tc in h.borrow().tabs.values() {
@@ -3121,9 +3121,10 @@ fn configure_webview_security_and_handlers(
             }
             // Privacy: Microsoft SmartScreen reputation checks send visited URLs to Microsoft.
             // MoonBrowser blocks phishing/malware locally instead (Moon SafeGuard: OpenPhish + URLhaus
-            // lists), so SmartScreen is opt-in and OFF by default (smartscreen_enabled).
+            // lists), so SmartScreen is opt-in, OFF by default, and never on in Ghost Windows.
             if let Ok(s8) = settings.cast::<ICoreWebView2Settings8>() {
-                let smartscreen_on = state.settings.lock().unwrap().smartscreen_enabled;
+                let smartscreen_on =
+                    state.settings.lock().unwrap().smartscreen_active(state.is_ghost_window);
                 let _ = s8.SetIsReputationCheckingRequired(smartscreen_on);
             }
         }

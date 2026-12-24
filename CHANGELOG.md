@@ -2,6 +2,22 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.34] — Unreleased
+
+### Added
+
+- **Optional Microsoft SmartScreen (Windows):** A new switch in `Settings → Privacy & Shields` adds Microsoft's phishing and malware checks on top of Moon SafeGuard. It is off by default because it sends the addresses you visit to Microsoft, and it never runs in Ghost Windows. Available in all 12 interface languages.
+
+### Improved
+
+- **WebView2 Privacy Hardening (Windows):** SmartScreen reputation checks, which were always on in earlier versions (including Ghost Windows), are now off unless you turn them on. In addition, Ghost Windows always use strict tracking prevention, and the engine's crash reporter is disabled.
+
+### Fixed
+
+- **Download Progress (Windows & Linux):** Active downloads now show live progress, and finished downloads are marked as complete.
+- **Duplicate Downloads Popup (Windows):** The built-in WebView2 downloads flyout no longer appears next to MoonBrowser's own download card.
+- **Shields Panel:** The safety line now lists the protections that are actually on instead of always naming Microsoft SmartScreen.
+
 ## [1.1.30] â�— 2026-12-22
 
 ### Added

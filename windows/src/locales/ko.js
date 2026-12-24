@@ -268,6 +268,8 @@ I18N_DICTS.ko = {
   "Block Popups & Popunders": "팝업 및 팝언더 차단",
   "YouTube Ad & Annoyance Blocker": "YouTube 광고 차단기",
   "Moon SafeGuard (Phishing & Malware Protection)": "Moon SafeGuard (피싱 및 악성 사이트 보호)",
+  "Microsoft SmartScreen (opt-in, off by default)": "Microsoft SmartScreen (선택 사항, 기본값 꺼짐)",
+  "Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Always off in Ghost Windows. Moon SafeGuard already protects locally without sharing URLs.": "선택적으로 사용하는 추가 피싱 및 악성코드 검사입니다. 켜면 방문한 URL이 Microsoft SmartScreen으로 전송됩니다. Ghost 창에서는 항상 꺼져 있습니다. Moon SafeGuard는 URL을 공유하지 않고 이미 로컬에서 보호합니다.",
   "Tabs, Bookmarks & Helpers": "탭, 북마크 및 도우미",
   "Audio Output & Media Controls": "오디오 출력 및 미디어 제어",
   "Show Tab Audio & Mute Indicators": "탭 오디오 및 음소거 표시",

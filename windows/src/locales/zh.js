@@ -268,6 +268,8 @@ I18N_DICTS.zh = {
   "Block Popups & Popunders": "拦截弹窗和后台弹窗",
   "YouTube Ad & Annoyance Blocker": "YouTube 广告与干扰拦截",
   "Moon SafeGuard (Phishing & Malware Protection)": "Moon SafeGuard（钓鱼与恶意网站防护）",
+  "Microsoft SmartScreen (opt-in, off by default)": "Microsoft SmartScreen（可选，默认关闭）",
+  "Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Always off in Ghost Windows. Moon SafeGuard already protects locally without sharing URLs.": "可选的额外钓鱼与恶意软件检查。启用后，访问的网址会发送给 Microsoft SmartScreen。在 Ghost 窗口中始终关闭。Moon SafeGuard 已在本地提供保护，不会共享网址。",
   "Tabs, Bookmarks & Helpers": "标签页、书签与助手",
   "Audio Output & Media Controls": "音频输出与媒体控制",
   "Show Tab Audio & Mute Indicators": "显示标签页音频与静音图标",

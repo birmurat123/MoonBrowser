@@ -15,6 +15,7 @@ MoonBrowser offers two privacy modes so you can pick the level of isolation you 
    - WebRTC non-proxied UDP and ICE candidates are blocked so your real IP is never revealed.
    - Prefetch, preconnect, prerender, DoH, and background networking are disabled.
    - Update checks and Local Wi-Fi Sync are disabled inside Ghost Windows.
+   - Microsoft SmartScreen stays off inside Ghost Windows, even if you turned it on for normal windows.
 5. **Timezone & Locale Spoofing:**
    - Ghost Windows spoof timezone to **`America/New_York`** and locale to **`en-US`** (across `Intl.DateTimeFormat`, `Date`, `navigator.language(s)`, iframes, Web Workers, and `Accept-Language`) so websites cannot correlate your real local clock with Tor exits.
    - Your normal browsing windows remain untouched on your real system timezone.

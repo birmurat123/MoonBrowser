@@ -268,6 +268,8 @@ I18N_DICTS.pt = {
   "Block Popups & Popunders": "Bloquear popups e popunders",
   "YouTube Ad & Annoyance Blocker": "Bloqueador de anúncios do YouTube",
   "Moon SafeGuard (Phishing & Malware Protection)": "Moon SafeGuard (proteção contra phishing e malware)",
+  "Microsoft SmartScreen (opt-in, off by default)": "Microsoft SmartScreen (opcional, desativado por padrão)",
+  "Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Always off in Ghost Windows. Moon SafeGuard already protects locally without sharing URLs.": "Verificações extras opcionais contra phishing e malware. Quando ativado, as URLs visitadas são enviadas ao Microsoft SmartScreen. Sempre desativado em janelas Ghost. O Moon SafeGuard já protege localmente sem compartilhar URLs.",
   "Tabs, Bookmarks & Helpers": "Guias, favoritos e auxiliares",
   "Audio Output & Media Controls": "Saída de áudio e controles de mídia",
   "Show Tab Audio & Mute Indicators": "Mostrar indicadores de áudio nas guias",

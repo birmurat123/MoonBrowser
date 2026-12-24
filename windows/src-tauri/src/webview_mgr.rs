@@ -808,7 +808,7 @@ pub fn apply_smartscreen_setting(app: &AppHandle, state: Arc<SharedState>) {
 /// per-site WebRTC, per-site Shields, or privacy settings) and reload the target tab once registered.
 pub fn refresh_init_scripts(app: &AppHandle, state: Arc<SharedState>, reload_tab_id: Option<String>) {
     let _ = app.run_on_main_thread(move || {
-        let targets: Vec<(String, ICoreWebView2, Option<String>, String)> = HOST.with(|h| {
+        let targets: Vec<(String, ICoreWebView2, String)> = HOST.with(|h| {
             h.borrow()
                 .tabs
                 .iter()
@@ -816,30 +816,21 @@ pub fn refresh_init_scripts(app: &AppHandle, state: Arc<SharedState>, reload_tab
                     (
                         id.clone(),
                         tc.webview.clone(),
-                        tc.init_script_id.clone(),
                         build_tab_init_script(&state, &tc.middle_token),
                     )
                 })
                 .collect()
         });
-        for (tid, wv, old_id, script_src) in targets {
+        for (tid, wv, script_src) in targets {
             let should_reload = reload_tab_id.as_deref() == Some(tid.as_str());
             unsafe {
-                if let Some(old) = old_id {
-                    let hold = HSTRING::from(old.as_str());
-                    let _ = wv.RemoveScriptToExecuteOnDocumentCreated(&hold);
-                }
                 let hjs = HSTRING::from(script_src.as_str());
                 let tid_cb = tid.clone();
                 let wv_cb = wv.clone();
                 let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(
                     Box::new(move |err, script_id| {
                         if err.is_ok() && !script_id.is_empty() {
-                            HOST.with(|h| {
-                                if let Some(tc) = h.borrow_mut().tabs.get_mut(&tid_cb) {
-                                    tc.init_script_id = Some(script_id);
-                                }
-                            });
+                            keep_document_script(&tid_cb, &wv_cb, script_id, |tc| &mut tc.init_script_id);
                         }
                         if should_reload {
                             let _ = wv_cb.Reload();
@@ -864,7 +855,7 @@ pub fn apply_audio_route(app: &AppHandle, state: Arc<SharedState>, tab_ids: Vec<
             let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |err, script_id| {
                 // On failure the old script stays, and no page is told about the new device.
                 if err.is_ok() && !script_id.is_empty() {
-                    keep_audio_script(&tab_id, &wv_cb, script_id);
+                    keep_document_script(&tab_id, &wv_cb, script_id, |tc| &mut tc.audio_script_id);
                     switch_audio_device(&state, &tab_id);
                 }
                 Ok(())
@@ -880,13 +871,17 @@ fn route_script_for(state: &SharedState, tab_id: &str, token: &str) -> String {
     crate::audio_output::build_route_script(token, &device)
 }
 
-/// Remember a tab's newly registered `audio_route.js` and only then drop the one before it. A page
-/// that starts without it could read device names, and could pose as it to receive our calls.
-/// Pages that get both use the first; `switch_audio_device` brings them up to date.
-fn keep_audio_script(tab_id: &str, wv: &ICoreWebView2, script_id: String) {
-    let old = HOST.with(|h| {
-        h.borrow_mut().tabs.get_mut(tab_id).and_then(|tc| tc.audio_script_id.replace(script_id))
-    });
+/// Remember a tab's newly registered document-start script and only then drop the one before it, so
+/// no page can start without it: unprotected, able to read device names, or posing as
+/// `audio_route.js` to receive our calls. Pages that get both run only the first; for audio,
+/// `switch_audio_device` brings them up to date.
+fn keep_document_script(
+    tab_id: &str,
+    wv: &ICoreWebView2,
+    script_id: String,
+    slot: fn(&mut TabController) -> &mut Option<String>,
+) {
+    let old = HOST.with(|h| h.borrow_mut().tabs.get_mut(tab_id).and_then(|tc| slot(tc).replace(script_id)));
     if let Some(old) = old {
         let _ = unsafe { wv.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old)) };
     }
@@ -2915,7 +2910,7 @@ fn create_tab_controller_inner(
             let script_handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(
                 Box::new(move |serr, script_id| {
                     if serr.is_ok() && !script_id.is_empty() {
-                        keep_audio_script(&tab_id_script, &wv_script, script_id);
+                        keep_document_script(&tab_id_script, &wv_script, script_id, |tc| &mut tc.audio_script_id);
                     }
                     let target_url = HOST.with(|h| h.borrow_mut().pending_create.remove(&tab_id_script));
                     if finish_pending_popup(&tab_id_script, Some(&wv_script)) {

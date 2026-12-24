@@ -1155,6 +1155,7 @@ fn close_tab(
         return build_snapshot(&state);
     }
     webview_mgr::close_tab_controller(&app, tab_id.clone());
+    audio_output::clear_tab_override(&tab_id);
     {
         let mut sec = state.secondary_tab_id.lock().unwrap();
         if sec.as_deref() == Some(tab_id.as_str()) {
@@ -4238,10 +4239,51 @@ fn set_tab_audio_output(
     device: String,
 ) -> Result<(), String> {
     audio_output::set_tab_override(&tab_id, &device);
-    let global = state.settings.lock().unwrap().audio_output_device.clone();
-    let eff = audio_output::effective_device_for_tab(&tab_id, &global);
-    webview_mgr::eval_in_tab(&app, tab_id, audio_output::build_set_sink_script(&eff));
+    #[cfg(target_os = "windows")]
+    webview_mgr::apply_audio_route(&app, state.inner().clone(), vec![tab_id]);
+    #[cfg(not(target_os = "windows"))]
+    {
+        let global = state.settings.lock().unwrap().audio_output_device.clone();
+        let eff = audio_output::effective_device_for_tab(&tab_id, &global);
+        webview_mgr::eval_in_tab(&app, tab_id, audio_output::build_set_sink_script(&eff));
+    }
     Ok(())
+}
+
+/// Whether the tab really plays on its chosen device, and if not, why: `ok`, `off` (default
+/// device), `idle` (no page open), `missing`, `insecure`, `embedded`, `blocked` or `private`.
+#[tauri::command]
+async fn tab_audio_output_state(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    tab_id: String,
+) -> Result<&'static str, String> {
+    let global = state.settings.lock().unwrap().audio_output_device.clone();
+    if audio_output::effective_device_for_tab(&tab_id, &global).is_empty() {
+        return Ok("off");
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let private = state.tabs.lock().unwrap().iter().any(|t| t.id == tab_id && t.incognito);
+        if private || state.is_ghost_window {
+            return Ok("private");
+        }
+        // The page needs a moment to find the device; give up on "blocked" only after its retries.
+        let mut last = "idle";
+        for _ in 0..12 {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            last = webview_mgr::audio_route_state(&app, tab_id.clone()).await;
+            if !matches!(last, "pending" | "blocked" | "off") {
+                break;
+            }
+        }
+        Ok(if last == "pending" || last == "off" { "blocked" } else { last })
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        Ok("ok")
+    }
 }
 
 #[tauri::command]
@@ -4263,10 +4305,13 @@ fn apply_global_audio_output(
     }
     state.persist();
     let tab_ids: Vec<String> = state.tabs.lock().unwrap().iter().map(|t| t.id.clone()).collect();
-    for tid in tab_ids {
-        if audio_output::get_tab_override(&tid).is_empty() {
-            webview_mgr::eval_in_tab(&app, tid, audio_output::build_set_sink_script(&clean));
-        }
+    let following: Vec<String> =
+        tab_ids.into_iter().filter(|tid| audio_output::get_tab_override(tid).is_empty()).collect();
+    #[cfg(target_os = "windows")]
+    webview_mgr::apply_audio_route(&app, state.inner().clone(), following);
+    #[cfg(not(target_os = "windows"))]
+    for tid in following {
+        webview_mgr::eval_in_tab(&app, tid, audio_output::build_set_sink_script(&clean));
     }
 }
 
@@ -6611,6 +6656,13 @@ pub fn run() {
                 let _ = std::fs::create_dir_all(&p);
                 wb = wb.data_directory(p);
             }
+            #[cfg(target_os = "windows")]
+            if !shared.is_ghost_window {
+                let folder = std::env::var("MOON_USER_DATA_DIR").map(PathBuf::from).ok();
+                if let Some(folder) = folder.or_else(|| app.path().app_local_data_dir().ok()) {
+                    audio_output::allow_device_choice(&folder);
+                }
+            }
             if let Some((px, py)) = satellite_position() {
                 wb = wb.position(px, py);
             }
@@ -6956,6 +7008,7 @@ pub fn run() {
             list_audio_outputs,
             set_tab_audio_output,
             get_tab_audio_output,
+            tab_audio_output_state,
             apply_global_audio_output,
             open_sound_settings,
             create_tab,

@@ -565,7 +565,7 @@ function buildTabElement(t, groupMap, isVertical) {
         if (!chosen) return;
         const dev = chosen === '__default__' ? '' : chosen.slice(4);
         await invoke('set_tab_audio_output', { tabId: t.id, device: dev });
-        if (typeof showToast === 'function') showToast(dev ? ('Audio → ' + dev) : 'Audio → Default');
+        await announceAudioOutput(t.id, dev, dev);
       } catch (_) {}
     });
   }
@@ -5376,6 +5376,27 @@ function closeAudioPopover() {
   if (typeof moonSyncMenuHole === 'function') moonSyncMenuHole();
 }
 
+const AUDIO_OUTPUT_PROBLEMS = {
+  missing: 'This audio device is not connected. Sound plays on the default device.',
+  insecure: 'This page has no secure connection (https), so its sound stays on the default device.',
+  embedded: 'Players embedded from other sites stay on the default device.',
+  blocked: 'This page did not accept the audio device, so its sound stays on the default device. If this happens on every site, restart MoonBrowser.',
+  private: 'Private tabs and Ghost Windows always play on the default device.',
+};
+
+/** Why the tab does not play on its chosen device, or '' when it does. */
+async function audioOutputProblem(tabId) {
+  const state = await invoke('tab_audio_output_state', { tabId }).catch(() => 'ok');
+  return AUDIO_OUTPUT_PROBLEMS[state] ? tr(AUDIO_OUTPUT_PROBLEMS[state]) : '';
+}
+
+/** Tell the user where the tab plays now. */
+async function announceAudioOutput(tabId, device, name) {
+  const problem = await audioOutputProblem(tabId);
+  showToast(problem || (device ? ('Audio → ' + name) : tr('Audio → Default')));
+  return problem;
+}
+
 async function toggleAudioPopover(anchor) {
   const existing = document.getElementById('audio-popover');
   if (existing) { closeAudioPopover(); return; }
@@ -5429,8 +5450,9 @@ async function toggleAudioPopover(anchor) {
   const sel = pop.querySelector('#sel-audio-output');
   sel.addEventListener('change', async () => {
     const dev = sel.value || '';
+    const name = sel.options[sel.selectedIndex]?.text || dev;
     await invoke('set_tab_audio_output', { tabId: tab.id, device: dev }).catch(() => {});
-    showToast(dev ? ('Audio → ' + (sel.options[sel.selectedIndex]?.text || dev)) : tr('Audio → Default'));
+    await announceAudioOutput(tab.id, dev, name);
   });
 
   pop.querySelector('#btn-audio-pip').addEventListener('click', () => {

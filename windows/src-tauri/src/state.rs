@@ -500,7 +500,8 @@ pub struct BrowserSettings {
     #[serde(default = "default_true")]
     pub safeguard_enabled: bool,
     /// Opt-in Microsoft SmartScreen reputation checks for browsing tabs (OFF by default:
-    /// SmartScreen sends visited URLs to Microsoft; Moon SafeGuard protects locally instead)
+    /// SmartScreen sends visited URLs to Microsoft; Moon SafeGuard protects locally instead).
+    /// Read it through `smartscreen_active`, which keeps Ghost Windows excluded.
     #[serde(default)]
     pub smartscreen_enabled: bool,
     /// Built-in YouTube ad & annoyance blocker script
@@ -604,6 +605,14 @@ fn default_custom_icon() -> String {
 
 fn default_profile() -> String {
     "minimal".to_string()
+}
+
+impl BrowserSettings {
+    /// Whether SmartScreen may run in this window. Ghost Windows never use it, whatever the
+    /// setting says, because it would send the visited URLs to Microsoft.
+    pub fn smartscreen_active(&self, is_ghost_window: bool) -> bool {
+        self.smartscreen_enabled && !is_ghost_window
+    }
 }
 
 impl Default for BrowserSettings {

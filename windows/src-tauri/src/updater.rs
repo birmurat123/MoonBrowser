@@ -1016,10 +1016,10 @@ mod tests {
     #[test]
     fn update_helper_script_waits_installs_checks_and_relaunches() {
         let dir = Path::new(r"C:\Temp Dir\moonbrowser-update-1.1.30-42");
-        let setup = dir.join("MoonBrowser_1.1.30_x64-setup.exe");
+        let setup = Path::new(r"C:\Temp Dir\moonbrowser-update-1.1.30-42\MoonBrowser_1.1.30_x64-setup.exe");
         let install = Path::new(r"C:\Test User\AppData\Local\MoonBrowser");
-        let exe = install.join("moonbrowser.exe");
-        let s = build_update_helper_script(4242, &setup, dir, &exe, &exe, install).unwrap();
+        let exe = Path::new(r"C:\Test User\AppData\Local\MoonBrowser\moonbrowser.exe");
+        let s = build_update_helper_script(4242, setup, dir, exe, exe, install).unwrap();
         // Waits for the exact parent PID, with a bounded loop (no goto out of a block).
         assert!(s.contains(r#"tasklist /FI "PID eq 4242" /NH 2>nul | find "4242" >nul || goto mb_gone"#));
         assert!(s.contains("if %TRIES% GEQ 180 goto mb_gone"));

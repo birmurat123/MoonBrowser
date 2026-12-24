@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     CreateCoreWebView2EnvironmentWithOptions,
-    ICoreWebView2, ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Deferral, ICoreWebView2Frame2,
+    ICoreWebView2, ICoreWebView2Controller, ICoreWebView2Controller2, ICoreWebView2Deferral, ICoreWebView2Frame2, ICoreWebView2Frame7,
     ICoreWebView2DevToolsProtocolEventReceiver,
     ICoreWebView2DownloadOperation, ICoreWebView2DownloadStartingEventArgs, ICoreWebView2Environment, ICoreWebView2Environment10,
     ICoreWebView2Environment2, ICoreWebView2EnvironmentOptions, ICoreWebView2Profile3, ICoreWebView2Profile7, ICoreWebView2Settings2,
@@ -44,7 +44,7 @@ use webview2_com::{
     DevToolsProtocolEventReceivedEventHandler,
     CreateCoreWebView2ControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler,
-    DocumentTitleChangedEventHandler, DownloadStartingEventHandler, FrameCreatedEventHandler,
+    DocumentTitleChangedEventHandler, DownloadStartingEventHandler, FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler,
     IsDefaultDownloadDialogOpenChangedEventHandler,
     FrameWebMessageReceivedEventHandler, HistoryChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, IsMutedChangedEventHandler,
@@ -89,9 +89,13 @@ struct TabController {
     controller: ICoreWebView2Controller,
     webview: ICoreWebView2,
     init_script_id: Option<String>,
+    /// `audio_route.js` is registered on its own: it must stay in place at all times.
+    audio_script_id: Option<String>,
     incognito: bool,
     /// Per-WebView secret for the middle-click bridge; never shared with other tabs.
     middle_token: String,
+    /// Per-WebView secret for `audio_route.js`.
+    audio_token: String,
 }
 
 #[derive(Clone)]
@@ -782,9 +786,9 @@ fn build_tab_init_script(state: &SharedState, middle_token: &str) -> String {
 }
 
 /// Apply the opt-in Microsoft SmartScreen setting to every open browsing tab WebView live.
-/// The UI shell WebView always keeps reputation checking off.
+/// The UI shell WebView always keeps reputation checking off, and so does every Ghost Window tab.
 pub fn apply_smartscreen_setting(app: &AppHandle, state: Arc<SharedState>) {
-    let on = state.settings.lock().unwrap().smartscreen_enabled;
+    let on = state.settings.lock().unwrap().smartscreen_active(state.is_ghost_window);
     let _ = app.run_on_main_thread(move || {
         HOST.with(|h| {
             for tc in h.borrow().tabs.values() {
@@ -804,7 +808,7 @@ pub fn apply_smartscreen_setting(app: &AppHandle, state: Arc<SharedState>) {
 /// per-site WebRTC, per-site Shields, or privacy settings) and reload the target tab once registered.
 pub fn refresh_init_scripts(app: &AppHandle, state: Arc<SharedState>, reload_tab_id: Option<String>) {
     let _ = app.run_on_main_thread(move || {
-        let targets: Vec<(String, ICoreWebView2, Option<String>, String)> = HOST.with(|h| {
+        let targets: Vec<(String, ICoreWebView2, String)> = HOST.with(|h| {
             h.borrow()
                 .tabs
                 .iter()
@@ -812,30 +816,21 @@ pub fn refresh_init_scripts(app: &AppHandle, state: Arc<SharedState>, reload_tab
                     (
                         id.clone(),
                         tc.webview.clone(),
-                        tc.init_script_id.clone(),
                         build_tab_init_script(&state, &tc.middle_token),
                     )
                 })
                 .collect()
         });
-        for (tid, wv, old_id, script_src) in targets {
+        for (tid, wv, script_src) in targets {
             let should_reload = reload_tab_id.as_deref() == Some(tid.as_str());
             unsafe {
-                if let Some(old) = old_id {
-                    let hold = HSTRING::from(old.as_str());
-                    let _ = wv.RemoveScriptToExecuteOnDocumentCreated(&hold);
-                }
                 let hjs = HSTRING::from(script_src.as_str());
                 let tid_cb = tid.clone();
                 let wv_cb = wv.clone();
                 let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(
                     Box::new(move |err, script_id| {
                         if err.is_ok() && !script_id.is_empty() {
-                            HOST.with(|h| {
-                                if let Some(tc) = h.borrow_mut().tabs.get_mut(&tid_cb) {
-                                    tc.init_script_id = Some(script_id);
-                                }
-                            });
+                            keep_document_script(&tid_cb, &wv_cb, script_id, |tc| &mut tc.init_script_id);
                         }
                         if should_reload {
                             let _ = wv_cb.Reload();
@@ -847,6 +842,138 @@ pub fn refresh_init_scripts(app: &AppHandle, state: Arc<SharedState>, reload_tab
             }
         }
     });
+}
+
+/// Play the given tabs on their chosen output device: pages opened from now on through the
+/// document-start script, pages already open through a direct call.
+pub fn apply_audio_route(app: &AppHandle, state: Arc<SharedState>, tab_ids: Vec<String>) {
+    let _ = app.run_on_main_thread(move || {
+        for tab_id in tab_ids {
+            let Some((wv, token, _)) = audio_targets(&tab_id) else { continue };
+            let src = HSTRING::from(route_script_for(&state, &tab_id, &token));
+            let (state, wv_cb) = (state.clone(), wv.clone());
+            let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |err, script_id| {
+                // On failure the old script stays, and no page is told about the new device.
+                if err.is_ok() && !script_id.is_empty() {
+                    keep_document_script(&tab_id, &wv_cb, script_id, |tc| &mut tc.audio_script_id);
+                    switch_audio_device(&state, &tab_id);
+                }
+                Ok(())
+            }));
+            let _ = unsafe { wv.AddScriptToExecuteOnDocumentCreated(&src, &handler) };
+        }
+    });
+}
+
+fn route_script_for(state: &SharedState, tab_id: &str, token: &str) -> String {
+    let global = state.settings.lock().unwrap().audio_output_device.clone();
+    let device = crate::audio_output::effective_device_for_tab(tab_id, &global);
+    crate::audio_output::build_route_script(token, &device)
+}
+
+/// Remember a tab's newly registered document-start script and only then drop the one before it, so
+/// no page can start without it: unprotected, able to read device names, or posing as
+/// `audio_route.js` to receive our calls. Pages that get both run only the first; for audio,
+/// `switch_audio_device` brings them up to date.
+fn keep_document_script(
+    tab_id: &str,
+    wv: &ICoreWebView2,
+    script_id: String,
+    slot: fn(&mut TabController) -> &mut Option<String>,
+) {
+    let old = HOST.with(|h| h.borrow_mut().tabs.get_mut(tab_id).and_then(|tc| slot(tc).replace(script_id)));
+    if let Some(old) = old {
+        let _ = unsafe { wv.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old)) };
+    }
+}
+
+thread_local! {
+    /// Frames of each tab, so a page that is already open can switch its output device.
+    static TAB_FRAMES: RefCell<HashMap<String, Vec<ICoreWebView2Frame2>>> = RefCell::new(HashMap::new());
+}
+
+fn remember_frame(tab_id: &str, frame: &ICoreWebView2Frame2) {
+    TAB_FRAMES.with(|f| {
+        let mut map = f.borrow_mut();
+        let list = map.entry(tab_id.to_string()).or_default();
+        list.retain(|old| {
+            let mut gone = BOOL(0);
+            unsafe { old.IsDestroyed(&mut gone) }.is_ok() && !gone.as_bool()
+        });
+        list.push(frame.clone());
+    });
+    // Frames inside this frame
+    if let Ok(f7) = frame.cast::<ICoreWebView2Frame7>() {
+        let tab_id = tab_id.to_string();
+        let handler = FrameChildFrameCreatedEventHandler::create(Box::new(move |_f, args| {
+            let child = args.and_then(|a| unsafe { a.Frame() }.ok());
+            if let Some(child) = child.and_then(|c| c.cast::<ICoreWebView2Frame2>().ok()) {
+                remember_frame(&tab_id, &child);
+            }
+            Ok(())
+        }));
+        let mut tok = 0i64;
+        let _ = unsafe { f7.add_FrameCreated(&handler, &mut tok) };
+    }
+}
+
+/// The tab's page, its `audio_route.js` token and all its frames.
+fn audio_targets(tab_id: &str) -> Option<(ICoreWebView2, String, Vec<ICoreWebView2Frame2>)> {
+    let (wv, token) = HOST.with(|h| {
+        h.borrow().tabs.get(tab_id).map(|tc| (tc.webview.clone(), tc.audio_token.clone()))
+    })?;
+    let frames = TAB_FRAMES.with(|f| f.borrow().get(tab_id).cloned().unwrap_or_default());
+    Some((wv, token, frames))
+}
+
+fn switch_audio_device(state: &SharedState, tab_id: &str) {
+    let Some((wv, token, frames)) = audio_targets(tab_id) else { return };
+    let global = state.settings.lock().unwrap().audio_output_device.clone();
+    let device = crate::audio_output::effective_device_for_tab(tab_id, &global);
+    let js = HSTRING::from(crate::audio_output::build_route_call(&token, Some(&device)));
+    unsafe {
+        let _ = wv.ExecuteScript(&js, None);
+        for frame in frames {
+            let _ = frame.ExecuteScript(&js, None);
+        }
+    }
+}
+
+/// What became of the tab's chosen output device (see `combine_route_states`).
+pub async fn audio_route_state(app: &AppHandle, tab_id: String) -> &'static str {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(bool, Option<String>)>();
+    let _ = app.run_on_main_thread(move || {
+        let Some((wv, token, frames)) = audio_targets(&tab_id) else { return };
+        let js = HSTRING::from(crate::audio_output::build_route_call(&token, None));
+        let report = |is_page: bool| {
+            let tx = tx.clone();
+            ExecuteScriptCompletedHandler::create(Box::new(move |err, json| {
+                // A page without our script answers null: it cannot be switched.
+                let state = err.ok().map(|_| serde_json::from_str(&json).unwrap_or_else(|_| "blocked-quiet".to_string()));
+                let _ = tx.send((is_page, state));
+                Ok(())
+            }))
+        };
+        unsafe {
+            let _ = wv.ExecuteScript(&js, &report(true));
+            for frame in frames {
+                let _ = frame.ExecuteScript(&js, &report(false));
+            }
+        }
+    });
+    let (mut page, mut in_frames) = (None, Vec::new());
+    // Suspended or frozen frames never answer, so do not wait for them for long.
+    let _ = tokio::time::timeout(std::time::Duration::from_millis(400), async {
+        while let Some((is_page, state)) = rx.recv().await {
+            if is_page {
+                page = state;
+            } else {
+                in_frames.extend(state);
+            }
+        }
+    })
+    .await;
+    crate::audio_output::combine_route_states(page.as_deref(), &in_frames)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1967,6 +2094,7 @@ pub fn close_tab_controller(app: &AppHandle, tab_id: String) {
         let exited_html_fs = HOST.with(|h| {
             let mut host = h.borrow_mut();
             host.pending_create.remove(&tab_id);
+            TAB_FRAMES.with(|f| f.borrow_mut().remove(&tab_id));
             if let Some(tc) = host.tabs.remove(&tab_id) {
                 let closed_ok = unsafe {
                     let _ = tc.controller.SetIsVisible(false);
@@ -2404,6 +2532,7 @@ fn create_tab_controller(
         if is_first {
             if let Some(cdir) = crate::state::container_data_dir(&cid) {
                 let _ = std::fs::create_dir_all(&cdir);
+                crate::audio_output::allow_device_choice(&cdir);
                 let cdir_h = HSTRING::from(cdir.to_string_lossy().as_ref());
                 let cid_cb = cid.clone();
                 let fallback_env = env.clone();
@@ -2679,6 +2808,7 @@ fn create_tab_controller_inner(
 
             // One bridge token per WebView, shared by this tab's injected script and its handlers.
             let middle_token = new_middle_click_token();
+            let audio_token = new_middle_click_token();
             configure_webview_security_and_handlers(
                 &controller,
                 &webview,
@@ -2698,8 +2828,10 @@ fn create_tab_controller_inner(
                         controller,
                         webview: webview.clone(),
                         init_script_id: None,
+                        audio_script_id: None,
                         incognito,
                         middle_token,
+                        audio_token: audio_token.clone(),
                     },
                 );
                 if host.devtools.open && host.active_tab_id.as_deref() == Some(tab_id_cb.as_str()) {
@@ -2744,8 +2876,8 @@ fn create_tab_controller_inner(
                 }
             }
 
-            // Register the ONE consolidated document-start script and ONLY navigate inside its
-            // completion callback so farbling + WebRTC + storage protections ALWAYS run before
+            // Register the consolidated document-start script, then the audio one, and ONLY navigate
+            // inside the last completion callback so farbling + WebRTC + storage protections ALWAYS run before
             // the first byte of page JS in main frame AND every iframe!
             // Start recording native middle-button input before any page script can run.
             install_middle_mouse_hook();
@@ -2758,19 +2890,29 @@ fn create_tab_controller_inner(
             });
             let init_src = build_tab_init_script(&state_cb, &middle_token);
             let hinit = HSTRING::from(init_src.as_str());
+            let tab_id_init = tab_id_cb.clone();
+            let init_handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(
+                Box::new(move |serr, script_id| {
+                    if serr.is_ok() && !script_id.is_empty() {
+                        HOST.with(|h| {
+                            if let Some(tc) = h.borrow_mut().tabs.get_mut(&tab_id_init) {
+                                tc.init_script_id = Some(script_id);
+                            }
+                        });
+                    }
+                    Ok(())
+                }),
+            );
+            // Always present, also without a chosen device: it is what hides device names from sites.
+            let haudio = HSTRING::from(route_script_for(&state_cb, &tab_id_cb, &audio_token));
             let tab_id_script = tab_id_cb.clone();
             let wv_script = webview.clone();
             let script_handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(
                 Box::new(move |serr, script_id| {
-                    let target_url = HOST.with(|h| {
-                        let mut host = h.borrow_mut();
-                        if serr.is_ok() && !script_id.is_empty() {
-                            if let Some(tc) = host.tabs.get_mut(&tab_id_script) {
-                                tc.init_script_id = Some(script_id);
-                            }
-                        }
-                        host.pending_create.remove(&tab_id_script)
-                    });
+                    if serr.is_ok() && !script_id.is_empty() {
+                        keep_document_script(&tab_id_script, &wv_script, script_id, |tc| &mut tc.audio_script_id);
+                    }
+                    let target_url = HOST.with(|h| h.borrow_mut().pending_create.remove(&tab_id_script));
                     if finish_pending_popup(&tab_id_script, Some(&wv_script)) {
                         return Ok(());
                     }
@@ -2786,8 +2928,9 @@ fn create_tab_controller_inner(
                 }),
             );
             unsafe {
+                let _ = webview.AddScriptToExecuteOnDocumentCreated(&hinit, &init_handler);
                 if webview
-                    .AddScriptToExecuteOnDocumentCreated(&hinit, &script_handler)
+                    .AddScriptToExecuteOnDocumentCreated(&haudio, &script_handler)
                     .is_err()
                 {
                     let target_url = HOST.with(|h| h.borrow_mut().pending_create.remove(&tab_id_cb));
@@ -3121,9 +3264,10 @@ fn configure_webview_security_and_handlers(
             }
             // Privacy: Microsoft SmartScreen reputation checks send visited URLs to Microsoft.
             // MoonBrowser blocks phishing/malware locally instead (Moon SafeGuard: OpenPhish + URLhaus
-            // lists), so SmartScreen is opt-in and OFF by default (smartscreen_enabled).
+            // lists), so SmartScreen is opt-in, OFF by default, and never on in Ghost Windows.
             if let Ok(s8) = settings.cast::<ICoreWebView2Settings8>() {
-                let smartscreen_on = state.settings.lock().unwrap().smartscreen_enabled;
+                let smartscreen_on =
+                    state.settings.lock().unwrap().smartscreen_active(state.is_ghost_window);
                 let _ = s8.SetIsReputationCheckingRequired(smartscreen_on);
             }
         }
@@ -4325,6 +4469,7 @@ fn configure_webview_security_and_handlers(
             let fr_handler = FrameCreatedEventHandler::create(Box::new(move |_wv, args| {
                 let Some(frame) = args.and_then(|a| a.Frame().ok()) else { return Ok(()) };
                 let Ok(frame2) = frame.cast::<ICoreWebView2Frame2>() else { return Ok(()) };
+                remember_frame(&tab_fr, &frame2);
                 let (app_fm, state_fm, tab_fm) = (app_fr.clone(), state_fr.clone(), tab_fr.clone());
                 let mid_tok_fm = mid_tok_fr.clone();
                 let fm_handler = FrameWebMessageReceivedEventHandler::create(Box::new(move |_f, args| {

@@ -565,7 +565,7 @@ function buildTabElement(t, groupMap, isVertical) {
         if (!chosen) return;
         const dev = chosen === '__default__' ? '' : chosen.slice(4);
         await invoke('set_tab_audio_output', { tabId: t.id, device: dev });
-        if (typeof showToast === 'function') showToast(dev ? ('Audio → ' + dev) : 'Audio → Default');
+        await announceAudioOutput(t.id, dev, dev);
       } catch (_) {}
     });
   }
@@ -1970,7 +1970,7 @@ function renderShieldsPanel(titleEl, body) {
       <div class="muted">• Tracking URL params stripped &amp; redirects unwrapped: ${s.strip_tracking_params ? 'ON' : 'OFF'}</div>
       <div class="muted">• Auto-redirect AMP to canonical: ${s.redirect_amp ? 'ON' : 'OFF'}</div>
       <div class="muted">• Block autoplay with sound: ${s.block_autoplay_sound ? 'ON' : 'OFF'}</div>
-      <div class="muted">• Safety: Microsoft SmartScreen + Site Isolation + Dangerous Download Guard</div>
+      <div class="muted">• Safety: ${s.safeguard_enabled !== false ? 'Moon SafeGuard + ' : ''}${featIsWindows() && s.smartscreen_enabled && !snapshot.is_ghost_window ? 'Microsoft SmartScreen + ' : ''}Site Isolation + Dangerous Download Guard</div>
       <button id="btn-shield-open-settings" class="btn-secondary btn-sm" style="margin-top:4px;">Privacy Settings</button>
     </div>
   `;
@@ -3413,7 +3413,7 @@ function renderFullSettingsPage(view) {
                 ${sw('set-amp', 'Auto-Redirect AMP to Canonical Pages', s.redirect_amp !== false, '', 'amp canonical redirect')}
                 ${sw('set-https-only', 'HTTPS-Only Mode (with proceed prompt)', Boolean(s.https_only), '', 'https only secure')}
                 ${sw('set-safeguard', 'Moon SafeGuard (Phishing & Malware Protection)', s.safeguard_enabled !== false, 'Blocks known phishing domains, malicious links, and revoked certificates.', 'safeguard phishing malware')}
-                ${sw('set-smartscreen', 'Microsoft SmartScreen (opt-in, off by default)', Boolean(s.smartscreen_enabled), 'Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Moon SafeGuard already protects locally without sharing URLs.', 'smartscreen microsoft reputation opt-in')}
+                ${win ? sw('set-smartscreen', 'Microsoft SmartScreen (opt-in, off by default)', Boolean(s.smartscreen_enabled), 'Optional extra phishing & malware checks. When enabled, visited URLs are sent to Microsoft SmartScreen. Always off in Ghost Windows. Moon SafeGuard already protects locally without sharing URLs.', 'smartscreen microsoft reputation opt-in') : ''}
 
                 <div class="row-between" style="margin-top:4px;">
                   <div>
@@ -5376,6 +5376,27 @@ function closeAudioPopover() {
   if (typeof moonSyncMenuHole === 'function') moonSyncMenuHole();
 }
 
+const AUDIO_OUTPUT_PROBLEMS = {
+  missing: 'This audio device is not connected. Sound plays on the default device.',
+  insecure: 'This page has no secure connection (https), so its sound stays on the default device.',
+  embedded: 'Players embedded from other sites stay on the default device.',
+  blocked: 'This page did not accept the audio device, so its sound stays on the default device. If this happens on every site, restart MoonBrowser.',
+  private: 'Private tabs and Ghost Windows always play on the default device.',
+};
+
+/** Why the tab does not play on its chosen device, or '' when it does. */
+async function audioOutputProblem(tabId) {
+  const state = await invoke('tab_audio_output_state', { tabId }).catch(() => 'ok');
+  return AUDIO_OUTPUT_PROBLEMS[state] ? tr(AUDIO_OUTPUT_PROBLEMS[state]) : '';
+}
+
+/** Tell the user where the tab plays now. */
+async function announceAudioOutput(tabId, device, name) {
+  const problem = await audioOutputProblem(tabId);
+  showToast(problem || (device ? ('Audio → ' + name) : tr('Audio → Default')));
+  return problem;
+}
+
 async function toggleAudioPopover(anchor) {
   const existing = document.getElementById('audio-popover');
   if (existing) { closeAudioPopover(); return; }
@@ -5429,8 +5450,9 @@ async function toggleAudioPopover(anchor) {
   const sel = pop.querySelector('#sel-audio-output');
   sel.addEventListener('change', async () => {
     const dev = sel.value || '';
+    const name = sel.options[sel.selectedIndex]?.text || dev;
     await invoke('set_tab_audio_output', { tabId: tab.id, device: dev }).catch(() => {});
-    showToast(dev ? ('Audio → ' + (sel.options[sel.selectedIndex]?.text || dev)) : tr('Audio → Default'));
+    await announceAudioOutput(tab.id, dev, name);
   });
 
   pop.querySelector('#btn-audio-pip').addEventListener('click', () => {

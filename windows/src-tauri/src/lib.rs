@@ -1155,6 +1155,7 @@ fn close_tab(
         return build_snapshot(&state);
     }
     webview_mgr::close_tab_controller(&app, tab_id.clone());
+    audio_output::clear_tab_override(&tab_id);
     {
         let mut sec = state.secondary_tab_id.lock().unwrap();
         if sec.as_deref() == Some(tab_id.as_str()) {
@@ -2454,7 +2455,7 @@ fn update_settings(
         }
     }
     webview_mgr::refresh_init_scripts(&app, state.inner().clone(), None);
-    // Apply the opt-in SmartScreen choice to every open browsing tab right away
+    // Apply the opt-in SmartScreen choice to every open browsing tab right away (never in Ghost Windows)
     #[cfg(target_os = "windows")]
     webview_mgr::apply_smartscreen_setting(&app, state.inner().clone());
     state.persist();
@@ -4238,10 +4239,51 @@ fn set_tab_audio_output(
     device: String,
 ) -> Result<(), String> {
     audio_output::set_tab_override(&tab_id, &device);
-    let global = state.settings.lock().unwrap().audio_output_device.clone();
-    let eff = audio_output::effective_device_for_tab(&tab_id, &global);
-    webview_mgr::eval_in_tab(&app, tab_id, audio_output::build_set_sink_script(&eff));
+    #[cfg(target_os = "windows")]
+    webview_mgr::apply_audio_route(&app, state.inner().clone(), vec![tab_id]);
+    #[cfg(not(target_os = "windows"))]
+    {
+        let global = state.settings.lock().unwrap().audio_output_device.clone();
+        let eff = audio_output::effective_device_for_tab(&tab_id, &global);
+        webview_mgr::eval_in_tab(&app, tab_id, audio_output::build_set_sink_script(&eff));
+    }
     Ok(())
+}
+
+/// Whether the tab really plays on its chosen device, and if not, why: `ok`, `off` (default
+/// device), `idle` (no page open), `missing`, `insecure`, `embedded`, `blocked` or `private`.
+#[tauri::command]
+async fn tab_audio_output_state(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    tab_id: String,
+) -> Result<&'static str, String> {
+    let global = state.settings.lock().unwrap().audio_output_device.clone();
+    if audio_output::effective_device_for_tab(&tab_id, &global).is_empty() {
+        return Ok("off");
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let private = state.tabs.lock().unwrap().iter().any(|t| t.id == tab_id && t.incognito);
+        if private || state.is_ghost_window {
+            return Ok("private");
+        }
+        // The page needs a moment to find the device; give up on "blocked" only after its retries.
+        let mut last = "idle";
+        for _ in 0..12 {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            last = webview_mgr::audio_route_state(&app, tab_id.clone()).await;
+            if !matches!(last, "pending" | "blocked" | "off") {
+                break;
+            }
+        }
+        Ok(if last == "pending" || last == "off" { "blocked" } else { last })
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        Ok("ok")
+    }
 }
 
 #[tauri::command]
@@ -4263,10 +4305,13 @@ fn apply_global_audio_output(
     }
     state.persist();
     let tab_ids: Vec<String> = state.tabs.lock().unwrap().iter().map(|t| t.id.clone()).collect();
-    for tid in tab_ids {
-        if audio_output::get_tab_override(&tid).is_empty() {
-            webview_mgr::eval_in_tab(&app, tid, audio_output::build_set_sink_script(&clean));
-        }
+    let following: Vec<String> =
+        tab_ids.into_iter().filter(|tid| audio_output::get_tab_override(tid).is_empty()).collect();
+    #[cfg(target_os = "windows")]
+    webview_mgr::apply_audio_route(&app, state.inner().clone(), following);
+    #[cfg(not(target_os = "windows"))]
+    for tid in following {
+        webview_mgr::eval_in_tab(&app, tid, audio_output::build_set_sink_script(&clean));
     }
 }
 
@@ -6295,19 +6340,10 @@ fn build_browser_args(
         // force en-US locale for Ghost profile only; disable DoH, AsyncDns, prefetch, preconnect, prerender,
         // background networking, and WebRTC non-proxied UDP.
         let socks_port = tor_daemon.map(|t| t.socks_port).unwrap_or(1);
-        let mut ghost_args = format!(
+        return format!(
             "--lang=en-US --proxy-server=\"socks5://127.0.0.1:{}\" --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE 127.0.0.1\" --dns-over-https-mode=off --disable-background-networking --disable-sync --disable-default-apps --disable-extensions --no-pings --disable-breakpad --disable-domain-reliability --disable-component-update --disable-crash-reporter --metrics-recording-only --autoplay-policy=document-user-activation-required --force-webrtc-ip-handling-policy=disable_non_proxied_udp --test-third-party-cookie-phaseout --site-per-process --in-process-gpu --disable-gpu-rasterization --disable-gpu-shader-disk-cache --disable-skia-graphite --use-gl=angle --use-angle=d3d11 --renderer-process-limit=2 --js-flags=--optimize-for-size,--max-old-space-size=192 --disk-cache-size=16777216 --media-cache-size=8388608 --enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,SitePerProcess --disable-features=Translate,OptimizationHints,MediaRouter,SkiaGraphite,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,WebGPU,Vulkan,CalculateNativeWinOcclusion,AsyncDns,DnsOverHttps,NetworkPrediction,PrefetchPrivacyChanges,PreconnectToSearch,Prerender2",
             socks_port
         );
-        // Opt-in Microsoft SmartScreen (OFF by default): only request the SmartScreen feature when enabled
-        if settings.smartscreen_enabled {
-            ghost_args = ghost_args.replacen(
-                "--enable-features=ThirdPartyStoragePartitioning,",
-                "--enable-features=msSmartScreenProtection,ThirdPartyStoragePartitioning,",
-                1,
-            );
-        }
-        return ghost_args;
     }
 
     let mut args = vec![
@@ -6337,11 +6373,14 @@ fn build_browser_args(
         "--disk-cache-size=16777216".to_string(),
         "--media-cache-size=8388608".to_string(),
         "--enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,ParallelDownloading,SitePerProcess,WebAuthenticationConditionalUI".to_string(),
-        "--disable-features=Translate,OptimizationHints,MediaRouter,SkiaGraphite,Vulkan,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,Prerender2,WebGPU,CalculateNativeWinOcclusion,InterestFeedContentSuggestions,AutofillServerCommunication,HeavyAdPrivacyMitigations,MediaFeeds".to_string(),
+        // AudioServiceOutOfProcess: streaming and recording apps capture a window's sound from its own
+        // process and that process's direct children. The engine's separate audio process sits one level
+        // deeper, so viewers heard nothing.
+        "--disable-features=AudioServiceOutOfProcess,Translate,OptimizationHints,MediaRouter,SkiaGraphite,Vulkan,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,Prerender2,WebGPU,CalculateNativeWinOcclusion,InterestFeedContentSuggestions,AutofillServerCommunication,HeavyAdPrivacyMitigations,MediaFeeds".to_string(),
     ];
 
     // Opt-in Microsoft SmartScreen (OFF by default): added to the single --enable-features list only when enabled
-    if settings.smartscreen_enabled {
+    if settings.smartscreen_active(is_ghost_window) {
         for a in args.iter_mut() {
             if a.starts_with("--enable-features=") {
                 a.insert_str("--enable-features=".len(), "msSmartScreenProtection,");
@@ -6607,6 +6646,13 @@ pub fn run() {
                 let p = PathBuf::from(custom_dir);
                 let _ = std::fs::create_dir_all(&p);
                 wb = wb.data_directory(p);
+            }
+            #[cfg(target_os = "windows")]
+            if !shared.is_ghost_window {
+                let folder = std::env::var("MOON_USER_DATA_DIR").map(PathBuf::from).ok();
+                if let Some(folder) = folder.or_else(|| app.path().app_local_data_dir().ok()) {
+                    audio_output::allow_device_choice(&folder);
+                }
             }
             if let Some((px, py)) = satellite_position() {
                 wb = wb.position(px, py);
@@ -6953,6 +6999,7 @@ pub fn run() {
             list_audio_outputs,
             set_tab_audio_output,
             get_tab_audio_output,
+            tab_audio_output_state,
             apply_global_audio_output,
             open_sound_settings,
             create_tab,
@@ -7132,6 +7179,23 @@ pub fn run() {
 
     if let Some(tor) = tor_for_exit {
         tor.shutdown();
+    }
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod engine_flag_tests {
+    use super::{build_browser_args, BrowserSettings};
+
+    #[test]
+    fn page_sound_plays_from_a_process_that_streaming_apps_can_capture() {
+        for smartscreen_enabled in [false, true] {
+            let settings = BrowserSettings { smartscreen_enabled, ..Default::default() };
+            let args = build_browser_args(&settings, false, None);
+            // The engine only honours one --disable-features list.
+            let lists: Vec<&str> = args.split(' ').filter_map(|a| a.strip_prefix("--disable-features=")).collect();
+            assert_eq!(lists.len(), 1, "{args}");
+            assert!(lists[0].split(',').any(|f| f == "AudioServiceOutOfProcess"), "{args}");
+        }
     }
 }
 
@@ -7549,6 +7613,8 @@ mod win_lifecycle {
         tauri::async_runtime::spawn(async move {
             let mut covered_checks = 0u32;
             let mut paused = false;
+            let mut shared = false;
+            let mut shared_at: Option<std::time::Instant> = None;
             loop {
                 let wait = if paused { 150 } else { 1000 };
                 tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
@@ -7560,8 +7626,15 @@ mod win_lifecycle {
                     || st.has_any_active_transfer();
                 let covered = !busy && webview_mgr::main_window_covered(&app);
                 covered_checks = if covered { covered_checks + 1 } else { 0 };
+                // People may still be watching a covered window through a stream or a call.
+                if covered && shared_at.map_or(true, |t| t.elapsed().as_millis() >= 1000) {
+                    shared = tauri::async_runtime::spawn_blocking(crate::occlusion::may_be_shared)
+                        .await
+                        .unwrap_or(true);
+                    shared_at = Some(std::time::Instant::now());
+                }
                 // Three checks in a row, so passing windows do not make the page flicker.
-                let pause = covered && (paused || covered_checks >= 3);
+                let pause = covered && !shared && (paused || covered_checks >= 3);
                 if pause != paused {
                     paused = pause;
                     webview_mgr::set_window_covered(&app, paused, move || {
@@ -7608,5 +7681,39 @@ mod win_lifecycle {
                 .await;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod smartscreen_tests {
+    use super::*;
+
+    const FEATURE: &str = "msSmartScreenProtection";
+
+    fn settings(smartscreen_enabled: bool) -> BrowserSettings {
+        BrowserSettings { smartscreen_enabled, ..Default::default() }
+    }
+
+    #[test]
+    fn smartscreen_is_off_by_default() {
+        assert!(!BrowserSettings::default().smartscreen_enabled);
+        assert!(!build_browser_args(&BrowserSettings::default(), false, None).contains(FEATURE));
+    }
+
+    #[test]
+    fn smartscreen_opt_in_applies_to_normal_windows() {
+        let args = build_browser_args(&settings(true), false, None);
+        assert_eq!(args.matches(FEATURE).count(), 1);
+    }
+
+    #[test]
+    fn ghost_windows_never_enable_smartscreen() {
+        assert!(settings(true).smartscreen_active(false));
+        assert!(!settings(false).smartscreen_active(false));
+        for enabled in [false, true] {
+            assert!(!settings(enabled).smartscreen_active(true));
+            let args = build_browser_args(&settings(enabled), true, None);
+            assert!(!args.contains(FEATURE), "smartscreen_enabled={enabled}: {args}");
+        }
     }
 }

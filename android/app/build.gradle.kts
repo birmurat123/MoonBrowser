@@ -12,8 +12,8 @@ android {
         applicationId = "com.moonbrowser.android"
         minSdk = 33
         targetSdk = 35
-        versionCode = 35
-        versionName = "1.1.33"
+        versionCode = 36
+        versionName = "1.1.34"
         resourceConfigurations += listOf("en", "tr", "es", "ja", "zh-rCN", "hi", "de", "fr", "pt", "ru", "ko", "it")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -44,7 +44,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            // Gradle fails on a signing config with no keystore, so attach it only when one is set.
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
         }
         debug {
             isMinifyEnabled = false

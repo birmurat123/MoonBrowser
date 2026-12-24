@@ -399,13 +399,24 @@ mod tests {
 
     #[test]
     fn parses_http_https_file_and_local_html_paths() {
+        // A bare local path is only absolute on its own platform.
+        #[cfg(windows)]
+        let (local_path, local_url) = (
+            r"C:\Users\Public\demo.htm",
+            "file:///C:/Users/Public/demo.htm",
+        );
+        #[cfg(not(windows))]
+        let (local_path, local_url) = (
+            "/nonexistent/Public/demo.htm",
+            "file:///nonexistent/Public/demo.htm",
+        );
         let args = vec![
             r"C:\Program Files\MoonBrowser\moonbrowser.exe".to_string(),
             "--some-flag".to_string(),
             "https://example.com".to_string(),
             "http://example.org/path?a=1".to_string(),
             "file:///C:/Users/Public/guide.html".to_string(),
-            r"C:\Users\Public\demo.htm".to_string(),
+            local_path.to_string(),
             "javascript:alert(1)".to_string(),
             "--ghost".to_string(),
         ];
@@ -414,7 +425,7 @@ mod tests {
         assert_eq!(parsed[0], "https://example.com/");
         assert_eq!(parsed[1], "http://example.org/path?a=1");
         assert_eq!(parsed[2], "file:///C:/Users/Public/guide.html");
-        assert_eq!(parsed[3], "file:///C:/Users/Public/demo.htm");
+        assert_eq!(parsed[3], local_url);
     }
 
     #[test]

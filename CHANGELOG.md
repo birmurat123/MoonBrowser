@@ -14,6 +14,7 @@ All notable changes to **MoonBrowser** are documented in this file.
 
 ### Fixed
 
+- **Sound & Picture in Streams (Windows):** People watching a MoonBrowser window through Discord and similar apps can now hear page sound, and the picture keeps moving when other windows fully cover MoonBrowser during a stream or call.
 - **Download Progress (Windows & Linux):** Active downloads now show live progress, and finished downloads are marked as complete.
 - **Duplicate Downloads Popup (Windows):** The built-in WebView2 downloads flyout no longer appears next to MoonBrowser's own download card.
 - **Shields Panel:** The safety line now lists the protections that are actually on instead of always naming Microsoft SmartScreen.

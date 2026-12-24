@@ -1043,6 +1043,7 @@ function renderWhatsNew(view) {
     ['🎧', 'Working audio output picker (Windows)', 'Choose a speaker or headset for one tab or for the whole browser. Websites cannot see your device names unless you gave them the microphone.'],
     ['📡', 'Sound in Discord streams (Windows)', 'People watching your MoonBrowser window in a stream can now hear page sound, and the picture keeps moving when other windows cover it.'],
     ['⬇️', 'Live download progress', 'Active downloads show real progress and finished ones are marked complete. On Windows, the extra built-in downloads popup no longer appears.'],
+    ['🧷', 'No gap in fingerprinting protection (Windows)', 'Pages opened at the moment you change a privacy setting now keep their protection.'],
     ['🔐', 'Safer autofill, popups & middle-clicks', 'Saved logins fill only after you interact with a login field, script-started popups are blocked, and pages can no longer fake a middle-click to open tabs.'],
     ['🗂️', 'Container-tab privacy & missing-tab fixes (Windows)', 'Container tabs follow the same WebRTC, cookie, proxy and DNS settings as normal tabs, and the tab strip scrolls to new tabs.'],
     ['🧰', 'Docked Developer Tools (Windows)', 'Press F12 to open Elements, Console, Network and Storage beside the page.'],

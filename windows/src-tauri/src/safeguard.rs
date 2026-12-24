@@ -502,7 +502,8 @@ fn load_lists_from_disk() -> ThreatLists {
     lists
 }
 
-#[cfg(test)]
+// The revocation check is WinHTTP-only; other platforms compile a stub that always returns false.
+#[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
 

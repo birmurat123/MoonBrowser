@@ -47,16 +47,6 @@
   }
   var kindOf = getter(Info, 'kind'), idOf = getter(Info, 'deviceId'), labelOf = getter(Info, 'label');
 
-  // When the engine hands over the device list it first looks for `then` on that list, so a page
-  // could wait there and read the names. Nothing may be placed there; own properties still work.
-  var List = win.Array.prototype;
-  define(List, 'then', { __proto__: null, enumerable: false, configurable: false,
-    get: function () { return undefined; },
-    set: function (value) {
-      if (this !== List) define(this, 'then', { __proto__: null, value: value, enumerable: true, configurable: true, writable: true });
-    }
-  });
-
   // ---- What the page may see ----
 
   function blankOutput() {
@@ -93,10 +83,28 @@
     }
   }.enumerateDevices });
 
+  // When the engine hands over the device list it first looks for `then` on that list, so a page
+  // could wait there and read the names. Nothing may be placed there; own properties still work.
+  var List = win.Array.prototype;
+  // An earlier run that was cut short may have placed it already.
+  try { define(List, 'then', { __proto__: null, enumerable: false, configurable: false,
+    get: function () { return undefined; },
+    set: function (value) {
+      if (this !== List) define(this, 'then', { __proto__: null, value: value, enumerable: true, configurable: true, writable: true });
+    }
+  }); } catch (_) {}
+
   // A new pop-up is reachable by its opener before this script runs inside it, so the opener's copy
-  // prepares it. Windows of other sites throw here, and are none of the opener's business anyway.
+  // prepares it. Windows of other sites refuse access, and are none of the opener's business anyway.
+  // Any other failure (a page can force one by using up the stack) must not hand out the window.
+  var errorName = getter(Err.prototype, 'name');
   function prepare(opened) {
-    try { if (opened && opened !== win) install(opened, TOKEN, target); } catch (_) {}
+    if (!opened || opened === win) return opened;
+    try {
+      install(opened, TOKEN, target);
+    } catch (e) {
+      if (apply(errorName, e, []) !== 'SecurityError') throw e;
+    }
     return opened;
   }
   var open = win.open, openDocument = win.Document.prototype.open;
@@ -115,23 +123,46 @@
     define(Pip, 'requestWindow', { __proto__: null, enumerable: true, configurable: true, writable: true, value: {
       requestWindow() {
         var native = apply(requestWindow, this, arguments);
-        return new P(function (ok, fail) { settle(native, function (opened) { ok(prepare(opened)); }, fail); });
+        return new P(function (ok, fail) { settle(native, function (opened) {
+          try { ok(prepare(opened)); } catch (e) { fail(e); }
+        }, fail); });
       }
     }.requestWindow });
+    // The page can also reach that window through these, before requestWindow() is done.
+    var PipEvent = win.DocumentPictureInPictureEvent && win.DocumentPictureInPictureEvent.prototype;
+    var prepared = function (proto) {
+      var native = getter(proto, 'window');
+      if (native) define(proto, 'window', { __proto__: null, enumerable: true, configurable: true, set: undefined, get: describe({
+        get window() { return prepare(apply(native, this, [])); }
+      }, 'window').get });
+      return native;
+    };
+    var pipWindow = prepared(Pip);
+    prepared(PipEvent);
+    var pip = win.documentPictureInPicture;
+    if (pip && pipWindow) apply(listen, pip, ['enter', function () { prepare(apply(pipWindow, pip, [])); }, true]);
   }
 
   // ---- Routing ----
 
   var target = '', sink = '', state = 'off', run = 0, choice = 0, watching = false;
-  var refs = [], known = new Weak(), pageSink = new Weak(), pinned = new Weak();
+  var refs = [], known = new Weak(), pageSink = new Weak(), pinned = new Weak(), chosen = new Weak();
+
+  // The page's own choice of device: exactly the id it picked itself while it was allowed to see
+  // devices. Any other id the engine reports was set by us, maybe through the copy of this script
+  // in another frame, and the page must not learn it.
+  function ownSink(player, real) {
+    if (apply(mapHas, pageSink, [player])) return apply(mapGet, pageSink, [player]);
+    if (typeof real !== 'string' || real === 'default') return real;
+    return apply(mapGet, chosen, [player]) === real ? real : '';
+  }
 
   // Two kinds of players: media elements and AudioContexts. Same methods, different errors.
   function hook(proto, denied) {
     var api = { set: proto.setSinkId, get: getter(proto, 'sinkId') };
     define(proto, 'sinkId', { __proto__: null, enumerable: true, configurable: true, set: undefined, get: describe({
       get sinkId() {
-        var real = apply(api.get, this, []);
-        return apply(mapHas, pageSink, [this]) ? apply(mapGet, pageSink, [this]) : real;
+        return ownSink(this, apply(api.get, this, []));
       }
     }, 'sinkId').get });
     define(proto, 'setSinkId', { __proto__: null, enumerable: true, configurable: true, writable: true, value: {
@@ -139,17 +170,21 @@
         var player = this;
         apply(api.get, player, []); // throws for foreign objects, like the original
         if (arguments.length === 0) return apply(api.set, player, []);
-        if (typeof id === 'object' && id !== null) {
+        if (api !== elements && typeof id === 'object' && id !== null) {
           // AudioContext({type: 'none'}): the page wants no sound at all, so there is nothing to route.
-          apply(mapDelete, pageSink, [player]);
-          apply(mapSet, pinned, [player, choice]);
-          return apply(api.set, player, [id]);
+          return new P(function (ok, fail) {
+            settle(apply(api.set, player, [id]), function () {
+              apply(mapDelete, pageSink, [player]);
+              apply(mapSet, pinned, [player, choice]);
+              ok();
+            }, fail);
+          });
         }
         id = '' + id;
         if (id === '' || (id === 'default' && api === elements)) {
+          apply(mapDelete, pinned, [player]);
           if (!apply(mapHas, pageSink, [player])) return apply(api.set, player, [id]);
           apply(mapSet, pageSink, [player, id]);
-          apply(mapDelete, pinned, [player]);
           route(player);
           return new P(function (ok) { ok(); });
         }
@@ -158,6 +193,7 @@
           settle(apply(enumerate, devices, []), function (list) {
             if (!micAllowed(list)) { fail(denied(id)); return; }
             settle(apply(api.set, player, [id]), function () {
+              apply(mapSet, chosen, [player, id]);
               apply(mapDelete, pageSink, [player]);
               apply(mapSet, pinned, [player, choice]);
               ok();
@@ -200,7 +236,7 @@
     if (!api) return;
     var now = apply(api.get, player, []);
     if (typeof now === 'object' && now !== null) return;
-    if (!apply(mapHas, pageSink, [player])) apply(mapSet, pageSink, [player, now]);
+    apply(mapSet, pageSink, [player, ownSink(player, now)]);
     if (now !== sink) settle(apply(api.set, player, [sink]), noop, retry);
   }
   function unroute(player) {

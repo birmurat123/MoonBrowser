@@ -18,6 +18,63 @@ All notable changes to **MoonBrowser** are documented in this file.
 - **Duplicate Downloads Popup (Windows):** The built-in WebView2 downloads flyout no longer appears next to MoonBrowser's own download card.
 - **Shields Panel:** The safety line now lists the protections that are actually on instead of always naming Microsoft SmartScreen.
 
+## [1.1.33] — 2026-12-23
+
+### Security
+
+- **Hardened Middle-Click Tabs (Windows & Linux):** Middle-clicking a link uses a secret token unique to each tab, and each real middle-button press can open at most one tab, so web pages can no longer forge these requests.
+- **User-Gesture Password Autofill (Windows, Linux & Android):** Saved logins fill only after you click, tap, focus, or type in a login field, never silently on page load. Private/Ghost tabs are never autofilled.
+- **Stronger Popup Blocking (Windows & Linux):** Popups started by page scripts without a user gesture are blocked when "Block Popups & Popunders" is on.
+- **256-bit Mutual-Auth LAN Sync (Android):** LAN Sync now uses a random 256-bit pairing key instead of a short PIN, and both devices prove they know the key before any data is sent. Both devices need this version to sync.
+- **Private/Ghost Cookie Isolation (Android):** On devices whose WebView cannot separate private profiles, cookies from Private/Ghost tabs are wiped when the last private tab closes, and normal-tab cookies are restored.
+
+### Added
+
+- **Save-Password Prompt (Linux):** Linux now offers to save passwords after you sign in, as Windows does.
+
+### Fixed
+
+- **Favicon Cleanup (Windows & Linux):** Clearing browsing history now also deletes cached site icons, including downloads that were still finishing.
+
+## [1.1.32] — 2026-12-23
+
+### Added (Android, optional and off by default)
+
+- **Account-Free LAN Sync:** Sync bookmarks, open tabs, and settings between devices on the same Wi-Fi with encrypted transfers. Passwords are never synced.
+- **Userscript Install from URL & Presets:** Install a userscript from an HTTPS `.user.js` link, and install or remove built-in presets with one tap.
+- **Touch Drag-to-Reorder Tabs:** Press and drag a tab in the tab switcher to move it.
+- **Per-Site Zoom:** Set a remembered page zoom from `50%` to `200%` for each site.
+
+### Improved
+
+- **Resource Savings (Windows):** Pages pause drawing while the window is fully covered by other windows, and disk saves while opening sites are batched.
+- **Offline Error Pages (Android):** Pages that cannot load now show a high-contrast dark error page.
+
+### Fixed
+
+- **Container-Tab Privacy & Proxy (Windows):** Container tabs now inherit the same WebRTC leak protection, third-party cookie blocking, VPN/proxy, and custom DNS settings as normal tabs. If a container's storage folder stays locked, the tab falls back to a separate isolated profile instead of the normal profile.
+- **Missing Tabs (Windows):** The tab strip scrolls to new tabs and supports mouse-wheel scrolling. Fixed swallowed middle-clicks inside embedded frames, lost tabs when a page redraws a link mid-click, and blank popups from container tabs.
+
+## [1.1.31] — 2026-12-22 (Android)
+
+### Added (all optional, off by default)
+
+- **Bottom Toolbar:** Move the address bar and navigation buttons to the bottom of the screen, and choose which buttons appear.
+- **Background Playback:** Keep audio and video playing when you switch apps or lock the screen.
+- **Keep Links in Browser & Hide "Open in App" Banners:** Stop websites from handing links off to other apps, and hide banners that ask you to open their app.
+- **Tab Groups, Pinning & Reordering:** Organize tabs into named groups, pin important tabs, and reorder them in the tab switcher.
+- **One-Tap Page Translation:** Translate the current page with one tap.
+- **Bookmark & Settings Backup:** Export bookmarks as HTML or a full backup as JSON, and import either later. Passwords and vault data are never included.
+- **Per-Site Controls:** Set Notifications, JavaScript, Autoplay, and Force Dark for each site.
+- **Userscripts Manager, Page Media Saver, Multiple Profiles & Mobile DevTools:** Also adds Reader Mode themes and font size controls.
+
+### Fixed
+
+- **Crash When Returning to the App:** Fixed a crash that could happen when reopening MoonBrowser after Android closed it in the background. Your tabs are restored.
+- **Settings Freeze:** Fixed a freeze that could happen after changing an option while the proxy was off.
+- **Online Translation in Private and Ghost Tabs:** Online page translation is now blocked there, so page text is never sent to a translation service.
+- **Tab Switcher Layout:** The Sleep, Ghost, Private, and + Tab buttons are no longer cut off at the edge of the screen.
+
 ## [1.1.30] â�— 2026-12-22
 
 ### Added

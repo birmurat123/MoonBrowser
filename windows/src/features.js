@@ -1034,6 +1034,11 @@ function renderInternalHub() {
 function renderWhatsNew(view) {
   const v = escapeHtml(snapshot.app_version || '');
   const items = [
+    ['🛡️', 'Optional Microsoft SmartScreen (Windows)', 'SmartScreen is now off unless you turn it on in Settings → Privacy & Shields, because it sends the addresses you visit to Microsoft. It never runs in Ghost Windows. Moon SafeGuard keeps checking for phishing and malware locally.'],
+    ['⬇️', 'Live download progress', 'Active downloads show real progress and finished ones are marked complete. On Windows, the extra built-in downloads popup no longer appears.'],
+    ['🔐', 'Safer autofill, popups & middle-clicks', 'Saved logins fill only after you interact with a login field, script-started popups are blocked, and pages can no longer fake a middle-click to open tabs.'],
+    ['🗂️', 'Container-tab privacy & missing-tab fixes (Windows)', 'Container tabs follow the same WebRTC, cookie, proxy and DNS settings as normal tabs, and the tab strip scrolls to new tabs.'],
+    ['🧰', 'Docked Developer Tools (Windows)', 'Press F12 to open Elements, Console, Network and Storage beside the page.'],
     ['🛠️', 'Windows Auto-Updater Hotfix', 'Update and Restart now finishes reliably on Windows: a detached helper keeps running after the browser closes, waits for the program file to unlock, falls back to the interactive setup if silent install fails, and always reopens MoonBrowser afterward.'],
     ['⚡', 'Major Memory & Efficiency Upgrade', 'Up to 5.9x lower active multi-tab RAM, 15.6x lower minimized RAM, and 19.4x lower idle RAM via native Windows Efficiency Mode for background tabs, fast lossless background tab suspension, and a leaner engine footprint.'],
     ['🔖', 'Smart Bookmarks, Local Favicons & Speed Dial Sync', 'Full-page moon://bookmarks Manager (Ctrl+Shift+O) with drag-and-drop folders, one-click Auto-Organize, 100% local visit usage % badges, interactive unused-bookmark cleanup, direct-origin local favicons, and automatic Speed Dial population on import.'],
@@ -1048,10 +1053,10 @@ function renderWhatsNew(view) {
     ['\u2B50', 'Single-row bookmarks bar', 'Bookmarks now stay on one tidy row with custom folder icons. When there are too many, a \u00BB arrow opens a drop-down of the remaining bookmarks, and folders open as dark drop-down menus.'],
     ['\uD83D\uDDB1\uFE0F', 'Roomier right-click menus', 'Dark, full-size right-click menus with shortcut hints: Search, Search in new window, Translate page or selection, Save as, Save as PDF, Create QR code, View page source, Inspect element and Console.'],
     ['\uD83D\uDDC2\uFE0F', 'Open middle-clicked links in background', 'Middle-click links and bookmarks to open them in background tabs while you stay on the current page. Turn it on or off in Settings \u2192 Tabs & Navigation.'],
-    ['??', 'Stackable User Profiles', 'Pick Minimal, Gamer, AI Hobbyist, Movie Geek, Developer or Focus & Reader ? or stack multiple profiles at once. Every feature can still be toggled individually, and anything off uses zero resources.'],
-    ['???', 'Custom Profiles & Modding', 'Bundle your own mix of built-in features, hubs, RAM budgets and installed extensions/mods, and import or export profiles as JSON in Settings ? Profiles.'],
-    ['??', 'Movie Hub (opt-in)', 'Fixed, locked Movie Hub page that picks a fresh daily random movie across 10 genres (120 curated films) with Shuffle, Watch Trailer and Where to Watch. Off by default.'],
-    ['?', '6 zero-overhead profile tools', 'Cinema Lights-Off Dimmer (Alt+L), Per-Tab Audio Boost (100%?200%), Game Audio Focus, Dark Reader Mode, Dark JSON Formatter and Copy Page as Markdown ? zero scripts or RAM when off.'],
+    ['👤', 'Stackable User Profiles', 'Pick Minimal, Gamer, AI Hobbyist, Movie Geek, Developer or Focus & Reader — or stack multiple profiles at once. Every feature can still be toggled individually, and anything off uses zero resources.'],
+    ['🧱', 'Custom Profiles & Modding', 'Bundle your own mix of built-in features, hubs, RAM budgets and installed extensions/mods, and import or export profiles as JSON in Settings → Profiles.'],
+    ['🎬', 'Movie Hub (opt-in)', 'Fixed, locked Movie Hub page that picks a fresh daily random movie across 10 genres (120 curated films) with Shuffle, Watch Trailer and Where to Watch. Off by default.'],
+    ['🧪', '6 zero-overhead profile tools', 'Cinema Lights-Off Dimmer (Alt+L), Per-Tab Audio Boost (100%–200%), Game Audio Focus, Dark Reader Mode, Dark JSON Formatter and Copy Page as Markdown — zero scripts or RAM when off.'],
     ['🌐', '12 interface languages', 'English, Türkçe, Español, 日本語, 简体中文, हिन्दी, Deutsch, Français, Português, Русский, 한국어 and Italiano. Pick yours in Settings → Language.'],
     ['📚', 'Organized bookmarks', 'The bookmarks bar now shows folders as drop-down menus. A new manager lets you search, edit, move, rename and reorder, and import or export HTML/JSON.'],
     ['⬇️', 'Download location', 'Choose your download folder, or have MoonBrowser ask where to save each file (Windows).'],

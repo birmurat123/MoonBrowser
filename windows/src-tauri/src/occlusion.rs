@@ -117,6 +117,54 @@ pub fn is_window_covered(hwnd: windows::Win32::Foundation::HWND) -> bool {
     }
 }
 
+/// True when someone may be watching this window through a stream, call or recording. Windows does
+/// not tell a window that it is being captured, so this looks for a capture hook loaded into this
+/// process, or for any app that is recording from a microphone right now. Nothing is recorded here.
+#[cfg(target_os = "windows")]
+pub fn may_be_shared() -> bool {
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+
+    unsafe {
+        if GetModuleHandleW(windows::core::w!("DiscordHook64.dll")).is_ok() {
+            return true;
+        }
+        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+        let active = microphone_active().unwrap_or(false);
+        if com {
+            CoUninitialize();
+        }
+        active
+    }
+}
+
+#[cfg(target_os = "windows")]
+unsafe fn microphone_active() -> windows::core::Result<bool> {
+    use windows::Win32::Media::Audio::{
+        eCapture, AudioSessionStateActive, IAudioSessionManager2, IMMDeviceEnumerator,
+        MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
+    };
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+
+    unsafe {
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let mics = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+        for i in 0..mics.GetCount()? {
+            // One broken device must not hide the others.
+            let Ok(manager) = mics.Item(i).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)) else {
+                continue;
+            };
+            let Ok(sessions) = manager.GetSessionEnumerator() else { continue };
+            for j in 0..sessions.GetCount().unwrap_or(0) {
+                if sessions.GetSession(j).and_then(|s| s.GetState()) == Ok(AudioSessionStateActive) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::fully_covered;

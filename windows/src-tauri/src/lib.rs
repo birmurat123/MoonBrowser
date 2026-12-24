@@ -6337,7 +6337,10 @@ fn build_browser_args(
         "--disk-cache-size=16777216".to_string(),
         "--media-cache-size=8388608".to_string(),
         "--enable-features=ThirdPartyStoragePartitioning,PartitionedCookies,BlockThirdPartyCookies,ParallelDownloading,SitePerProcess,WebAuthenticationConditionalUI".to_string(),
-        "--disable-features=Translate,OptimizationHints,MediaRouter,SkiaGraphite,Vulkan,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,Prerender2,WebGPU,CalculateNativeWinOcclusion,InterestFeedContentSuggestions,AutofillServerCommunication,HeavyAdPrivacyMitigations,MediaFeeds".to_string(),
+        // AudioServiceOutOfProcess: streaming and recording apps capture a window's sound from its own
+        // process and that process's direct children. The engine's separate audio process sits one level
+        // deeper, so viewers heard nothing.
+        "--disable-features=AudioServiceOutOfProcess,Translate,OptimizationHints,MediaRouter,SkiaGraphite,Vulkan,D3D12VideoDecoder,D3D12VideoEncodeAccelerator,WebMachineLearningNeuralNetwork,SpareRendererForSitePerProcess,BackForwardCache,Prerender2,WebGPU,CalculateNativeWinOcclusion,InterestFeedContentSuggestions,AutofillServerCommunication,HeavyAdPrivacyMitigations,MediaFeeds".to_string(),
     ];
 
     // Opt-in Microsoft SmartScreen (OFF by default): added to the single --enable-features list only when enabled
@@ -7135,6 +7138,23 @@ pub fn run() {
     }
 }
 
+#[cfg(all(test, target_os = "windows"))]
+mod engine_flag_tests {
+    use super::{build_browser_args, BrowserSettings};
+
+    #[test]
+    fn page_sound_plays_from_a_process_that_streaming_apps_can_capture() {
+        for smartscreen_enabled in [false, true] {
+            let settings = BrowserSettings { smartscreen_enabled, ..Default::default() };
+            let args = build_browser_args(&settings, false, None);
+            // The engine only honours one --disable-features list.
+            let lists: Vec<&str> = args.split(' ').filter_map(|a| a.strip_prefix("--disable-features=")).collect();
+            assert_eq!(lists.len(), 1, "{args}");
+            assert!(lists[0].split(',').any(|f| f == "AudioServiceOutOfProcess"), "{args}");
+        }
+    }
+}
+
 #[cfg(test)]
 mod ipc_hardening_tests {
     use super::is_safe_export_url;
@@ -7549,6 +7569,8 @@ mod win_lifecycle {
         tauri::async_runtime::spawn(async move {
             let mut covered_checks = 0u32;
             let mut paused = false;
+            let mut shared = false;
+            let mut shared_at: Option<std::time::Instant> = None;
             loop {
                 let wait = if paused { 150 } else { 1000 };
                 tokio::time::sleep(std::time::Duration::from_millis(wait)).await;
@@ -7560,8 +7582,15 @@ mod win_lifecycle {
                     || st.has_any_active_transfer();
                 let covered = !busy && webview_mgr::main_window_covered(&app);
                 covered_checks = if covered { covered_checks + 1 } else { 0 };
+                // People may still be watching a covered window through a stream or a call.
+                if covered && shared_at.map_or(true, |t| t.elapsed().as_millis() >= 1000) {
+                    shared = tauri::async_runtime::spawn_blocking(crate::occlusion::may_be_shared)
+                        .await
+                        .unwrap_or(true);
+                    shared_at = Some(std::time::Instant::now());
+                }
                 // Three checks in a row, so passing windows do not make the page flicker.
-                let pause = covered && (paused || covered_checks >= 3);
+                let pause = covered && !shared && (paused || covered_checks >= 3);
                 if pause != paused {
                     paused = pause;
                     webview_mgr::set_window_covered(&app, paused, move || {

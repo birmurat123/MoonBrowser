@@ -14,6 +14,7 @@ All notable changes to **MoonBrowser** are documented in this file.
 
 ### Fixed
 
+- **Audio Output Picker (Windows):** Choosing a speaker or headset for one tab or for the whole browser now works, and websites cannot see your device names unless you gave them the microphone. Private tabs, Ghost Windows, plain `http` pages, and some embedded players stay on the default device, and MoonBrowser tells you when a choice cannot apply.
 - **Sound & Picture in Streams (Windows):** People watching a MoonBrowser window through Discord and similar apps can now hear page sound, and the picture keeps moving when other windows fully cover MoonBrowser during a stream or call.
 - **Download Progress (Windows & Linux):** Active downloads now show live progress, and finished downloads are marked as complete.
 - **Duplicate Downloads Popup (Windows):** The built-in WebView2 downloads flyout no longer appears next to MoonBrowser's own download card.

@@ -1040,6 +1040,7 @@ function renderWhatsNew(view) {
   const v = escapeHtml(snapshot.app_version || '');
   const items = [
     ['🛡️', 'Optional Microsoft SmartScreen (Windows)', 'SmartScreen is now off unless you turn it on in Settings → Privacy & Shields, because it sends the addresses you visit to Microsoft. It never runs in Ghost Windows. Moon SafeGuard keeps checking for phishing and malware locally.'],
+    ['🎧', 'Working audio output picker (Windows)', 'Choose a speaker or headset for one tab or for the whole browser. Websites cannot see your device names unless you gave them the microphone.'],
     ['📡', 'Sound in Discord streams (Windows)', 'People watching your MoonBrowser window in a stream can now hear page sound, and the picture keeps moving when other windows cover it.'],
     ['⬇️', 'Live download progress', 'Active downloads show real progress and finished ones are marked complete. On Windows, the extra built-in downloads popup no longer appears.'],
     ['🔐', 'Safer autofill, popups & middle-clicks', 'Saved logins fill only after you interact with a login field, script-started popups are blocked, and pages can no longer fake a middle-click to open tabs.'],

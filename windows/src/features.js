@@ -892,7 +892,12 @@ function bindFeatureSettings(body, s, collect) {
   on('btn-ntp-bg-clear', 'click', async () => { ntpBgData = null; ntpBgLoaded = true; applySnapshot(await invoke('clear_ntp_background')); });
   on('btn-sound-settings', 'click', () => invoke('open_sound_settings').catch(e => showToast(String(e))));
   const audioSel = body.querySelector('#set-audio-out');
-  if (audioSel && featIsWindows()) { audioSel.addEventListener('change', () => { invoke('apply_global_audio_output', { device: audioSel.value }).catch(() => {}); }); }
+  if (audioSel && featIsWindows()) { audioSel.addEventListener('change', async () => {
+    await invoke('apply_global_audio_output', { device: audioSel.value }).catch(() => {});
+    const tab = activeTab();
+    const problem = tab ? await audioOutputProblem(tab.id) : '';
+    if (problem) showToast(problem);
+  }); }
   if (audioSel) {
     invoke('list_audio_outputs').then(list => {
       for (const d of list || []) {

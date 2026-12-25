@@ -67,7 +67,11 @@ Create a GitHub Release tagged `v<version>` (e.g. `v1.1.6`) and upload these 3 f
 - **Ghost Window / Proxy isolation**: Update checks are strictly blocked inside Ghost Windows and proxy mode so zero non-Tor traffic ever leaves your device.
 - **Opt-in startup check**: Startup update checks are **OFF by default**; users can check manually in **Settings → Updates** or enable startup checks if they prefer.
 
-## Current Release: v1.1.30 (Developer Tools, Faster Uploads & Fixes)
+## Current Release: v1.1.34 (Optional SmartScreen, Audio Output Picker & Stream Sound)
+
+v1.1.34 turns Microsoft SmartScreen off unless you ask for it, makes the audio output picker work, lets people watching a stream hear page sound, and fixes live download progress. Signed SHA256SUMS.txt and SHA256SUMS.txt.sig are attached to the release as before. See CHANGELOG.md for v1.1.31 to v1.1.33.
+
+## Previous Release: v1.1.30 (Developer Tools, Faster Uploads & Fixes)
 
 v1.1.30 adds a docked right-side Developer Tools panel (F12), a download-started card under the Downloads button, favicons inside bookmark folders and the overflow menu, faster uploads and background transfers, and a fix for cross-origin browser games. Signed SHA256SUMS.txt and SHA256SUMS.txt.sig are attached to the release as before.
 

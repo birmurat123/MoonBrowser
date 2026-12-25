@@ -2,7 +2,7 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
-## [1.1.34] — Unreleased
+## [1.1.34] — 2026-12-25
 
 ### Added
 

@@ -1,6 +1,6 @@
 # Build Provenance & Release Verification
 
-**Current release: v1.1.30** (docked Developer Tools, faster uploads and fixes, Dec 22, 2026), built from the public GPL-3.0 source in this repository. It includes all v1.1.29 fixes and earlier features and is verified with the same SHA-256 + Ed25519 signed SHA256SUMS.txt procedure described below.
+**Current release: v1.1.34** (optional SmartScreen, working audio output picker and stream sound, Dec 25, 2026), built from the public GPL-3.0 source in this repository. It includes all v1.1.33 fixes and earlier features and is verified with the same SHA-256 + Ed25519 signed SHA256SUMS.txt procedure described below.
 
 MoonBrowser is free and open-source software by **birmurat**, released under the GNU General Public License v3.0; the source code and all official installers are published publicly on GitHub (`https://github.com/birmurat123/MoonBrowser/releases`). Every release ships with cryptographic verification artifacts so users can verify integrity and authenticity end-to-end before installing or updating.
 
@@ -60,7 +60,7 @@ sha256sum -c --ignore-missing SHA256SUMS.txt
 **Windows (PowerShell):**
 
 ```powershell
-Get-FileHash .\MoonBrowser_1.1.30_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\MoonBrowser_1.1.34_x64-setup.exe -Algorithm SHA256
 # Compare the lowercase hash against the matching line in SHA256SUMS.txt
 Get-Content .\SHA256SUMS.txt
 ```
@@ -74,5 +74,5 @@ Linux release binaries (`.deb` and `.AppImage`) are compiled on GitHub-hosted Ub
 When attestations are published alongside a release, you can verify them with the GitHub CLI:
 
 ```bash
-gh attestation verify MoonBrowser-1.1.30-x86_64.AppImage --repo birmurat123/MoonBrowser
+gh attestation verify MoonBrowser-1.1.34-x86_64.AppImage --repo birmurat123/MoonBrowser
 ```

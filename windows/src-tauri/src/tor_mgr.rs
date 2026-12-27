@@ -692,6 +692,17 @@ mod ghost_cleanup_tests {
     }
 
     fn filetime_set(path: &std::path::Path, time: SystemTime) {
+        #[cfg(windows)]
+        let file = {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .open(path)
+                .unwrap()
+        };
+        #[cfg(not(windows))]
         let file = fs::File::open(path).unwrap();
         file.set_modified(time).unwrap();
     }

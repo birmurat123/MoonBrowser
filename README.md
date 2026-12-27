@@ -13,13 +13,13 @@
 
 <br />
 
-[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.34-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.34/MoonBrowser_1.1.34_x64-setup.exe)
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows%2011-v1.1.35-7c8cff?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.35/MoonBrowser_1.1.35_x64-setup.exe)
 &nbsp;
-[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.34%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/tag/v1.1.34)
+[![Download for Linux](https://img.shields.io/badge/Download%20for%20Linux-v1.1.35%20(.deb%20%7C%20AppImage)-f5b942?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/birmurat123/MoonBrowser/releases/tag/v1.1.35)
 &nbsp;
-[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.34-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.34/MoonBrowser-1.1.34-android.apk)
+[![Download for Android](https://img.shields.io/badge/Download%20for%20Android-v1.1.35-3ad29f?style=for-the-badge&logo=android&logoColor=white)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.35/MoonBrowser-1.1.35-android.apk)
 
-**Linux direct downloads (v1.1.34):** [`moonbrowser_1.1.34_amd64.deb` (4.41 MB)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.34/moonbrowser_1.1.34_amd64.deb) · [`MoonBrowser-1.1.34-x86_64.AppImage` (144.06 MB)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.34/MoonBrowser-1.1.34-x86_64.AppImage)
+**Linux direct downloads (v1.1.35):** [`moonbrowser_1.1.35_amd64.deb` (4.46 MB)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.35/moonbrowser_1.1.35_amd64.deb) · [`MoonBrowser-1.1.35-x86_64.AppImage` (144.12 MB)](https://github.com/birmurat123/MoonBrowser/releases/download/v1.1.35/MoonBrowser-1.1.35-x86_64.AppImage)
 
 [Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Guide](docs/installing-windows.md) · [Linux Guide](docs/installing-linux.md) · [Android Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
 
@@ -32,6 +32,17 @@
 | Dark New Tab Page (Windows) | Browsing + Moon Shield (Windows) | Linux Desktop (GTK / WebKitGTK) |
 |---|---|---|
 | ![MoonBrowser Dark New Tab Page](docs/screenshots/moonbrowser-newtab.png) | ![MoonBrowser Browsing with Moon Shield](docs/screenshots/moonbrowser-browsing.png) | ![MoonBrowser Running on Linux](docs/screenshots/linux.png) |
+
+---
+
+## New in v1.1.35 (Windows, Android & Linux)
+
+- **Address Bar Suggestions:** While you type, the address bar suggests matching open tabs, bookmarks, and history. Ghost and private windows never suggest history.
+- **Reader Mode Upgrades:** Night, Sepia, and Paper themes, line spacing, reading time, and a progress bar on desktop; font and spacing controls on Android.
+- **Password Vault:** Search includes notes, saved passwords can be shown or hidden, and deleting a login asks for a second click.
+- **Tabs & Downloads:** `Ctrl+Shift+D` duplicates a tab, tab menus can close other tabs, and failed or cancelled downloads can be retried.
+- **Ghost Window Cleanup (Windows):** Closing a Ghost Window now removes its temporary profile, and leftover folders from closed Ghost Windows are removed at startup.
+- Includes everything from v1.1.34 below.
 
 ---
 
@@ -164,8 +175,8 @@ Every benchmark below lists the **exact MoonBrowser version**, **test date**, an
 | **HTML5 Capabilities (GPUScore Web 4.0)** | **`76 / 76 (100%)`** | **v1.1.23** (Dec 18, 2026) — Windows 11 x64, clean profile |
 | **Tor Ghost Window Leak Tests** | **`5 / 5 PASS`** *(0 IP / DNS / WebRTC leaks)* | **v1.1.24** (Dec 20, 2026) — `--ghost` mode, 5 live leak-test tabs |
 | **Automated Release Verification** | **118 / 118 Rust PASS · Linux GUI PASS · Ed25519 OK** | **v1.1.28** (Dec 21, 2026) — 118 Rust unit/integration tests (`0` failed, `1` ignored), `0` release compiler warnings, all 12 locales verified (`0` missing keys, `0` clipped elements), live multi-tab smoke test, Ubuntu 22.04 `Xvfb 1280×800` GUI test, Android `versionCode 30` APK & signed `SHA256SUMS.txt` |
-| **Windows Release Verification** | **147 / 147 Rust PASS · sound & privacy fixes** | **v1.1.34** (Dec 25, 2026) — 147 Rust unit/integration tests passed (`0` failed, `1` ignored), 7 / 7 frontend tests, 66 checks in the running browser, NSIS installer (`5.98 MB`, `6,274,492` B) |
-| **Android Release Verification** | **87 / 87 PASS · signed APK verified** | **v1.1.34** (`versionCode 36`, Dec 25, 2026) — 87 Android unit tests passed (`0` failed, `1` skipped), signed release APK (`4.00 MB`, `4,195,003` B), APK signature verified, no feature changes since v1.1.33 |
+| **Windows Release Verification** | **161 / 161 Rust PASS · Ghost Window cleanup** | **v1.1.35** (Dec 28, 2026) — 161 Rust unit/integration tests passed (`0` failed, `1` ignored), 18 / 18 frontend tests, NSIS installer (`6.03 MB`, `6,321,568` B) |
+| **Android Release Verification** | **103 / 103 PASS · signed APK verified** | **v1.1.35** (`versionCode 37`, Dec 28, 2026) — 103 Android unit tests passed (`0` failed, `1` skipped), signed release APK (`4.03 MB`, `4,221,864` B), APK signature verified |
 
 ### v1.1.27 vs v1.1.28 Memory & Startup Comparison
 
@@ -186,9 +197,9 @@ Measured on Windows 11 (x64) with clean isolated profiles and the same 4-tab wor
 
 | Platform | Requirement | Package Size |
 |---|---|---:|
-| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `5.98 MB` (`6,274,492` B, v1.1.34) |
-| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.41 MB` / `.AppImage` `144.06 MB` (v1.1.34) |
-| **Android** | Android 13 / 14+ (native APK) | `4.00 MB` (`4,195,003` B, v1.1.34, `versionCode 36`) |
+| **Windows** | Windows 11 (x64) with built-in WebView2 Runtime — per-user install, no admin needed | `6.03 MB` (`6,321,568` B, v1.1.35) |
+| **Linux** | 64-bit Linux (`x86_64` / `amd64`) with GTK 3 & WebKitGTK 4.1 (`libwebkit2gtk-4.1-0`, `xdg-utils`, GStreamer) | `.deb` `4.46 MB` / `.AppImage` `144.12 MB` (v1.1.35) |
+| **Android** | Android 13 / 14+ (native APK) | `4.03 MB` (`4,221,864` B, v1.1.35, `versionCode 37`) |
 ### Linux Platform Notes
 
 MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield, single-instance link opening, `xdg-settings` default-browser integration, Tor Ghost Windows, the local encrypted Password Vault (with 2FA TOTP), Local Wi-Fi QR Sync, `/proc` Moon Control, themes, and tab sleep. A few Windows-specific features differ on Linux:
@@ -220,7 +231,7 @@ MoonBrowser on Linux uses native GTK 3 + WebKitGTK 4.1 and includes Moon Shield,
 
 ## Quick FAQ
 
-- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent open-source release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.34_x64-setup.exe`, and click **Run anyway**.
+- **Windows SmartScreen says *"Unknown publisher"*:** MoonBrowser is an independent open-source release by **birmurat** without a paid commercial signing certificate. Click **More info**, verify the filename is `MoonBrowser_1.1.35_x64-setup.exe`, and click **Run anyway**.
 - **Linux AppImage needs FUSE on Ubuntu 22.04+:** Install `libfuse2` (`sudo apt install libfuse2`), run with `--appimage-extract-and-run`, or install the compact `.deb` package (`4.42 MB`).
 - **Android asks to allow unknown apps:** Tap **Settings → Allow from this source** for your file manager, install the APK, and toggle the permission back off afterward.
 - **A video call needs WebRTC:** Click the **Moon Shield** pill in the address bar and enable **Allow WebRTC** for that single site.

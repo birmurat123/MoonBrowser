@@ -1468,7 +1468,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var backgroundPlaybackStoppedByUser = false
 
     fun onAppBackgrounded(context: android.content.Context) {
-        persist()
+        persistBlocking()
         val st = _uiState.value
         if (!st.settings.backgroundPlaybackEnabled) {
             webPool.pauseAllTimers()
@@ -2557,11 +2557,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun persist() {
         persistSoonJob?.cancel()
         persistSoonJob = null
+        val saved = persistedSnapshot()
+        viewModelScope.launch(Dispatchers.IO) { store.save(saved) }
+    }
+
+    private fun persistBlocking() {
+        persistSoonJob?.cancel()
+        persistSoonJob = null
+        store.save(persistedSnapshot())
+    }
+
+    private fun persistedSnapshot(): PersistedBrowserState {
         val st = _uiState.value
         val normalTabs = st.tabs.filterNot { it.incognito }
         val activeIdx = normalTabs.indexOfFirst { it.id == st.activeTabId }.coerceAtLeast(0)
-        store.save(
-            PersistedBrowserState(
+        return PersistedBrowserState(
                 settings = st.settings,
                 bookmarks = st.bookmarks,
                 history = st.history,
@@ -2579,14 +2589,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 notificationsAllowedDomains = st.notificationsAllowedDomains,
                 notificationsBlockedDomains = st.notificationsBlockedDomains
             )
-        )
     }
 
     override fun onCleared() {
         super.onCleared()
         lanSyncManager.stopHost()
         stopDownloadObserver()
-        persist()
+        persistBlocking()
         markCleanExit()
         vault.lock()
         webPool.destroyAll()

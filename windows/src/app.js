@@ -1793,9 +1793,11 @@ async function renderPanel() {
     }
     const renderHistList = (q) => {
       const container = document.getElementById('hist-list');
-      const filtered = hist.filter(h =>
-        !q || h.title.toLowerCase().includes(q) || h.url.toLowerCase().includes(q)
-      );
+      const filtered = hist.filter(h => {
+        const title = String(h && h.title || '').toLowerCase();
+        const url = String(h && h.url || '').toLowerCase();
+        return !q || title.includes(q) || url.includes(q);
+      });
       if (filtered.length === 0) {
         container.innerHTML = '<p class="muted">No history entries.</p>';
         return;
@@ -1806,8 +1808,8 @@ async function renderPanel() {
         div.className = 'list-item';
         div.style.cursor = 'pointer';
         div.innerHTML = `
-          <div class="list-item-title">${escapeHtml(h.title)}</div>
-          <div class="list-item-sub">${escapeHtml(h.url)}</div>
+          <div class="list-item-title">${escapeHtml(h.title || h.url || '')}</div>
+          <div class="list-item-sub">${escapeHtml(h.url || '')}</div>
         `;
         div.addEventListener('click', () => {
           invoke('navigate', { input: h.url }).then(applySnapshot);
@@ -5838,3 +5840,10 @@ function openWorkspacePopover(anchorEl) {
     document.addEventListener('keydown', onKeyDown, true);
   }, 0);
 }
+
+window.addEventListener('unhandledrejection', (event) => {
+  event.preventDefault();
+  const reason = event.reason;
+  const msg = reason && reason.message ? reason.message : String(reason || '');
+  if (msg && typeof showToast === 'function') showToast(msg);
+});

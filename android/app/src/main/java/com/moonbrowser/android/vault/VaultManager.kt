@@ -358,7 +358,7 @@ class VaultManager(
             "iv" to Base64.getEncoder().encodeToString(iv),
             "wrapped" to Base64.getEncoder().encodeToString(wrapped)
         )
-        bioKeyFile.writeText(gson.toJson(payload))
+        com.moonbrowser.android.storage.AtomicFiles.writeText(bioKeyFile, gson.toJson(payload))
     }
 
     fun disableBiometric() {

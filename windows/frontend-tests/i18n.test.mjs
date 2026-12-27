@@ -78,6 +78,12 @@ test('Escape closes security overlays and palette arrows only move the selection
   assert.match(app, /movePaletteSelection\(1\)/);
 });
 
+test('history filter tolerates missing titles and failed actions are surfaced', () => {
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  assert.match(app, /String\(h && h\.title \|\| ''\)/);
+  assert.match(app, /unhandledrejection/);
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

@@ -1155,6 +1155,11 @@ fn extract_chromium_session_tabs(profile_dir: &Path) -> Vec<ImportedTab> {
     tabs
 }
 
+fn read_i32_le(buf: &[u8], off: usize) -> Option<i32> {
+    let bytes: [u8; 4] = buf.get(off..off + 4)?.try_into().ok()?;
+    Some(i32::from_le_bytes(bytes))
+}
+
 fn read_pickle_string(buf: &[u8], off: &mut usize) -> Option<String> {
     if *off + 4 > buf.len() {
         return None;
@@ -1212,7 +1217,7 @@ fn parse_snss_tabs(bytes: &[u8]) -> Vec<ImportedTab> {
             // Pickle payload starts with 4-byte payload_size, then tab_id (i32), index (i32), url (String), title (String16)
             let mut off = 4usize;
             if off + 8 <= payload.len() {
-                let tab_id = i32::from_le_bytes(payload[off..off + 4].try_into().unwrap());
+                let Some(tab_id) = read_i32_le(payload, off) else { continue; };
                 off += 8; // skip tab_id + nav_index
                 if let Some(url) = read_pickle_string(payload, &mut off) {
                     if url.starts_with("http://") || url.starts_with("https://") {
@@ -1227,7 +1232,7 @@ fn parse_snss_tabs(bytes: &[u8]) -> Vec<ImportedTab> {
             }
         } else if cmd_id == 12 && payload.len() >= 5 {
             // kCommandSetPinnedState: tab_id (i32) + pinned (u8)
-            let tab_id = i32::from_le_bytes(payload[0..4].try_into().unwrap());
+            let Some(tab_id) = read_i32_le(payload, 0) else { continue; };
             if payload[4] != 0 {
                 pinned_tabs.insert(tab_id);
             } else {
@@ -1235,7 +1240,7 @@ fn parse_snss_tabs(bytes: &[u8]) -> Vec<ImportedTab> {
             }
         } else if cmd_id == 16 && payload.len() >= 4 {
             // kCommandTabClosed: tab_id (i32)
-            let tab_id = i32::from_le_bytes(payload[0..4].try_into().unwrap());
+            let Some(tab_id) = read_i32_le(payload, 0) else { continue; };
             closed_tabs.insert(tab_id);
         }
     }
@@ -2230,6 +2235,16 @@ mod tests {
         assert_eq!(parsed[0].name, "sid");
         assert!(parsed[0].is_secure && parsed[0].is_http_only);
         assert!(parse_cdp_cookies("not-json").is_empty());
+    }
+
+    #[test]
+    fn truncated_session_commands_do_not_panic() {
+        assert!(read_i32_le(&[1, 2, 3], 0).is_none());
+        assert_eq!(read_i32_le(&[1, 0, 0, 0], 0), Some(1));
+        let mut short = b"SNSS".to_vec();
+        short.extend_from_slice(&[1, 0, 0, 0]);
+        short.extend_from_slice(&[4, 0, 16, 1, 2]); // cmd 16 with a short payload
+        assert!(parse_snss_tabs(&short).is_empty());
     }
 
     #[test]

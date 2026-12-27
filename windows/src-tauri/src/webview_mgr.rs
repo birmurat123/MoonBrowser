@@ -246,7 +246,7 @@ fn register_webview2_download(
     HOST.with(|h| {
         h.borrow_mut().downloads.insert(dl_id.clone(), op.clone());
     });
-    DOWNLOADS_ACTIVE.store(true, Ordering::SeqCst);
+    DOWNLOADS_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
 
     let item = DownloadItem {
         id: dl_id.clone(),

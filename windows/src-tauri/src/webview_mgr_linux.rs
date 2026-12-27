@@ -875,6 +875,9 @@ fn handle_script_message(app: &AppHandle, state: &Arc<SharedState>, tab_id: &str
             }
             if changed { state.persist(); }
         }
+        "moon_find_result" => {
+            let _ = app.emit("find-result", val);
+        }
         "moon_pip_result" => {
             let found = val.get("found").and_then(|v| v.as_bool()).unwrap_or(false);
             let active = val.get("active").and_then(|v| v.as_bool()).unwrap_or(false);

@@ -1,6 +1,7 @@
 package com.moonbrowser.android.ui
 import androidx.compose.ui.res.stringResource
 import com.moonbrowser.android.R
+import com.moonbrowser.android.web.OmniboxSuggest
 
 import android.app.Activity
 import android.content.ClipData
@@ -165,6 +166,17 @@ fun BrowserScreen(
     val shouldSecureScreen = (activeTab?.isGhost == true) || (activeSheet == ActiveSheet.VAULT)
     LaunchedEffect(shouldSecureScreen) {
         onSecureScreenChanged(shouldSecureScreen)
+    }
+
+    val omniboxHits = remember(omniboxText, omniboxFocused, state.tabs, state.bookmarks, state.history, activeTab?.url, activeTab?.isGhost, activeTab?.incognito) {
+        if (!omniboxFocused || omniboxText.isBlank() || omniboxText == activeTab?.url) emptyList()
+        else OmniboxSuggest.rank(
+            query = omniboxText,
+            tabs = state.tabs.map { Triple(it.id, it.title, it.url) },
+            bookmarks = state.bookmarks.map { it.title to it.url },
+            history = state.history.map { it.title to it.url },
+            includeHistory = activeTab?.isGhost != true && activeTab?.incognito != true
+        )
     }
 
     fun playUiClickIfEnabled() {
@@ -347,6 +359,37 @@ fun BrowserScreen(
                 }
     }
 
+    val omniboxSuggestList: @Composable () -> Unit = {
+        if (omniboxHits.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(cs.surface)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                omniboxHits.forEach { hit ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                playUiClickIfEnabled()
+                                omniboxFocused = false
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                if (hit.kind == "tab" && hit.tabId != null) vm.switchTab(hit.tabId)
+                                else vm.navigate(hit.url)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(hit.title, color = cs.onSurface, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${hit.kind} · ${hit.url}", color = MoonMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = cs.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -357,7 +400,10 @@ fun BrowserScreen(
                     .background(cs.surface)
                     .statusBarsPadding()
             ) {
-                if (!bottomToolbarOn) addressRow()
+                if (!bottomToolbarOn) {
+                    addressRow()
+                    omniboxSuggestList()
+                }
 
                 // Find in Page Bar
                 if (!state.showOnboarding && !state.isDefaultBrowser && !state.settings.defaultBrowserPromptDismissed && !defaultBannerHiddenSession && activeTab?.isGhost != true) {
@@ -579,6 +625,7 @@ fun BrowserScreen(
                         .navigationBarsPadding()
                 ) {
                     HorizontalDivider(color = cs.outline, thickness = 1.dp)
+                    omniboxSuggestList()
                     Spacer(Modifier.height(6.dp))
                     addressRow()
                     Spacer(Modifier.height(4.dp))
@@ -1626,14 +1673,23 @@ private fun CommandPaletteSheet(
         )
         if (query.isNotBlank()) {
             val q = query.trim()
-            state.tabs.filter { it.title.contains(q, true) || it.url.contains(q, true) }.take(4).forEach { t ->
-                ListItemRow("Tab: ${t.title}", t.url) { onSwitchTab(t.id) }
-            }
-            state.bookmarks.filter { it.title.contains(q, true) || it.url.contains(q, true) }.take(4).forEach { b ->
-                ListItemRow("Bookmark: ${b.title}", b.url) { onOpenUrl(b.url) }
-            }
-            state.history.filter { it.title.contains(q, true) || it.url.contains(q, true) }.take(4).forEach { h ->
-                ListItemRow("History: ${h.title}", h.url) { onOpenUrl(h.url) }
+            val activeGhost = state.tabs.firstOrNull { it.id == state.activeTabId }?.let { it.isGhost || it.incognito } == true
+            OmniboxSuggest.rank(
+                query = q,
+                tabs = state.tabs.map { Triple(it.id, it.title, it.url) },
+                bookmarks = state.bookmarks.map { it.title to it.url },
+                history = state.history.map { it.title to it.url },
+                includeHistory = !activeGhost,
+                limit = 8
+            ).forEach { hit ->
+                val label = when (hit.kind) {
+                    "tab" -> "Tab: ${hit.title}"
+                    "bookmark" -> "Bookmark: ${hit.title}"
+                    else -> "History: ${hit.title}"
+                }
+                ListItemRow(label, hit.url) {
+                    if (hit.kind == "tab" && hit.tabId != null) onSwitchTab(hit.tabId) else onOpenUrl(hit.url)
+                }
             }
             Button(onClick = { onOpenUrl(q) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Go / Search \"$q\"")

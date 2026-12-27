@@ -549,6 +549,43 @@ body.high-contrast #omnibox-wrap:focus-within {
 }
 #omnibox:focus, #omnibox:focus-visible { border: none; outline: none; box-shadow: none; }
 
+#omnibox-suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px 8px;
+  background: var(--bg-toolbar);
+  border-top: 1px solid var(--border);
+  max-height: 280px;
+  overflow-y: auto;
+}
+#omnibox-suggest.hidden { display: none; }
+.omnibox-hit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+.omnibox-hit:hover, .omnibox-hit.selected { background: var(--accent-soft); }
+.omnibox-hit-main { min-width: 0; flex: 1; }
+.omnibox-hit-title, .omnibox-hit-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.omnibox-hit-title { font-size: 12.5px; }
+.omnibox-hit-url { font-size: 11px; color: var(--text-muted); }
+.omnibox-hit-kind {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .mini-btn {
   width: 22px;
   height: 22px;

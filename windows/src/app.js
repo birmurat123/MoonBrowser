@@ -80,6 +80,10 @@ let paletteItems = [];
 let paletteSelectedIdx = 0;
 let findBarOpen = false;
 let cachedHistory = [];
+let omniboxSuggestOpen = false;
+let omniboxSuggestItems = [];
+let omniboxSuggestIdx = -1;
+let omniboxSuggestTimer = null;
 
 // --- Subtle Optional UI Sounds (strictly OFF by default, lazy AudioContext) ---
 let uiAudioCtx = null;
@@ -4615,6 +4619,89 @@ async function openCommandPalette(tabOnly = false) {
   inp.focus();
 }
 
+async function ensureOmniboxHistory() {
+  if (cachedHistory.length || (snapshot && snapshot.is_ghost_window)) return;
+  try { cachedHistory = await invoke('get_history'); } catch (_) { cachedHistory = []; }
+}
+
+function hideOmniboxSuggest() {
+  if (!omniboxSuggestOpen && omniboxSuggestItems.length === 0) return;
+  omniboxSuggestOpen = false;
+  omniboxSuggestItems = [];
+  omniboxSuggestIdx = -1;
+  const box = document.getElementById('omnibox-suggest');
+  if (box) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+  }
+  syncLayoutInsets(true);
+}
+
+function moveOmniboxSuggest(delta) {
+  if (!omniboxSuggestItems.length) return;
+  omniboxSuggestIdx = (omniboxSuggestIdx + delta + omniboxSuggestItems.length) % omniboxSuggestItems.length;
+  const rows = document.querySelectorAll('#omnibox-suggest .omnibox-hit');
+  rows.forEach((row, idx) => row.classList.toggle('selected', idx === omniboxSuggestIdx));
+  rows[omniboxSuggestIdx]?.scrollIntoView({ block: 'nearest' });
+  const hit = omniboxSuggestItems[omniboxSuggestIdx];
+  const omnibox = document.getElementById('omnibox');
+  if (hit && omnibox) omnibox.value = hit.url;
+}
+
+function scheduleOmniboxSuggest() {
+  clearTimeout(omniboxSuggestTimer);
+  omniboxSuggestTimer = setTimeout(() => { renderOmniboxSuggest(); }, 60);
+}
+
+async function renderOmniboxSuggest() {
+  const omnibox = document.getElementById('omnibox');
+  const box = document.getElementById('omnibox-suggest');
+  if (!omnibox || !box || typeof moonRankOmnibox !== 'function') return;
+  const query = omnibox.value.trim();
+  const current = activeTab();
+  if (!query || (current && query === current.url)) {
+    hideOmniboxSuggest();
+    return;
+  }
+  await ensureOmniboxHistory();
+  const hits = moonRankOmnibox(query, {
+    tabs: snapshot ? snapshot.tabs : [],
+    bookmarks: snapshot ? snapshot.bookmarks : [],
+    history: cachedHistory,
+    includeHistory: !(snapshot && snapshot.is_ghost_window),
+    limit: 8,
+  });
+  omniboxSuggestItems = hits;
+  omniboxSuggestIdx = -1;
+  box.innerHTML = '';
+  if (!hits.length) {
+    hideOmniboxSuggest();
+    return;
+  }
+  for (const hit of hits) {
+    const row = document.createElement('div');
+    row.className = 'omnibox-hit';
+    row.setAttribute('role', 'option');
+    row.innerHTML = `
+      <div class="omnibox-hit-main">
+        <div class="omnibox-hit-title">${escapeHtml(hit.title)}</div>
+        <div class="omnibox-hit-url">${escapeHtml(hit.url)}</div>
+      </div>
+      <span class="omnibox-hit-kind">${escapeHtml(hit.kind)}</span>
+    `;
+    row.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      hideOmniboxSuggest();
+      if (hit.kind === 'tab' && hit.tabId) invoke('switch_tab', { tabId: hit.tabId }).then(applySnapshot);
+      else invoke('navigate', { input: hit.url }).then(applySnapshot);
+    });
+    box.appendChild(row);
+  }
+  omniboxSuggestOpen = true;
+  box.classList.remove('hidden');
+  syncLayoutInsets(true);
+}
+
 function closeCommandPalette() {
   if (!paletteOpen) return;
   paletteOpen = false;
@@ -4638,7 +4725,12 @@ function renderPaletteResults(query) {
   const items = [];
 
   if (snapshot) {
-    for (const t of snapshot.tabs) {
+    const tabs = q && typeof moonRankOmnibox === 'function'
+      ? moonRankOmnibox(query, { tabs: snapshot.tabs, bookmarks: [], history: [], includeHistory: false, limit: 6 })
+          .map(hit => snapshot.tabs.find(t => t.id === hit.tabId))
+          .filter(Boolean)
+      : snapshot.tabs;
+    for (const t of tabs) {
       if (!q || (t.title || '').toLowerCase().includes(q) || (t.url || '').toLowerCase().includes(q)) {
         items.push({
           tag: t.sleeping ? 'Tab 🌙' : 'Tab',
@@ -4692,40 +4784,44 @@ function renderPaletteResults(query) {
         }
       }
     }
-    if (snapshot) {
-      for (const b of snapshot.bookmarks) {
-        if (!q || b.title.toLowerCase().includes(q) || b.url.toLowerCase().includes(q)) {
+    if (q && snapshot && typeof moonRankOmnibox === 'function') {
+      const ranked = moonRankOmnibox(query, {
+        tabs: [],
+        bookmarks: snapshot.bookmarks || [],
+        history: cachedHistory,
+        includeHistory: !snapshot.is_ghost_window,
+        limit: 8,
+      });
+      for (const hit of ranked) {
+        items.push({
+          tag: hit.kind === 'bookmark' ? 'Bookmark' : 'History',
+          title: hit.title,
+          sub: hit.url,
+          run: () => invoke('navigate', { input: hit.url }).then(applySnapshot),
+        });
+      }
+    } else if (snapshot) {
+      for (const b of snapshot.bookmarks || []) {
+        if (!q || String(b.title || '').toLowerCase().includes(q) || String(b.url || '').toLowerCase().includes(q)) {
           items.push({
             tag: 'Bookmark',
-            title: b.title,
+            title: b.title || b.url,
             sub: b.url,
             run: () => invoke('navigate', { input: b.url }).then(applySnapshot),
           });
         }
       }
     }
-    if (q) {
-      for (const h of cachedHistory.slice(0, 60)) {
-        if (h.title.toLowerCase().includes(q) || h.url.toLowerCase().includes(q)) {
-          items.push({
-            tag: 'History',
-            title: h.title,
-            sub: h.url,
-            run: () => invoke('navigate', { input: h.url }).then(applySnapshot),
-          });
-          if (items.length > 18) break;
-        }
-      }
-      items.push({
-        tag: 'Web',
-        title: `Open or Search "${query.trim()}"`,
-        sub: 'Navigate in active tab',
-        run: () => invoke('navigate', { input: query.trim() }).then(applySnapshot),
-      });
-    }
   }
 
-  paletteItems = items.slice(0, 16);
+  const searchItem = (q && !paletteTabOnly) ? {
+    tag: 'Web',
+    title: `Open or Search "${query.trim()}"`,
+    sub: 'Navigate in active tab',
+    run: () => invoke('navigate', { input: query.trim() }).then(applySnapshot),
+  } : null;
+  paletteItems = items.slice(0, searchItem ? 15 : 16);
+  if (searchItem) paletteItems.push(searchItem);
   if (paletteSelectedIdx >= paletteItems.length) paletteSelectedIdx = 0;
 
   const box = document.getElementById('palette-results');
@@ -5109,13 +5205,36 @@ function bindToolbarEvents() {
   });
 
   const omnibox = document.getElementById('omnibox');
-  omnibox.addEventListener('focus', () => omnibox.select());
+  omnibox.addEventListener('focus', () => {
+    omnibox.select();
+    ensureOmniboxHistory();
+  });
+  omnibox.addEventListener('input', () => scheduleOmniboxSuggest());
+  omnibox.addEventListener('blur', () => {
+    setTimeout(() => hideOmniboxSuggest(), 120);
+  });
   omnibox.addEventListener('keydown', (e) => {
+    if (omniboxSuggestOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      moveOmniboxSuggest(e.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    if (e.key === 'Escape' && omniboxSuggestOpen) {
+      e.preventDefault();
+      hideOmniboxSuggest();
+      return;
+    }
     if (e.key === 'Enter') {
       pendingHttpsWarning = null;
       document.getElementById('https-overlay').classList.add('hidden');
       syncLayoutInsets();
-      invoke('navigate', { input: omnibox.value }).then(applySnapshot);
+      const picked = omniboxSuggestOpen && omniboxSuggestIdx >= 0 ? omniboxSuggestItems[omniboxSuggestIdx] : null;
+      hideOmniboxSuggest();
+      if (picked && picked.kind === 'tab' && picked.tabId) {
+        invoke('switch_tab', { tabId: picked.tabId }).then(applySnapshot);
+      } else {
+        invoke('navigate', { input: picked ? picked.url : omnibox.value }).then(applySnapshot);
+      }
       omnibox.blur();
     }
   });
@@ -5426,6 +5545,7 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
       }
       if (pendingUpdatePrompt) closeUpdateModal();
       else if (paletteOpen) closeCommandPalette();
+      else if (omniboxSuggestOpen) hideOmniboxSuggest();
       else if (findBarOpen) closeFindBar();
       else if (openPanel) togglePanel(openPanel);
       return;

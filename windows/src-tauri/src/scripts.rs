@@ -2428,9 +2428,15 @@ pub fn build_find_in_page_js(query: &str, forward: bool) -> String {
     format!(
         r#"(function(q, back) {{
           try {{
+            var postFind = function(payload) {{
+              try {{
+                if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) window.chrome.webview.postMessage(payload);
+                else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon) window.webkit.messageHandlers.moon.postMessage(payload);
+              }} catch (_) {{}}
+            }};
             if (!q) {{
               if (window.getSelection) window.getSelection().removeAllRanges();
-              window.chrome.webview.postMessage(JSON.stringify({{ type: 'moon_find_result', query: '', total: 0, found: false }}));
+              postFind(JSON.stringify({{ type: 'moon_find_result', query: '', total: 0, found: false }}));
               return;
             }}
             var found = window.find(q, false, back, true, false, false, false);
@@ -2444,7 +2450,7 @@ pub fn build_find_in_page_js(query: &str, forward: bool) -> String {
                 idx += ql.length;
               }}
             }} catch (_) {{}}
-            window.chrome.webview.postMessage(JSON.stringify({{ type: 'moon_find_result', query: q, total: total, found: Boolean(found) }}));
+            postFind(JSON.stringify({{ type: 'moon_find_result', query: q, total: total, found: Boolean(found) }}));
           }} catch (_) {{}}
         }})({}, {});"#,
         q, backwards
@@ -3004,5 +3010,14 @@ mod cosmetic_security_tests {
         ]);
         assert!(js.contains(".safe-banner"));
         assert!(!js.contains("@import"));
+    }
+
+    #[test]
+    fn find_in_page_reports_results_on_both_page_bridges() {
+        let js = build_find_in_page_js("moon", true);
+        assert!(js.contains("chrome.webview.postMessage"));
+        assert!(js.contains("webkit.messageHandlers.moon.postMessage"));
+        assert!(js.contains("moon_find_result"));
+        assert!(!js.contains("window.chrome.webview.postMessage(JSON.stringify"));
     }
 }

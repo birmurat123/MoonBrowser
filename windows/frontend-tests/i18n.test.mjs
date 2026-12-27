@@ -84,6 +84,32 @@ test('history filter tolerates missing titles and failed actions are surfaced', 
   assert.match(app, /unhandledrejection/);
 });
 
+test('address suggestions rank prefix matches and skip duplicate urls', async () => {
+  const src = fs.readFileSync(path.join(root, 'src/suggest.js'), 'utf8');
+  const ctx = {};
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  const vm = await import('node:vm');
+  vm.runInNewContext(src, ctx);
+  const hits = ctx.moonRankOmnibox('moon', {
+    tabs: [{ id: 't1', title: 'Moon docs', url: 'https://docs.example/moon' }],
+    bookmarks: [{ title: 'Moon home', url: 'https://moon.example/' }],
+    history: [
+      { title: 'Other', url: 'https://moon.example/' },
+      { title: 'Late moon note', url: 'https://notes.example/late' },
+    ],
+    limit: 8,
+  });
+  assert.equal(hits[0].kind, 'tab');
+  assert.equal(hits[0].tabId, 't1');
+  assert.equal(hits.filter(h => h.url === 'https://moon.example/').length, 1);
+  assert.ok(hits.some(h => h.kind === 'bookmark'));
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  assert.match(app, /Open or Search/);
+  assert.match(app, /paletteItems\.push\(searchItem\)/);
+  assert.match(app, /omnibox-suggest/);
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

@@ -167,6 +167,9 @@
       </button>
     </div>
 
+    <!-- Address-bar suggestions: tabs, bookmarks, and history already stored on this device -->
+    <div id="omnibox-suggest" class="hidden" role="listbox" aria-label="Address suggestions"></div>
+
     <!-- Bookmarks Bar (optional) -->
     <div id="bookmarks-bar" class="hidden"></div>
 
@@ -378,6 +381,7 @@
   <!-- Toast notification -->
   <div id="toast" class="hidden" role="status" aria-live="polite"></div>
 
+  <script src="suggest.js" defer></script>
   <script src="features.js" defer></script>
   <script src="app.js" defer></script>
   <script src="devtools.js" defer></script>

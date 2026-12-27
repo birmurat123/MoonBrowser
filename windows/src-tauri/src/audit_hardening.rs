@@ -16,6 +16,28 @@ pub fn is_safe_locale_segment(loc: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// User-chosen save/export paths from the native file dialog. Rejects empty, UNC, NUL,
+/// relative traversal, and unexpected extensions so IPC cannot write arbitrary files.
+pub fn is_safe_user_save_path(path: &str, allowed_exts: &[&str]) -> bool {
+    let t = path.trim();
+    if t.is_empty() || t.len() > 4096 || t.contains('\0') || t.starts_with("\\\\") {
+        return false;
+    }
+    if t.contains("..") {
+        return false;
+    }
+    let p = std::path::Path::new(t);
+    if !p.is_absolute() {
+        return false;
+    }
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    allowed_exts.iter().any(|a| ext == a.to_ascii_lowercase())
+}
+
 /// Returns `true` if `raw` is a safe relative extension page path (for popup/options pages).
 pub fn is_safe_extension_page_path(raw: &str) -> bool {
     if raw.chars().any(|c| c.is_control()) {
@@ -396,6 +418,27 @@ mod tests {
         for bad in ["", "..", "../en", "../../Windows", "en/us", "en\\us", "en.json", "a".repeat(25).as_str()] {
             assert!(!is_safe_locale_segment(bad), "should reject locale: {bad}");
         }
+    }
+
+    #[test]
+    fn user_save_path_requires_absolute_allowed_extension() {
+        #[cfg(windows)]
+        let good = r"C:\Users\Public\Documents\shot.png";
+        #[cfg(not(windows))]
+        let good = "/tmp/shot.png";
+        assert!(is_safe_user_save_path(good, &["png"]));
+        assert!(!is_safe_user_save_path("shot.png", &["png"]));
+        assert!(!is_safe_user_save_path(good, &["pdf"]));
+        #[cfg(windows)]
+        {
+            assert!(!is_safe_user_save_path(r"C:\Users\Public\..\Windows\shot.png", &["png"]));
+            assert!(!is_safe_user_save_path(r"\\server\share\shot.png", &["png"]));
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(!is_safe_user_save_path("/tmp/../etc/shot.png", &["png"]));
+        }
+        assert!(!is_safe_user_save_path("", &["png"]));
     }
 
     #[test]

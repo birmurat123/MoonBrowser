@@ -129,6 +129,40 @@ pub struct ImportedCookie {
     pub is_http_only: bool,
 }
 
+/// Parse a CDP `Network.getAllCookies` payload into bounded cookie records.
+pub fn parse_cdp_cookies(json: &str) -> Vec<ImportedCookie> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("cookies").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for c in arr.iter().take(4000) {
+        let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let value = c.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let host = c
+            .get("domain")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim_start_matches('.')
+            .to_string();
+        if name.is_empty() || host.is_empty() || name.len() > 256 || host.len() > 253 || value.len() > 4096 {
+            continue;
+        }
+        out.push(ImportedCookie {
+            host,
+            name,
+            value,
+            path: c.get("path").and_then(|v| v.as_str()).unwrap_or("/").to_string(),
+            expires_utc: c.get("expires").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
+            is_secure: c.get("secure").and_then(|v| v.as_bool()).unwrap_or(false),
+            is_http_only: c.get("httpOnly").and_then(|v| v.as_bool()).unwrap_or(false),
+        });
+    }
+    out
+}
+
 #[derive(Debug, Default)]
 pub struct ExtractedBrowserData {
     pub bookmarks: Vec<ImportedBookmark>,
@@ -2185,6 +2219,18 @@ fn parse_rfc4180_csv(input: &str) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_cdp_cookies_keeps_valid_records_only() {
+        let parsed = parse_cdp_cookies(
+            r#"{"cookies":[{"name":"sid","value":"abc","domain":".example.com","path":"/","expires":0,"secure":true,"httpOnly":true},{"name":"","value":"x","domain":"bad.example"}]}"#,
+        );
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].host, "example.com");
+        assert_eq!(parsed[0].name, "sid");
+        assert!(parsed[0].is_secure && parsed[0].is_http_only);
+        assert!(parse_cdp_cookies("not-json").is_empty());
+    }
 
     #[test]
     fn parses_chromium_json_bookmarks_with_folders() {

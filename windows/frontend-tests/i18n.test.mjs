@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const langs = ['tr', 'es', 'ja', 'zh', 'hi', 'de', 'fr', 'pt', 'ru', 'ko', 'it'];
+const required = [
+  'EasyPrivacy',
+  'Privacy & Malware Filter Lists',
+  'Dims the page around video players on demand; click or press Esc to restore.',
+  'Adds a volume boost pill in the address bar; attaches Web Audio only above 100%.',
+  'Automatically mutes background tabs when switching or playing foreground audio.',
+  'Adds a clean dark article Reader Mode toggle in the address bar.',
+  'Formats raw JSON pages into a dark collapsible tree with Copy JSON.',
+  'Adds a quick address-bar & command-palette action to copy readable page Markdown.',
+  'Turn off for instant transitions with zero animation overhead.',
+  'Fit more tabs on screen with tighter padding.',
+  'Pages are translated on this device first; nothing leaves your computer unless enabled.',
+  'Reopens previous tabs asleep so startup stays instant.',
+  'Stops deceptive popunder windows and unwanted ad redirects.',
+  'Removes video ad overlays and skips ad breaks automatically.',
+  'Blocks known phishing domains, malicious links, and revoked certificates.',
+  'Displays speaker/mute buttons on tabs playing sound.',
+  'Shows a pop-out PiP button when hovering over HTML5 videos.',
+  'Detects login forms to offer autofill from your local encrypted Vault.',
+];
+
+function loadDict(lang) {
+  const src = fs.readFileSync(path.join(root, 'src/locales', `${lang}.js`), 'utf8');
+  const dict = {};
+  const re = /"((?:\\.|[^"\\])*)"\s*:\s*"((?:\\.|[^"\\])*)"/g;
+  let m;
+  while ((m = re.exec(src))) dict[m[1].replace(/\\"/g, '"')] = m[2];
+  return dict;
+}
+
+test('all 11 locale files contain the 18 settings strings and share one key set', () => {
+  const baseline = Object.keys(loadDict('tr')).sort();
+  assert.ok(baseline.length >= 700);
+  for (const lang of langs) {
+    const dict = loadDict(lang);
+    for (const key of required) {
+      assert.ok(dict[key] && dict[key].trim(), `${lang} missing ${key}`);
+    }
+    assert.deepEqual(Object.keys(dict).sort(), baseline, `${lang} key set`);
+  }
+});
+
+test('settings switches call tr() for labels that used to fall back to English', () => {
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);
+  assert.match(app, /sw\('set-priv-lists', 'Privacy & Malware Filter Lists'/);
+  assert.match(app, /tr\('Settings files never contain passwords, history or cookies.'\)/);
+});

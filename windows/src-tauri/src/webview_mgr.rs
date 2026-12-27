@@ -2431,6 +2431,52 @@ pub fn autofill_active_tab(app: &AppHandle, username: String, password: String) 
     eval_in_active_tab(app, build_autofill_js(&username, &password));
 }
 
+/// Snapshot cookies from the current browsing profile so a detached window can keep the
+/// same signed-in session after it starts in its own engine folder.
+pub async fn dump_session_cookies(app: AppHandle) -> Vec<crate::importer::ImportedCookie> {
+    let (tx, rx) = tokio::sync::oneshot::channel::<Vec<crate::importer::ImportedCookie>>();
+    let scheduled = app.run_on_main_thread(move || {
+        HOST.with(|h| {
+            let host = h.borrow();
+            let target_wv = host
+                .active_tab_id
+                .as_ref()
+                .and_then(|id| host.tabs.get(id))
+                .map(|t| t.webview.clone())
+                .or_else(|| host.chrome_webview.clone());
+            let Some(wv) = target_wv else {
+                let _ = tx.send(Vec::new());
+                return;
+            };
+            let tx_cell = std::rc::Rc::new(RefCell::new(Some(tx)));
+            let tx_cb = tx_cell.clone();
+            let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |err, json| {
+                if let Some(tx) = tx_cb.borrow_mut().take() {
+                    if err.is_ok() {
+                        let _ = tx.send(crate::importer::parse_cdp_cookies(&json));
+                    } else {
+                        let _ = tx.send(Vec::new());
+                    }
+                }
+                Ok(())
+            }));
+            let hmethod = HSTRING::from("Network.getAllCookies");
+            let hparams = HSTRING::from("{}");
+            unsafe {
+                if wv.CallDevToolsProtocolMethod(&hmethod, &hparams, &handler).is_err() {
+                    if let Some(tx) = tx_cell.borrow_mut().take() {
+                        let _ = tx.send(Vec::new());
+                    }
+                }
+            }
+        });
+    });
+    if scheduled.is_err() {
+        return Vec::new();
+    }
+    rx.await.unwrap_or_default()
+}
+
 /// Apply opted-in imported cookies into WebView2's cookie jar via CDP `Network.setCookie`
 /// (only called when the user explicitly opts into Cookies on the Import screen).
 pub fn import_cookies_cdp(app: &AppHandle, cookies: Vec<crate::importer::ImportedCookie>) {

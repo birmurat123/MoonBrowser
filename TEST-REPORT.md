@@ -1,6 +1,29 @@
-# MoonBrowser v1.1.30 — Test & Benchmark Report
+# MoonBrowser — Test & Benchmark Report
 
 > For exact reproducible steps, hardware/OS baselines, and the separation between independent third-party tests and project-run benchmarks, see [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
+
+## Current source verification (v1.1.34 tree, 27 Dec 2026)
+
+This section describes the current desktop + Android architecture and the automated checks run on this tree. Historical release measurements below are unchanged.
+
+**Architecture (current):**
+- Desktop UI is a Tauri 2 chrome (`windows/src`) talking to a Rust host (`windows/src-tauri`). Windows pages run in WebView2; Linux pages run in WebKitGTK 4.1.
+- Ghost Windows use a separate Tor profile and fail closed until Tor is ready. Optional features stay off by default.
+- Detached (satellite) windows on Windows now start in their own engine folder so they no longer share the main window's audio process. Session cookies are handed off in a short-lived file under the local data directory. Ghost Windows are unchanged.
+- Android is a native Kotlin app with a pooled WebView, Moon Shield, optional LAN Sync, and a local vault.
+
+| Check | Details | Result |
+|-------|---------|--------|
+| **Rust tests (Linux)** | `cargo test --locked` in `windows/src-tauri` | **131 PASS / 0 FAIL** *(1 ignored)* |
+| **Frontend i18n tests** | `node --test windows/frontend-tests/i18n.test.mjs` | **2 / 2 PASS** |
+| **JavaScript syntax** | `node --check` on `windows/src/*.js` and all 11 locale files | **PASS** |
+| **Android unit tests** | `./gradlew testDebugUnitTest` | **88 run, 87 passed, 0 failed, 1 skipped** |
+| **Settings translations** | 18 previously missing settings strings present in all 11 locale files; locale key sets match | **PASS** |
+| **Save-path checks** | Screenshot, PDF, PNG, bookmarks, settings, and vault export IPC reject relative / unexpected paths | **PASS** (unit tests) |
+
+Windows `cargo test` and the NSIS installer build run in GitHub Actions on this pull request. Interactive Windows stream capture of a detached window was not re-measured on this Linux agent.
+
+---
 
 **Publisher:** birmurat  
 **Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), Windows 11 NSIS installer (`MoonBrowser_1.1.26_x64-setup.exe`, `5.74 MB`), Linux x86_64 builds (`moonbrowser_1.1.26_amd64.deb`, `4.17 MB` + `MoonBrowser-1.1.26-x86_64.AppImage`, `143.84 MB`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.26-android.apk`, `3.55 MB`, `versionCode = 28`), clean isolated test profiles. Note: interactive browser benchmarks below list the exact version (`v1.1.24` / `v1.1.23`) and measurement conditions on every row; `v1.1.26` keeps the Minimal default profile identical with all new profile tools and Movie Hub strictly opt-in (zero overhead when off), clean isolated test profiles.

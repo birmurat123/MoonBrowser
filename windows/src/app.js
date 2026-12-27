@@ -2038,12 +2038,12 @@ async function renderMoonControlPanel(titleEl, body) {
       <strong>Soft RAM Cap (Background Tabs Only)</strong>
       <p class="muted">When Private RAM exceeds this cap, MoonBrowser sleeps your oldest inactive background tab. Never freezes the active tab or throttles games.</p>
       <select id="ctrl-ram-cap">
-        <option value="0" ${s.ram_limit_mb === 0 ? 'selected' : ''}>Off (Manual / Timer Only)</option>
-        <option value="600" ${s.ram_limit_mb === 600 ? 'selected' : ''}>600 MB (Ultra Light)</option>
-        <option value="800" ${s.ram_limit_mb === 800 ? 'selected' : ''}>800 MB</option>
-        <option value="1024" ${s.ram_limit_mb === 1024 ? 'selected' : ''}>1024 MB (1 GB)</option>
-        <option value="1536" ${s.ram_limit_mb === 1536 ? 'selected' : ''}>1536 MB (1.5 GB)</option>
-        <option value="2048" ${s.ram_limit_mb === 2048 ? 'selected' : ''}>2048 MB (2 GB)</option>
+        <option value="0" ${s.ram_limit_mb === 0 ? 'selected' : ''}>${escapeHtml(tr('Off (Manual / Timer Only)'))}</option>
+        <option value="600" ${s.ram_limit_mb === 600 ? 'selected' : ''}>${escapeHtml(tr('600 MB (Ultra Light)'))}</option>
+        <option value="800" ${s.ram_limit_mb === 800 ? 'selected' : ''}>${escapeHtml(tr('800 MB'))}</option>
+        <option value="1024" ${s.ram_limit_mb === 1024 ? 'selected' : ''}>${escapeHtml(tr('1024 MB (1 GB)'))}</option>
+        <option value="1536" ${s.ram_limit_mb === 1536 ? 'selected' : ''}>${escapeHtml(tr('1536 MB (1.5 GB)'))}</option>
+        <option value="2048" ${s.ram_limit_mb === 2048 ? 'selected' : ''}>${escapeHtml(tr('2048 MB (2 GB)'))}</option>
       </select>
       <button id="btn-ctrl-sleep-all" class="btn-primary btn-sm">Sleep All Inactive Tabs Now</button>
     </div>
@@ -2595,10 +2595,10 @@ async function renderVaultPanel(titleEl, body) {
           <label><input type="checkbox" id="gen-ph-cap" checked /> Capitalize</label>
           <label><input type="checkbox" id="gen-ph-num" checked /> Include Number</label>
           <select id="gen-ph-sep" style="width:auto;padding:2px 6px;">
-            <option value="-">Hyphen (-)</option>
-            <option value="_">Underscore (_)</option>
-            <option value=".">Dot (.)</option>
-            <option value=" ">Space</option>
+            <option value="-">${escapeHtml(tr('Hyphen (-)'))}</option>
+            <option value="_">${escapeHtml(tr('Underscore (_)'))}</option>
+            <option value=".">${escapeHtml(tr('Dot (.)'))}</option>
+            <option value=" ">${escapeHtml(tr('Space'))}</option>
           </select>
         </div>
       </div>
@@ -3290,10 +3290,10 @@ function renderFullSettingsPage(view) {
                 ${sw('set-compact-tabs', 'Compact Tab Strip', Boolean(s.compact_tabs), 'Fit more tabs on screen with tighter padding.', 'compact tabs dense strip')}
                 <label class="field-label">${escapeHtml(tr('UI Scale (Zoom-Aware Toolbar & Panels)'))}</label>
                 <select id="set-ui-scale" aria-label="UI scale">
-                  <option value="90" ${(s.ui_scale || 100) === 90 ? 'selected' : ''}>90% (Compact)</option>
-                  <option value="100" ${(s.ui_scale || 100) === 100 ? 'selected' : ''}>100% (Default)</option>
-                  <option value="110" ${(s.ui_scale || 100) === 110 ? 'selected' : ''}>110% (Comfortable)</option>
-                  <option value="125" ${(s.ui_scale || 100) === 125 ? 'selected' : ''}>125% (Large)</option>
+                  <option value="90" ${(s.ui_scale || 100) === 90 ? 'selected' : ''}>${escapeHtml(tr('90% (Compact)'))}</option>
+                  <option value="100" ${(s.ui_scale || 100) === 100 ? 'selected' : ''}>${escapeHtml(tr('100% (Default)'))}</option>
+                  <option value="110" ${(s.ui_scale || 100) === 110 ? 'selected' : ''}>${escapeHtml(tr('110% (Comfortable)'))}</option>
+                  <option value="125" ${(s.ui_scale || 100) === 125 ? 'selected' : ''}>${escapeHtml(tr('125% (Large)'))}</option>
                 </select>
               </div>
 
@@ -3372,21 +3372,21 @@ function renderFullSettingsPage(view) {
                 <label class="field-label">${escapeHtml(tr('Memory Budget (Auto-sleep background tabs above cap)'))}</label>
                 <select id="set-ram-limit">
                   <option value="0" ${(s.ram_limit_mb || 0) === 0 ? 'selected' : ''}>${escapeHtml(tr('Off (Manual / Timer Only)'))}</option>
-                  <option value="600" ${s.ram_limit_mb === 600 ? 'selected' : ''}>600 MB (Ultra Light)</option>
-                  <option value="800" ${s.ram_limit_mb === 800 ? 'selected' : ''}>800 MB</option>
-                  <option value="1024" ${s.ram_limit_mb === 1024 ? 'selected' : ''}>1024 MB (1 GB — Default)</option>
-                  <option value="1536" ${s.ram_limit_mb === 1536 ? 'selected' : ''}>1536 MB (1.5 GB)</option>
-                  <option value="2048" ${s.ram_limit_mb === 2048 ? 'selected' : ''}>2048 MB (2 GB)</option>
+                  <option value="600" ${s.ram_limit_mb === 600 ? 'selected' : ''}>${escapeHtml(tr('600 MB (Ultra Light)'))}</option>
+                  <option value="800" ${s.ram_limit_mb === 800 ? 'selected' : ''}>${escapeHtml(tr('800 MB'))}</option>
+                  <option value="1024" ${s.ram_limit_mb === 1024 ? 'selected' : ''}>${escapeHtml(tr('1024 MB (1 GB — Default)'))}</option>
+                  <option value="1536" ${s.ram_limit_mb === 1536 ? 'selected' : ''}>${escapeHtml(tr('1536 MB (1.5 GB)'))}</option>
+                  <option value="2048" ${s.ram_limit_mb === 2048 ? 'selected' : ''}>${escapeHtml(tr('2048 MB (2 GB)'))}</option>
                 </select>
                 <label class="field-label">${escapeHtml(tr('Auto-sleep inactive tabs after'))}</label>
                 <select id="set-sleep">
-                  <option value="1" ${s.sleep_timeout_minutes === 1 ? 'selected' : ''}>1 minute</option>
-                  <option value="3" ${s.sleep_timeout_minutes === 3 ? 'selected' : ''}>3 minutes</option>
-                  <option value="5" ${s.sleep_timeout_minutes === 5 ? 'selected' : ''}>5 minutes (default)</option>
-                  <option value="10" ${s.sleep_timeout_minutes === 10 ? 'selected' : ''}>10 minutes</option>
-                  <option value="15" ${s.sleep_timeout_minutes === 15 ? 'selected' : ''}>15 minutes</option>
-                  <option value="30" ${s.sleep_timeout_minutes === 30 ? 'selected' : ''}>30 minutes</option>
-                  <option value="0" ${s.sleep_timeout_minutes === 0 ? 'selected' : ''}>Never</option>
+                  <option value="1" ${s.sleep_timeout_minutes === 1 ? 'selected' : ''}>${escapeHtml(tr('1 minute'))}</option>
+                  <option value="3" ${s.sleep_timeout_minutes === 3 ? 'selected' : ''}>${escapeHtml(tr('3 minutes'))}</option>
+                  <option value="5" ${s.sleep_timeout_minutes === 5 ? 'selected' : ''}>${escapeHtml(tr('5 minutes (default)'))}</option>
+                  <option value="10" ${s.sleep_timeout_minutes === 10 ? 'selected' : ''}>${escapeHtml(tr('10 minutes'))}</option>
+                  <option value="15" ${s.sleep_timeout_minutes === 15 ? 'selected' : ''}>${escapeHtml(tr('15 minutes'))}</option>
+                  <option value="30" ${s.sleep_timeout_minutes === 30 ? 'selected' : ''}>${escapeHtml(tr('30 minutes'))}</option>
+                  <option value="0" ${s.sleep_timeout_minutes === 0 ? 'selected' : ''}>${escapeHtml(tr('Never'))}</option>
                 </select>
                 ${sw('set-restore-tabs', 'Session restore (lazy-load tabs on startup)', Boolean(s.restore_tabs_on_startup), 'Reopens previous tabs asleep so startup stays instant.', 'session restore startup lazy')}
               </div>
@@ -3592,7 +3592,7 @@ function renderFullSettingsPage(view) {
                   ${sw('set-ext-on', 'Enable extensions', s.extensions_enabled !== false, '', 'extensions addons')}
                   <div class="row"><button id="btn-manage-ext" class="btn-secondary btn-sm">${escapeHtml(tr('Manage extensions'))}</button></div>
                 ` : ''}
-                <div class="muted" style="font-size:12px;">Settings files never contain passwords, history or cookies.</div>
+                <div class="muted" style="font-size:12px;">${escapeHtml(tr('Settings files never contain passwords, history or cookies.'))}</div>
                 <div class="row" style="gap:6px;flex-wrap:wrap;">
                   <button id="btn-set-export" class="btn-secondary btn-sm">${escapeHtml(tr('Export settings'))}</button>
                   <button id="btn-set-import" class="btn-secondary btn-sm">${escapeHtml(tr('Import settings'))}</button>
@@ -4515,6 +4515,7 @@ const PALETTE_COMMANDS = [
   { id: 'new_incognito', title: 'New Private Tab', sub: 'Ctrl+Shift+N', run: () => openNewTab(true) },
   { id: 'new_ghost', title: 'New Ghost Window (Tor)', sub: 'Ctrl+Shift+G · IP Masked via Tor', run: () => invoke('open_ghost_window').catch(e => showToast('Ghost Window error: ' + e)) },
   { id: 'reopen_closed', title: 'Reopen Closed Tab', sub: 'Ctrl+Shift+T', run: () => invoke('reopen_closed_tab').then(applySnapshot) },
+  { id: 'duplicate_tab', title: 'Duplicate Tab', sub: 'Ctrl+Shift+D', run: () => { const t = activeTab(); if (t) invoke('duplicate_tab', { tabId: t.id }).then(applySnapshot); } },
   { id: 'split_screen', title: 'Toggle Split Screen (Two Tabs Side by Side)', sub: 'Layout', run: () => invoke('toggle_split_screen', { tabId: null }).then(applySnapshot) },
   { id: 'vertical_tabs', title: 'Toggle Vertical Tabs', sub: 'Layout', run: () => toggleVerticalTabs() },
   { id: 'shields', title: 'Open Moon Shield Panel', sub: 'Privacy', run: () => togglePanel('shields') },
@@ -4823,6 +4824,11 @@ function handleShortcutAction(act) {
     case 'reopen_closed':
       invoke('reopen_closed_tab').then(applySnapshot);
       break;
+    case 'duplicate_tab': {
+      const t = activeTab();
+      if (t) invoke('duplicate_tab', { tabId: t.id }).then(applySnapshot);
+      break;
+    }
     case 'close_tab': {
       const t = activeTab();
       if (t) {
@@ -5341,6 +5347,7 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
     }
     if (e.ctrlKey && !e.shiftKey && k === 't') { e.preventDefault(); handleShortcutAction('new_tab'); }
     else if (e.ctrlKey && e.shiftKey && k === 't') { e.preventDefault(); handleShortcutAction('reopen_closed'); }
+    else if (e.ctrlKey && e.shiftKey && k === 'd') { e.preventDefault(); handleShortcutAction('duplicate_tab'); }
     else if (e.ctrlKey && e.shiftKey && k === 'n') { e.preventDefault(); handleShortcutAction('new_incognito'); }
     else if (e.ctrlKey && e.shiftKey && k === 'g') { e.preventDefault(); handleShortcutAction('new_ghost'); }
     else if (e.ctrlKey && k === 'w') { e.preventDefault(); handleShortcutAction('close_tab'); }

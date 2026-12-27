@@ -817,7 +817,7 @@ function featureSettingsCards(s) {
     <div class="card settings-card" data-keywords="backup restore export import settings json bookmarks html">
       <span class="settings-section-tag">${escapeHtml(tr('Backup & Restore'))}</span>
       <strong>${escapeHtml(tr('Backup & Restore'))}</strong>
-      <div class="muted" style="font-size:12px;">Settings files never contain passwords, history or cookies.</div>
+      <div class="muted" style="font-size:12px;">${escapeHtml(tr('Settings files never contain passwords, history or cookies.'))}</div>
       <div class="row" style="gap:6px;flex-wrap:wrap;">
         <button id="btn-set-export" class="btn-secondary btn-sm">${escapeHtml(tr('Export settings'))}</button>
         <button id="btn-set-import" class="btn-secondary btn-sm">${escapeHtml(tr('Import settings'))}</button>

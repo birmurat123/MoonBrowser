@@ -2113,6 +2113,9 @@ fn print_page(app: AppHandle) {
 
 #[tauri::command]
 async fn save_page_pdf(app: AppHandle, path: String) -> Result<(), String> {
+    if !audit_hardening::is_safe_user_save_path(&path, &["pdf"]) {
+        return Err("Choose a PDF file.".to_string());
+    }
     webview_mgr::save_active_tab_pdf(app, path).await
 }
 
@@ -2122,6 +2125,9 @@ async fn capture_screenshot(
     path: String,
     full_page: bool,
 ) -> Result<String, String> {
+    if !audit_hardening::is_safe_user_save_path(&path, &["png"]) {
+        return Err("Choose a PNG file for the screenshot.".to_string());
+    }
     webview_mgr::capture_active_tab_screenshot(app, path, full_page).await
 }
 
@@ -2697,6 +2703,9 @@ fn vault_export(
     path: String,
     export_password: String,
 ) -> Result<(), String> {
+    if !audit_hardening::is_safe_user_save_path(&path, &["json", "vault"]) {
+        return Err("Choose a vault export file.".to_string());
+    }
     state
         .vault
         .lock()
@@ -3496,6 +3505,9 @@ fn export_bookmarks(state: State<'_, Arc<SharedState>>, path: String, format: St
             bms.iter().map(|b| (b.title.clone(), b.url.clone(), b.folder.clone())).collect();
         importer::export_netscape_html(&items)
     };
+    if !audit_hardening::is_safe_user_save_path(&path, &["html", "htm", "json"]) {
+        return Err("Choose a bookmarks file ending in .html or .json.".to_string());
+    }
     std::fs::write(&path, out).map_err(|e| format!("Could not write file: {}", e))?;
     Ok(bms.len())
 }
@@ -3865,6 +3877,9 @@ fn export_settings(state: State<'_, Arc<SharedState>>, path: String) -> Result<(
         "speed_dial": speed_dial,
     }))
     .map_err(|e| e.to_string())?;
+    if !audit_hardening::is_safe_user_save_path(&path, &["json"]) {
+        return Err("Choose a settings file ending in .json.".to_string());
+    }
     std::fs::write(&path, out).map_err(|e| format!("Could not write file: {}", e))
 }
 
@@ -4160,7 +4175,7 @@ fn move_tab(app: AppHandle, state: State<'_, Arc<SharedState>>, tab_id: String, 
 
 /// Tear a tab off into its own window, or hand it to the main window when dropped onto it.
 #[tauri::command]
-fn detach_tab(
+async fn detach_tab(
     app: AppHandle,
     window: tauri::WebviewWindow,
     state: State<'_, Arc<SharedState>>,
@@ -4209,6 +4224,9 @@ fn detach_tab(
         cmd.arg("--pos")
             .arg(format!("{},{}", (screen_x - 120.0).round(), (screen_y - 18.0).round()))
             .arg(&url);
+        if let Some(handoff) = prepare_satellite_cookie_handoff(&app, incognito).await {
+            cmd.arg("--cookie-handoff").arg(handoff);
+        }
         cmd.spawn().map_err(|e| e.to_string())?;
     }
     if total <= 1 {
@@ -5188,7 +5206,12 @@ fn search_url_for(state: State<'_, Arc<SharedState>>, query: String) -> String {
 
 /// Open a web URL in a new MoonBrowser window (satellite) or in a Ghost Window.
 #[tauri::command]
-fn open_url_in_new_window(state: State<'_, Arc<SharedState>>, url: String, ghost: bool) -> Result<(), String> {
+async fn open_url_in_new_window(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    url: String,
+    ghost: bool,
+) -> Result<(), String> {
     let url = url.trim().to_string();
     if !(url.starts_with("http://") || url.starts_with("https://")) || url.len() > 8192 {
         return Err("Only web links can be opened in a new window.".to_string());
@@ -5202,16 +5225,102 @@ fn open_url_in_new_window(state: State<'_, Arc<SharedState>>, url: String, ghost
         cmd.arg("--ghost");
     } else {
         cmd.arg("--satellite");
+        if let Some(handoff) = prepare_satellite_cookie_handoff(&app, false).await {
+            cmd.arg("--cookie-handoff").arg(handoff);
+        }
     }
     cmd.arg(&url);
     cmd.spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
+fn cookie_handoff_arg() -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    let i = args.iter().position(|a| a == "--cookie-handoff")?;
+    args.get(i + 1).cloned()
+}
+
+async fn prepare_satellite_cookie_handoff(app: &AppHandle, incognito: bool) -> Option<String> {
+    if incognito {
+        return None;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        return None;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let cookies = webview_mgr::dump_session_cookies(app.clone()).await;
+        if cookies.is_empty() {
+            return None;
+        }
+        let token = Uuid::new_v4().simple().to_string();
+        let path = state::satellite_handoff_dir().join(format!("{token}.json"));
+        let payload: Vec<serde_json::Value> = cookies
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "host": c.host,
+                    "name": c.name,
+                    "value": c.value,
+                    "path": c.path,
+                    "expires_utc": c.expires_utc,
+                    "is_secure": c.is_secure,
+                    "is_http_only": c.is_http_only,
+                })
+            })
+            .collect();
+        let raw = serde_json::to_vec(&payload).ok()?;
+        if raw.len() > 2 * 1024 * 1024 {
+            return None;
+        }
+        std::fs::write(&path, raw).ok()?;
+        Some(path.to_string_lossy().into_owned())
+    }
+}
+
+fn load_cookie_handoff() -> Vec<importer::ImportedCookie> {
+    let Some(raw_path) = cookie_handoff_arg() else {
+        return Vec::new();
+    };
+    let Some(path) = state::is_safe_satellite_handoff_path(&raw_path) else {
+        return Vec::new();
+    };
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return Vec::new();
+    };
+    if meta.len() > 2 * 1024 * 1024 {
+        let _ = std::fs::remove_file(&path);
+        return Vec::new();
+    }
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let _ = std::fs::remove_file(&path);
+    let Ok(vals) = serde_json::from_str::<Vec<serde_json::Value>>(&raw) else {
+        return Vec::new();
+    };
+    vals.into_iter()
+        .take(4000)
+        .filter_map(|v| {
+            Some(importer::ImportedCookie {
+                host: v.get("host")?.as_str()?.to_string(),
+                name: v.get("name")?.as_str()?.to_string(),
+                value: v.get("value")?.as_str()?.to_string(),
+                path: v.get("path").and_then(|p| p.as_str()).unwrap_or("/").to_string(),
+                expires_utc: v.get("expires_utc").and_then(|n| n.as_i64()).unwrap_or(0),
+                is_secure: v.get("is_secure").and_then(|b| b.as_bool()).unwrap_or(false),
+                is_http_only: v.get("is_http_only").and_then(|b| b.as_bool()).unwrap_or(false),
+            })
+        })
+        .collect()
+}
+
 #[tauri::command]
 fn save_png_file(path: String, data_b64: String) -> Result<(), String> {
     use base64::Engine as _;
-    if !path.to_ascii_lowercase().ends_with(".png") || data_b64.len() > 8_000_000 {
+    if !audit_hardening::is_safe_user_save_path(&path, &["png"]) || data_b64.len() > 8_000_000 {
         return Err("Invalid PNG target.".to_string());
     }
     let bytes = base64::engine::general_purpose::STANDARD
@@ -6642,6 +6751,18 @@ pub fn run() {
 
             if let Some(ref gdir) = ghost_profile_dir {
                 wb = wb.data_directory(gdir.clone());
+            } else if shared.is_satellite {
+                // Own engine folder: detached windows no longer share the main window's
+                // audio process, so a stream of only that window can include page sound.
+                // Ghost Windows stay on their Tor profile above and are unchanged.
+                #[cfg(target_os = "windows")]
+                {
+                    let token = format!("s{}", std::process::id());
+                    if let Some(dir) = state::satellite_engine_dir(&token) {
+                        let _ = std::fs::create_dir_all(&dir);
+                        wb = wb.data_directory(dir);
+                    }
+                }
             } else if let Ok(custom_dir) = std::env::var("MOON_USER_DATA_DIR") {
                 let p = PathBuf::from(custom_dir);
                 let _ = std::fs::create_dir_all(&p);
@@ -6649,8 +6770,15 @@ pub fn run() {
             }
             #[cfg(target_os = "windows")]
             if !shared.is_ghost_window {
-                let folder = std::env::var("MOON_USER_DATA_DIR").map(PathBuf::from).ok();
-                if let Some(folder) = folder.or_else(|| app.path().app_local_data_dir().ok()) {
+                let folder = if shared.is_satellite {
+                    state::satellite_engine_dir(&format!("s{}", std::process::id()))
+                } else {
+                    std::env::var("MOON_USER_DATA_DIR")
+                        .map(PathBuf::from)
+                        .ok()
+                        .or_else(|| app.path().app_local_data_dir().ok())
+                };
+                if let Some(folder) = folder {
                     audio_output::allow_device_choice(&folder);
                 }
             }
@@ -6710,6 +6838,12 @@ pub fn run() {
                 });
             }
             let _ = webview_mgr::init_host_from_main_window(&handle);
+            if shared.is_satellite {
+                let cookies = load_cookie_handoff();
+                if !cookies.is_empty() {
+                    webview_mgr::import_cookies_cdp(&handle, cookies);
+                }
+            }
             if single_instance_enabled {
                 single_instance::start_listener(handle.clone(), shared.clone());
             }
@@ -6970,6 +7104,13 @@ pub fn run() {
                     st.local_sync.stop();
                     if let Some(ref tor) = st.tor_daemon {
                         tor.shutdown();
+                    }
+                    #[cfg(target_os = "windows")]
+                    if st.is_satellite {
+                        let token = format!("s{}", std::process::id());
+                        if let Some(dir) = state::satellite_engine_dir(&token) {
+                            let _ = std::fs::remove_dir_all(dir);
+                        }
                     }
                 }
             }

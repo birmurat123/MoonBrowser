@@ -39,7 +39,7 @@
 
 - **Optional Microsoft SmartScreen (Windows):** SmartScreen reputation checks were always on in earlier versions. They are now off unless you turn them on in `Settings → Privacy & Shields`, because they send the addresses you visit to Microsoft. They never run in Ghost Windows. Windows' own "SmartScreen for Microsoft Edge" setting must also be on.
 - **Working Audio Output Picker (Windows):** Choose a speaker or headset for one tab or for the whole browser. Websites cannot see your device names unless you gave them the microphone.
-- **Sound & Picture in Streams (Windows):** People watching a MoonBrowser window through Discord and similar apps can hear page sound, and the picture keeps moving when other windows cover MoonBrowser. A tab moved into its own window is still silent if you stream only that window.
+- **Sound & Picture in Streams (Windows):** People watching a MoonBrowser window through Discord and similar apps can hear page sound, and the picture keeps moving when other windows cover MoonBrowser. A tab moved into its own window now plays sound from that window's own engine, so a stream of only the detached window can include page audio. Ghost Windows keep their separate Tor profile.
 - **No Gap in Page Protection (Windows):** Pages opened at the moment you change a privacy setting now keep their fingerprinting protection.
 - **Live Download Progress (Windows & Linux):** Active downloads show real progress and finished ones are marked complete. On Windows, the extra built-in downloads popup no longer appears.
 - The Android version number matches the desktop release, with no feature changes. Includes everything from v1.1.33 below.

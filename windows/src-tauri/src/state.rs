@@ -811,6 +811,36 @@ pub fn data_dir() -> PathBuf {
     dir
 }
 
+/// Isolated engine folder for a detached (satellite) window. A unique folder gives that
+/// window its own engine process group, so streaming apps that capture only the detached
+/// window can hear page sound. Ghost Windows keep their own Tor profile and never use this.
+pub fn satellite_engine_dir(token: &str) -> Option<PathBuf> {
+    let safe = sanitize_container_id(token)?;
+    Some(data_dir().join("satellite-engines").join(safe))
+}
+
+/// Cookie handoff files live only under the MoonBrowser data directory.
+pub fn satellite_handoff_dir() -> PathBuf {
+    let dir = data_dir().join("satellite-handoff");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+pub fn is_safe_satellite_handoff_path(path: &str) -> Option<PathBuf> {
+    let t = path.trim();
+    if t.is_empty() || t.contains('\0') || t.starts_with("\\\\") {
+        return None;
+    }
+    let p = PathBuf::from(t);
+    if p.extension().and_then(|e| e.to_str()) != Some("json") {
+        return None;
+    }
+    let base = satellite_handoff_dir();
+    let canon_base = fs::canonicalize(&base).unwrap_or(base);
+    let canon = fs::canonicalize(&p).ok()?;
+    canon.starts_with(&canon_base).then_some(canon)
+}
+
 pub fn state_file_path() -> PathBuf {
     data_dir().join("state.json")
 }
@@ -1102,6 +1132,15 @@ mod middle_click_setting_tests {
 #[cfg(test)]
 mod phase2_state_tests {
     use super::*;
+
+    #[test]
+    fn satellite_engine_dir_rejects_traversal() {
+        assert!(satellite_engine_dir("win-12").is_some());
+        assert!(satellite_engine_dir("../etc").is_none());
+        assert!(satellite_engine_dir("a/b").is_none());
+        let dir = satellite_engine_dir("sat_ok").unwrap();
+        assert!(dir.ends_with("satellite-engines/sat_ok") || dir.ends_with("satellite-engines\\sat_ok"));
+    }
 
     #[test]
     fn sanitizes_container_ids_and_rejects_traversal() {

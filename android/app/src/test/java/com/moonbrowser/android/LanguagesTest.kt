@@ -3,6 +3,7 @@ package com.moonbrowser.android
 import com.moonbrowser.android.model.SupportedLanguages
 import org.junit.Assert.*
 import org.junit.Test
+import java.io.File
 
 class LanguagesTest {
     private val expected = listOf("en", "tr", "es", "ja", "zh", "hi", "de", "fr", "pt", "ru", "ko", "it")
@@ -40,5 +41,25 @@ class LanguagesTest {
         assertEquals("ja", SupportedLanguages.translateTarget("ja"))
         assertEquals("hi", SupportedLanguages.translateTarget("hi"))
         assertEquals("en", SupportedLanguages.translateTarget("x&u=https://evil.example"))
+    }
+
+    @Test
+    fun everyLocaleHasTheSameStringKeysAsEnglish() {
+        val root = File("src/main/res")
+        val english = stringNames(File(root, "values/strings.xml"))
+        assertTrue(english.size >= 160)
+        val locales = listOf(
+            "values-tr", "values-es", "values-ja", "values-zh-rCN", "values-hi",
+            "values-de", "values-fr", "values-pt", "values-ru", "values-ko", "values-it"
+        )
+        for (dir in locales) {
+            val names = stringNames(File(root, "$dir/strings.xml"))
+            assertEquals(dir, english, names)
+        }
+    }
+
+    private fun stringNames(file: File): Set<String> {
+        val text = file.readText()
+        return Regex("""<string name="([^"]+)"""").findAll(text).map { it.groupValues[1] }.toSet()
     }
 }

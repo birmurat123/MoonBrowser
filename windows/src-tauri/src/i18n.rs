@@ -131,6 +131,52 @@ mod tests {
     }
 
     #[test]
+    fn settings_locale_files_include_required_keys_and_share_the_same_set() {
+        const REQUIRED: &[&str] = &[
+            "EasyPrivacy",
+            "Privacy & Malware Filter Lists",
+            "Dims the page around video players on demand; click or press Esc to restore.",
+            "Adds a volume boost pill in the address bar; attaches Web Audio only above 100%.",
+            "Automatically mutes background tabs when switching or playing foreground audio.",
+            "Adds a clean dark article Reader Mode toggle in the address bar.",
+            "Formats raw JSON pages into a dark collapsible tree with Copy JSON.",
+            "Adds a quick address-bar & command-palette action to copy readable page Markdown.",
+            "Turn off for instant transitions with zero animation overhead.",
+            "Fit more tabs on screen with tighter padding.",
+            "Pages are translated on this device first; nothing leaves your computer unless enabled.",
+            "Reopens previous tabs asleep so startup stays instant.",
+            "Stops deceptive popunder windows and unwanted ad redirects.",
+            "Removes video ad overlays and skips ad breaks automatically.",
+            "Blocks known phishing domains, malicious links, and revoked certificates.",
+            "Displays speaker/mute buttons on tabs playing sound.",
+            "Shows a pop-out PiP button when hovering over HTML5 videos.",
+            "Detects login forms to offer autofill from your local encrypted Vault.",
+        ];
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/locales");
+        let mut baseline: Option<std::collections::BTreeSet<String>> = None;
+        for lang in ["tr", "es", "ja", "zh", "hi", "de", "fr", "pt", "ru", "ko", "it"] {
+            let raw = std::fs::read_to_string(root.join(format!("{lang}.js"))).unwrap_or_else(|e| panic!("{lang}: {e}"));
+            let mut keys = std::collections::BTreeSet::new();
+            for line in raw.lines() {
+                let t = line.trim();
+                if let Some(rest) = t.strip_prefix('"') {
+                    if let Some(end) = rest.find("\":") {
+                        keys.insert(rest[..end].replace("\\\"", "\""));
+                    }
+                }
+            }
+            for key in REQUIRED {
+                assert!(keys.iter().any(|k| k == key), "{lang} missing {key}");
+            }
+            if let Some(base) = &baseline {
+                assert_eq!(&keys, base, "{lang} key set differs from tr");
+            } else {
+                baseline = Some(keys);
+            }
+        }
+    }
+
+    #[test]
     fn menu_table_is_complete_and_unique() {
         for (i, (en, row)) in MENU_LABELS.iter().enumerate() {
             assert!(row.iter().all(|s| !s.trim().is_empty()), "{en}");

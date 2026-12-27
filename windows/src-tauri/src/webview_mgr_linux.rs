@@ -2203,6 +2203,10 @@ pub fn import_cookies_cdp(_app: &AppHandle, _cookies: Vec<crate::importer::Impor
     // cookies remain optional (default OFF) and other data types import directly.
 }
 
+pub async fn dump_session_cookies(_app: AppHandle) -> Vec<crate::importer::ImportedCookie> {
+    Vec::new()
+}
+
 
 // Linux keeps its native menus; these are no-ops so shared commands compile.
 #[allow(dead_code)]

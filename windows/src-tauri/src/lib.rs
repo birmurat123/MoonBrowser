@@ -6784,6 +6784,14 @@ pub fn run() {
     };
 
     let tor_for_exit = tor_daemon.clone();
+    let ghost_fail_closed_dir = if is_ghost_window && tor_daemon.is_none() {
+        ghost_profile_dir.clone()
+    } else {
+        None
+    };
+    if !is_ghost_window {
+        let _ = state::cleanup_stale_temp_files();
+    }
 
     install_mods::apply_from_data_dir(&shared);
     // Bounded Tokio runtime: cap worker & blocking threads so high-core CPUs don't spawn 24+ idle OS threads.
@@ -7411,6 +7419,9 @@ pub fn run() {
 
     if let Some(tor) = tor_for_exit {
         tor.shutdown();
+    }
+    if let Some(dir) = ghost_fail_closed_dir {
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 

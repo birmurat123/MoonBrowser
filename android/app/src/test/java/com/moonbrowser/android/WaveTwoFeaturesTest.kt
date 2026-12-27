@@ -344,4 +344,15 @@ class WaveTwoFeaturesTest {
         assertEquals("https://example.com/", copy.url)
         assertTrue(copy.incognito)
     }
+
+    @Test
+    fun systemBackDismissesSecurityWarningsBeforeLeavingThePage() {
+        val src = File("src/main/java/com/moonbrowser/android/ui/BrowserScreen.kt").readText()
+        val back = src.substringAfter("BackHandler(enabled = fullscreenView == null)")
+            .substringBefore("var defaultBannerHiddenSession")
+        assertTrue(back.contains("state.httpsWarning != null"))
+        assertTrue(back.contains("vm.dismissHttpsWarning()"))
+        assertTrue(back.contains("state.safeGuardWarning != null"))
+        assertTrue(back.indexOf("dismissHttpsWarning") < back.indexOf("findBarOpen"))
+    }
 }

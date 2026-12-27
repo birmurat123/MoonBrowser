@@ -70,6 +70,14 @@ test('tab strip rebuild is skipped when the visible tab signature is unchanged',
   assert.match(app, /if \(stripKey !== lastTabStripKey\)/);
 });
 
+test('Escape closes security overlays and palette arrows only move the selection', () => {
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  assert.match(app, /btn-https-back/);
+  assert.match(app, /btn-safeguard-back/);
+  assert.match(app, /function movePaletteSelection\(/);
+  assert.match(app, /movePaletteSelection\(1\)/);
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

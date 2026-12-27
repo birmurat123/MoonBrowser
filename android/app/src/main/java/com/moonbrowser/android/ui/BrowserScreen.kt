@@ -141,6 +141,8 @@ fun BrowserScreen(
 
     BackHandler(enabled = fullscreenView == null) {
         when {
+            state.httpsWarning != null -> vm.dismissHttpsWarning()
+            state.safeGuardWarning != null -> vm.dismissSafeGuardWarning()
             findBarOpen -> {
                 findBarOpen = false
                 findQuery = ""

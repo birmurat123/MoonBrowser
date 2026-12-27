@@ -4623,6 +4623,14 @@ function closeCommandPalette() {
   syncLayoutInsets(true);
 }
 
+function movePaletteSelection(delta) {
+  if (paletteItems.length === 0) return;
+  paletteSelectedIdx = (paletteSelectedIdx + delta + paletteItems.length) % paletteItems.length;
+  const rows = document.querySelectorAll('#palette-results .pal-row');
+  rows.forEach((row, idx) => row.classList.toggle('selected', idx === paletteSelectedIdx));
+  rows[paletteSelectedIdx]?.scrollIntoView({ block: 'nearest' });
+}
+
 function renderPaletteResults(query) {
   const q = (query || '').trim().toLowerCase();
   const items = [];
@@ -5224,16 +5232,10 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
       closeCommandPalette();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (paletteItems.length > 0) {
-        paletteSelectedIdx = (paletteSelectedIdx + 1) % paletteItems.length;
-        renderPaletteResults(palInp.value);
-      }
+      movePaletteSelection(1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (paletteItems.length > 0) {
-        paletteSelectedIdx = (paletteSelectedIdx - 1 + paletteItems.length) % paletteItems.length;
-        renderPaletteResults(palInp.value);
-      }
+      movePaletteSelection(-1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const item = paletteItems[paletteSelectedIdx];
@@ -5398,6 +5400,26 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
       if (document.body.classList.contains('browser-fullscreen')) {
         e.preventDefault();
         invoke('exit_fullscreen');
+        return;
+      }
+      const httpsOverlay = document.getElementById('https-overlay');
+      const safeguardOverlay = document.getElementById('safeguard-overlay');
+      const dangerOverlay = document.getElementById('danger-dl-overlay');
+      const hangOverlay = document.getElementById('tab-hang-overlay');
+      if (httpsOverlay && !httpsOverlay.classList.contains('hidden')) {
+        document.getElementById('btn-https-back')?.click();
+        return;
+      }
+      if (safeguardOverlay && !safeguardOverlay.classList.contains('hidden')) {
+        document.getElementById('btn-safeguard-back')?.click();
+        return;
+      }
+      if (dangerOverlay && !dangerOverlay.classList.contains('hidden')) {
+        document.getElementById('btn-danger-dl-keep-blocked')?.click();
+        return;
+      }
+      if (hangOverlay && !hangOverlay.classList.contains('hidden')) {
+        document.getElementById('btn-tab-hang-wait')?.click();
         return;
       }
       if (pendingUpdatePrompt) closeUpdateModal();

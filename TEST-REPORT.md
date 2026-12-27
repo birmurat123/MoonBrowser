@@ -19,10 +19,10 @@ This section describes the current desktop + Android architecture and the automa
 
 | Check | Details | Result |
 |-------|---------|--------|
-| **Rust tests (Linux)** | `cargo test --locked` in `windows/src-tauri` | **135 PASS / 0 FAIL** *(1 ignored)* |
-| **Frontend i18n tests** | `node --test windows/frontend-tests/i18n.test.mjs` | **5 / 5 PASS** |
+| **Rust tests (Linux)** | `cargo test --locked` in `windows/src-tauri` | **136 PASS / 0 FAIL** *(1 ignored)* |
+| **Frontend i18n tests** | `node --test windows/frontend-tests/i18n.test.mjs` | **6 / 6 PASS** |
 | **JavaScript syntax** | `node --check` on `windows/src/*.js` and all 11 locale files | **PASS** |
-| **Android unit tests** | `./gradlew testDebugUnitTest` | **92 run, 91 passed, 0 failed, 1 skipped** |
+| **Android unit tests** | `./gradlew testDebugUnitTest` | **93 run, 92 passed, 0 failed, 1 skipped** |
 | **Settings translations** | 18 previously missing settings strings present in all 11 locale files; locale key sets match | **PASS** |
 | **Save-path checks** | Screenshot, PDF, PNG, bookmarks, settings, and vault export/import IPC reject relative / unexpected paths; vault files use `.moonvault` | **PASS** (unit tests) |
 

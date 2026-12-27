@@ -832,6 +832,90 @@ pub fn satellite_handoff_dir() -> PathBuf {
     dir
 }
 
+/// Remove leftover atomic-save temp files and stale cookie handoff files.
+/// Safe at startup: no save is in flight yet. Live satellite engine folders are left alone.
+pub fn cleanup_stale_temp_files() -> usize {
+    let mut removed = 0usize;
+    let root = data_dir();
+    removed += remove_tmp_files(&root);
+    removed += remove_tmp_files(&root.join("lists"));
+    let handoff = root.join("satellite-handoff");
+    if let Ok(entries) = fs::read_dir(&handoff) {
+        let cutoff = SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(120))
+            .unwrap_or(UNIX_EPOCH);
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let stale = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map(|t| t < cutoff)
+                .unwrap_or(false);
+            if stale && path.extension().and_then(|e| e.to_str()) == Some("json") && fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    let engines = root.join("satellite-engines");
+    if let Ok(entries) = fs::read_dir(&engines) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(pid) = name.strip_prefix('s').and_then(|s| s.parse::<u32>().ok()) else {
+                continue;
+            };
+            if !pid_is_alive(pid) && fs::remove_dir_all(entry.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
+fn remove_tmp_files(dir: &std::path::Path) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("tmp") && fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn pid_is_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        std::path::Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        unsafe {
+            match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                Ok(handle) => {
+                    let _ = CloseHandle(handle);
+                    true
+                }
+                Err(_) => false,
+            }
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
 pub fn is_safe_satellite_handoff_path(path: &str) -> Option<PathBuf> {
     let t = path.trim();
     if t.is_empty() || t.contains('\0') || t.starts_with("\\\\") {
@@ -1279,5 +1363,19 @@ mod wave5_persist_and_host_tests {
             url::Url::parse("https://[::1]/").ok().and_then(|u| u.host_str().map(|h| h.to_lowercase()))
         );
         assert!(extract_host("not a url").is_none());
+    }
+
+    #[test]
+    fn stale_tmp_files_are_removed_without_touching_real_state() {
+        let dir = std::env::temp_dir().join(format!("mb_tmpclean_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let stale = dir.join("state.json.tmp");
+        let keep = dir.join("state.json");
+        fs::write(&stale, b"partial").unwrap();
+        fs::write(&keep, b"{}").unwrap();
+        assert_eq!(remove_tmp_files(&dir), 1);
+        assert!(!stale.exists());
+        assert!(keep.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -723,4 +723,12 @@ I18N_DICTS.ru = {
   "matches": "совпадений",
   "Tab": "Вкладка",
   "Bookmark": "Закладка",
+  "No history entries.": "Записей истории нет.",
+  "No matching history.": "Подходящей истории нет.",
+  "Clear history?": "Очистить историю?",
+  "No matching bookmarks.": "Подходящих закладок нет.",
+  "Enter a shortcut address": "Введите адрес ярлыка",
+  "Shortcut address is not allowed": "Этот адрес ярлыка недопустим",
+  "Vertical tabs enabled": "Вертикальные вкладки включены",
+  "Horizontal tabs enabled": "Горизонтальные вкладки включены",
 };

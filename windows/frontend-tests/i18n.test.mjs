@@ -144,6 +144,52 @@ test('settings selects stay readable and blocked HTTP back returns to a real pag
   assert.match(app, /navigate', \{ input: 'moon:\/\/newtab' \}/);
 });
 
+test('library open mode, shortcut addresses, and list filters', async () => {
+  const src = fs.readFileSync(path.join(root, 'src/suggest.js'), 'utf8');
+  const ctx = {};
+  ctx.window = ctx;
+  ctx.globalThis = ctx;
+  const vm = await import('node:vm');
+  vm.runInNewContext(src, ctx);
+  assert.equal(ctx.moonOpenMode({ button: 0 }, true), 'here');
+  assert.equal(ctx.moonOpenMode({ button: 1 }, true), 'bg');
+  assert.equal(ctx.moonOpenMode({ button: 0, ctrlKey: true }, true), 'bg');
+  assert.equal(ctx.moonOpenMode({ button: 1 }, false), 'new');
+  assert.equal(ctx.moonShortcutAddressOk(''), false);
+  assert.equal(ctx.moonShortcutAddressOk('javascript:alert(1)'), false);
+  assert.equal(ctx.moonShortcutAddressOk('example.com'), true);
+  const rows = ctx.moonFilterLibrary([
+    { title: 'Moon docs', url: 'https://docs.example/moon', folder: 'Work' },
+    { title: 'News', url: 'https://news.example/', folder: '' },
+    null,
+  ], 'work');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].title, 'Moon docs');
+});
+
+test('history, bookmarks, and new-tab shortcuts support keyboard and background open', () => {
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  const features = fs.readFileSync(path.join(root, 'src/features.js'), 'utf8');
+  assert.match(app, /moonOpenMode/);
+  assert.match(app, /No matching history/);
+  assert.match(app, /Clear history\?/);
+  assert.match(app, /ntpGridKey/);
+  assert.match(app, /moonShortcutAddressOk/);
+  assert.match(features, /moonBindLibraryKeys/);
+  assert.match(features, /moonOpenMode\(e/);
+});
+
+test('wave 11 browsing strings are translated in every locale', () => {
+  const keys = ['No history entries.', 'No matching history.', 'Clear history?', 'No matching bookmarks.', 'Enter a shortcut address', 'Vertical tabs enabled', 'Horizontal tabs enabled'];
+  for (const lang of langs) {
+    const dict = loadDict(lang);
+    for (const key of keys) {
+      assert.ok(dict[key] && dict[key].trim(), `${lang} missing ${key}`);
+      assert.notEqual(dict[key], key, `${lang} left ${key} in English`);
+    }
+  }
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

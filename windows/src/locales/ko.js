@@ -723,4 +723,12 @@ I18N_DICTS.ko = {
   "matches": "개 일치",
   "Tab": "탭",
   "Bookmark": "북마크",
+  "No history entries.": "방문 기록이 없습니다.",
+  "No matching history.": "일치하는 방문 기록이 없습니다.",
+  "Clear history?": "방문 기록을 지울까요?",
+  "No matching bookmarks.": "일치하는 북마크가 없습니다.",
+  "Enter a shortcut address": "바로가기 주소를 입력하세요",
+  "Shortcut address is not allowed": "이 바로가기 주소는 허용되지 않습니다",
+  "Vertical tabs enabled": "세로 탭을 켰습니다",
+  "Horizontal tabs enabled": "가로 탭을 켰습니다",
 };

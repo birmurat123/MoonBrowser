@@ -723,4 +723,12 @@ I18N_DICTS.ja = {
   "matches": "件",
   "Tab": "タブ",
   "Bookmark": "ブックマーク",
+  "No history entries.": "履歴はありません。",
+  "No matching history.": "一致する履歴はありません。",
+  "Clear history?": "履歴を消去しますか？",
+  "No matching bookmarks.": "一致するブックマークはありません。",
+  "Enter a shortcut address": "ショートカットのアドレスを入力してください",
+  "Shortcut address is not allowed": "このショートカットのアドレスは使用できません",
+  "Vertical tabs enabled": "垂直タブを有効にしました",
+  "Horizontal tabs enabled": "水平タブを有効にしました",
 };

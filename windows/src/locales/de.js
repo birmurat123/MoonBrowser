@@ -723,4 +723,12 @@ I18N_DICTS.de = {
   "matches": "Treffer",
   "Tab": "Tab",
   "Bookmark": "Lesezeichen",
+  "No history entries.": "Keine Verlaufseinträge.",
+  "No matching history.": "Kein passender Verlauf.",
+  "Clear history?": "Verlauf löschen?",
+  "No matching bookmarks.": "Keine passenden Lesezeichen.",
+  "Enter a shortcut address": "Geben Sie eine Verknüpfungsadresse ein",
+  "Shortcut address is not allowed": "Diese Verknüpfungsadresse ist nicht erlaubt",
+  "Vertical tabs enabled": "Vertikale Tabs aktiviert",
+  "Horizontal tabs enabled": "Horizontale Tabs aktiviert",
 };

@@ -566,8 +566,8 @@ async function renderBookmarkManager(titleEl, body) {
       </div>` : ''}
     <div class="muted" style="font-size:11px;">${escapeHtml(tr('Drag ⋮⋮ to reorder or drop onto a folder.'))}</div>
     <div id="bm-list" class="bm-list" data-no-i18n>
-      ${list.length === 0 ? `<p class="muted">${escapeHtml(tr('No bookmarks here yet.'))}</p>` : list.map(b => `
-        <div class="bm-row" data-id="${escapeHtml(b.id)}">
+      ${list.length === 0 ? `<p class="muted">${escapeHtml(tr(q ? 'No matching bookmarks.' : 'No bookmarks here yet.'))}</p>` : list.map(b => `
+        <div class="bm-row" data-id="${escapeHtml(b.id)}" data-url="${escapeHtml(b.url)}">
           <span class="bm-handle" title="Drag">⋮⋮</span>
           <span class="bm-letter bm-row-fav" data-fav-url="${escapeHtml(b.url)}"><span class="fav-fallback">${escapeHtml(((b.title || b.url || '?').replace(/^https?:\/\/(www\.)?/i, '').charAt(0) || '?').toUpperCase())}</span></span>
           <div class="bm-row-main" data-act="open">
@@ -662,7 +662,7 @@ async function renderBookmarkManager(titleEl, body) {
     if (!b) return;
     const a = e.target.closest('[data-act]');
     const what = a ? a.dataset.act : '';
-    if (what === 'open') bmOpen(b, 'here');
+    if (what === 'open') bmOpen(b, typeof moonOpenMode === 'function' ? moonOpenMode(e, typeof moonMiddleBackground === 'function' ? moonMiddleBackground() : true) : 'here');
     else if (what === 'edit') { bmMgr.editing = b.id; renderPanel(); }
     else if (what === 'del') applyList(await invoke('delete_bookmark', { id: b.id }));
   });
@@ -670,7 +670,17 @@ async function renderBookmarkManager(titleEl, body) {
     const row = e.target.closest('.bm-row');
     if (e.button !== 1 || !row) return;
     const b = bms.find(x => x.id === row.dataset.id);
-    if (b) { e.preventDefault(); bmOpen(b, 'bg'); }
+    if (b) { e.preventDefault(); bmOpen(b, moonOpenMode(e, typeof moonMiddleBackground === 'function' ? moonMiddleBackground() : true)); }
+  });
+  if (typeof moonBindLibraryKeys === 'function') moonBindLibraryKeys(listEl, '.bm-row');
+  const bmSearchKeys = body.querySelector('#bm-search');
+  if (bmSearchKeys) bmSearchKeys.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowDown') return;
+    const first = listEl.querySelector('.bm-row');
+    if (!first) return;
+    e.preventDefault();
+    first.focus();
+    first.classList.add('selected');
   });
 
   // Pointer-driven drag (HTML5 drag & drop is taken by the native window): reorder or drop into a folder

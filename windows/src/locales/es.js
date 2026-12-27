@@ -723,4 +723,12 @@ I18N_DICTS.es = {
   "matches": "coincidencias",
   "Tab": "Pestaña",
   "Bookmark": "Marcador",
+  "No history entries.": "No hay entradas de historial.",
+  "No matching history.": "No hay historial coincidente.",
+  "Clear history?": "¿Borrar el historial?",
+  "No matching bookmarks.": "No hay marcadores coincidentes.",
+  "Enter a shortcut address": "Introduce una dirección de acceso directo",
+  "Shortcut address is not allowed": "Esa dirección de acceso directo no está permitida",
+  "Vertical tabs enabled": "Pestañas verticales activadas",
+  "Horizontal tabs enabled": "Pestañas horizontales activadas",
 };

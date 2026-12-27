@@ -174,4 +174,18 @@
     <string name="download_retry">Reintentar</string>
     <string name="download_retrying">Reintentando %1$s</string>
     <string name="download_retry_failed">No se pudo reintentar esta descarga.</string>
+    <string name="bookmarks_title">Marcadores</string>
+    <string name="bookmarks_empty">Aún no hay marcadores.</string>
+    <string name="bookmarks_search">Buscar marcadores...</string>
+    <string name="bookmarks_no_match">No hay marcadores coincidentes.</string>
+    <string name="history_title">Historial</string>
+    <string name="history_empty">No hay entradas de historial.</string>
+    <string name="history_search">Buscar en el historial...</string>
+    <string name="history_no_match">No hay historial coincidente.</string>
+    <string name="history_clear">Borrar todo</string>
+    <string name="history_clear_confirm">¿Borrar el historial?</string>
+    <string name="open_in_new_tab">Abrir en una pestaña nueva</string>
+    <string name="tabs_no_match">No hay pestañas coincidentes.</string>
+    <string name="downloads_count">Descargas (%1$d)</string>
+    <string name="bookmark_delete">Eliminar</string>
 </resources>

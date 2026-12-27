@@ -857,9 +857,9 @@ body.high-contrast #omnibox-wrap:focus-within {
   font-size: 12px;
   color: var(--text);
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: center;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
 }
 .sd-del {
   position: absolute;
@@ -1082,6 +1082,17 @@ body.high-contrast #omnibox-wrap:focus-within {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+.list-item:focus, .list-item.selected, .bm-row:focus, .bm-row.selected, .sd-tile:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+#hist-list .list-item-sub {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: anywhere;
 }
 .list-item-title {
   font-weight: 600;

@@ -723,4 +723,12 @@ I18N_DICTS.hi = {
   "matches": "मिलान",
   "Tab": "टैब",
   "Bookmark": "बुकमार्क",
+  "No history entries.": "कोई इतिहास प्रविष्टि नहीं।",
+  "No matching history.": "कोई मेल खाता इतिहास नहीं।",
+  "Clear history?": "इतिहास साफ़ करें?",
+  "No matching bookmarks.": "कोई मेल खाता बुकमार्क नहीं।",
+  "Enter a shortcut address": "शॉर्टकट पता दर्ज करें",
+  "Shortcut address is not allowed": "यह शॉर्टकट पता अनुमत नहीं है",
+  "Vertical tabs enabled": "लंबवत टैब चालू",
+  "Horizontal tabs enabled": "क्षैतिज टैब चालू",
 };

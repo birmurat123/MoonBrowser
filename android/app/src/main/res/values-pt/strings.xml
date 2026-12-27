@@ -174,4 +174,18 @@
     <string name="download_retry">Tentar novamente</string>
     <string name="download_retrying">Tentando novamente %1$s</string>
     <string name="download_retry_failed">Não foi possível tentar este download novamente.</string>
+    <string name="bookmarks_title">Favoritos</string>
+    <string name="bookmarks_empty">Ainda não há favoritos.</string>
+    <string name="bookmarks_search">Pesquisar favoritos...</string>
+    <string name="bookmarks_no_match">Nenhum favorito correspondente.</string>
+    <string name="history_title">Histórico</string>
+    <string name="history_empty">Nenhuma entrada no histórico.</string>
+    <string name="history_search">Pesquisar no histórico...</string>
+    <string name="history_no_match">Nenhum histórico correspondente.</string>
+    <string name="history_clear">Limpar tudo</string>
+    <string name="history_clear_confirm">Limpar o histórico?</string>
+    <string name="open_in_new_tab">Abrir em nova guia</string>
+    <string name="tabs_no_match">Nenhuma guia correspondente.</string>
+    <string name="downloads_count">Downloads (%1$d)</string>
+    <string name="bookmark_delete">Excluir</string>
 </resources>

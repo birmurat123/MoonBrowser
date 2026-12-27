@@ -174,4 +174,18 @@
     <string name="download_retry">Riprova</string>
     <string name="download_retrying">Nuovo tentativo di %1$s</string>
     <string name="download_retry_failed">Impossibile riprovare questo download.</string>
+    <string name="bookmarks_title">Segnalibri</string>
+    <string name="bookmarks_empty">Nessun segnalibro salvato.</string>
+    <string name="bookmarks_search">Cerca segnalibri...</string>
+    <string name="bookmarks_no_match">Nessun segnalibro corrispondente.</string>
+    <string name="history_title">Cronologia</string>
+    <string name="history_empty">Nessuna voce nella cronologia.</string>
+    <string name="history_search">Cerca nella cronologia...</string>
+    <string name="history_no_match">Nessuna cronologia corrispondente.</string>
+    <string name="history_clear">Cancella tutto</string>
+    <string name="history_clear_confirm">Cancellare la cronologia?</string>
+    <string name="open_in_new_tab">Apri in una nuova scheda</string>
+    <string name="tabs_no_match">Nessuna scheda corrispondente.</string>
+    <string name="downloads_count">Download (%1$d)</string>
+    <string name="bookmark_delete">Elimina</string>
 </resources>

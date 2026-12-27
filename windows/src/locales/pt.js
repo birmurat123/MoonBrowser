@@ -723,4 +723,12 @@ I18N_DICTS.pt = {
   "matches": "correspondências",
   "Tab": "Guia",
   "Bookmark": "Favorito",
+  "No history entries.": "Nenhuma entrada no histórico.",
+  "No matching history.": "Nenhum histórico correspondente.",
+  "Clear history?": "Limpar o histórico?",
+  "No matching bookmarks.": "Nenhum favorito correspondente.",
+  "Enter a shortcut address": "Digite um endereço de atalho",
+  "Shortcut address is not allowed": "Esse endereço de atalho não é permitido",
+  "Vertical tabs enabled": "Guias verticais ativadas",
+  "Horizontal tabs enabled": "Guias horizontais ativadas",
 };

@@ -723,4 +723,12 @@ I18N_DICTS.zh = {
   "matches": "个匹配",
   "Tab": "标签页",
   "Bookmark": "书签",
+  "No history entries.": "没有历史记录。",
+  "No matching history.": "没有匹配的历史记录。",
+  "Clear history?": "要清除历史记录吗？",
+  "No matching bookmarks.": "没有匹配的书签。",
+  "Enter a shortcut address": "请输入快捷方式地址",
+  "Shortcut address is not allowed": "不允许使用该快捷方式地址",
+  "Vertical tabs enabled": "已启用垂直标签页",
+  "Horizontal tabs enabled": "已启用水平标签页",
 };

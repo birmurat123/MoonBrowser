@@ -174,4 +174,18 @@
     <string name="download_retry">重试</string>
     <string name="download_retrying">正在重试 %1$s</string>
     <string name="download_retry_failed">无法重试此下载。</string>
+    <string name="bookmarks_title">书签</string>
+    <string name="bookmarks_empty">还没有书签。</string>
+    <string name="bookmarks_search">搜索书签...</string>
+    <string name="bookmarks_no_match">没有匹配的书签。</string>
+    <string name="history_title">历史记录</string>
+    <string name="history_empty">没有历史记录。</string>
+    <string name="history_search">搜索历史记录...</string>
+    <string name="history_no_match">没有匹配的历史记录。</string>
+    <string name="history_clear">全部清除</string>
+    <string name="history_clear_confirm">要清除历史记录吗？</string>
+    <string name="open_in_new_tab">在新标签页中打开</string>
+    <string name="tabs_no_match">没有匹配的标签页。</string>
+    <string name="downloads_count">下载 (%1$d)</string>
+    <string name="bookmark_delete">删除</string>
 </resources>

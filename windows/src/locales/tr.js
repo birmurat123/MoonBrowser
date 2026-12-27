@@ -723,4 +723,12 @@ I18N_DICTS.tr = {
   "matches": "eşleşme",
   "Tab": "Sekme",
   "Bookmark": "Yer imi",
+  "No history entries.": "Geçmiş kaydı yok.",
+  "No matching history.": "Eşleşen geçmiş yok.",
+  "Clear history?": "Geçmiş temizlensin mi?",
+  "No matching bookmarks.": "Eşleşen yer imi yok.",
+  "Enter a shortcut address": "Bir kısayol adresi girin",
+  "Shortcut address is not allowed": "Bu kısayol adresine izin verilmiyor",
+  "Vertical tabs enabled": "Dikey sekmeler açıldı",
+  "Horizontal tabs enabled": "Yatay sekmeler açıldı",
 };

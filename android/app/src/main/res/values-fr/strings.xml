@@ -174,4 +174,18 @@
     <string name="download_retry">Réessayer</string>
     <string name="download_retrying">Nouvelle tentative de %1$s</string>
     <string name="download_retry_failed">Impossible de réessayer ce téléchargement.</string>
+    <string name="bookmarks_title">Favoris</string>
+    <string name="bookmarks_empty">Aucun favori pour le moment.</string>
+    <string name="bookmarks_search">Rechercher des favoris...</string>
+    <string name="bookmarks_no_match">Aucun favori correspondant.</string>
+    <string name="history_title">Historique</string>
+    <string name="history_empty">Aucune entrée d’historique.</string>
+    <string name="history_search">Rechercher dans l’historique...</string>
+    <string name="history_no_match">Aucun historique correspondant.</string>
+    <string name="history_clear">Tout effacer</string>
+    <string name="history_clear_confirm">Effacer l’historique ?</string>
+    <string name="open_in_new_tab">Ouvrir dans un nouvel onglet</string>
+    <string name="tabs_no_match">Aucun onglet correspondant.</string>
+    <string name="downloads_count">Téléchargements (%1$d)</string>
+    <string name="bookmark_delete">Supprimer</string>
 </resources>

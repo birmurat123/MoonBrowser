@@ -723,4 +723,12 @@ I18N_DICTS.it = {
   "matches": "corrispondenze",
   "Tab": "Scheda",
   "Bookmark": "Segnalibro",
+  "No history entries.": "Nessuna voce nella cronologia.",
+  "No matching history.": "Nessuna cronologia corrispondente.",
+  "Clear history?": "Cancellare la cronologia?",
+  "No matching bookmarks.": "Nessun segnalibro corrispondente.",
+  "Enter a shortcut address": "Inserisci un indirizzo di scorciatoia",
+  "Shortcut address is not allowed": "Questo indirizzo di scorciatoia non è consentito",
+  "Vertical tabs enabled": "Schede verticali attivate",
+  "Horizontal tabs enabled": "Schede orizzontali attivate",
 };

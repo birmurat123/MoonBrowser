@@ -174,4 +174,18 @@
     <string name="download_retry">다시 시도</string>
     <string name="download_retrying">%1$s 다시 시도 중</string>
     <string name="download_retry_failed">이 다운로드를 다시 시도하지 못했습니다.</string>
+    <string name="bookmarks_title">북마크</string>
+    <string name="bookmarks_empty">저장된 북마크가 없습니다.</string>
+    <string name="bookmarks_search">북마크 검색...</string>
+    <string name="bookmarks_no_match">일치하는 북마크가 없습니다.</string>
+    <string name="history_title">방문 기록</string>
+    <string name="history_empty">방문 기록이 없습니다.</string>
+    <string name="history_search">방문 기록 검색...</string>
+    <string name="history_no_match">일치하는 방문 기록이 없습니다.</string>
+    <string name="history_clear">모두 지우기</string>
+    <string name="history_clear_confirm">방문 기록을 지울까요?</string>
+    <string name="open_in_new_tab">새 탭에서 열기</string>
+    <string name="tabs_no_match">일치하는 탭이 없습니다.</string>
+    <string name="downloads_count">다운로드 (%1$d)</string>
+    <string name="bookmark_delete">삭제</string>
 </resources>

@@ -134,4 +134,15 @@ object TabOrganizer {
         }
         return rows
     }
+
+    fun libraryMatches(title: String?, url: String?, folder: String?, query: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return true
+        return (title ?: "").contains(q, true) ||
+            (url ?: "").contains(q, true) ||
+            (folder ?: "").contains(q, true)
+    }
+
+    fun filterLibrary(rows: List<Triple<String, String, String>>, query: String): List<String> =
+        rows.filter { libraryMatches(it.first, it.second, it.third, query) }.map { it.second }
 }

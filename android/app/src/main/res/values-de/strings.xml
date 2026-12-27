@@ -174,4 +174,18 @@
     <string name="download_retry">Erneut versuchen</string>
     <string name="download_retrying">%1$s wird erneut versucht</string>
     <string name="download_retry_failed">Dieser Download konnte nicht erneut gestartet werden.</string>
+    <string name="bookmarks_title">Lesezeichen</string>
+    <string name="bookmarks_empty">Noch keine Lesezeichen.</string>
+    <string name="bookmarks_search">Lesezeichen suchen...</string>
+    <string name="bookmarks_no_match">Keine passenden Lesezeichen.</string>
+    <string name="history_title">Verlauf</string>
+    <string name="history_empty">Keine Verlaufseinträge.</string>
+    <string name="history_search">Verlauf durchsuchen...</string>
+    <string name="history_no_match">Kein passender Verlauf.</string>
+    <string name="history_clear">Alles löschen</string>
+    <string name="history_clear_confirm">Verlauf löschen?</string>
+    <string name="open_in_new_tab">In neuem Tab öffnen</string>
+    <string name="tabs_no_match">Keine passenden Tabs.</string>
+    <string name="downloads_count">Downloads (%1$d)</string>
+    <string name="bookmark_delete">Löschen</string>
 </resources>

@@ -723,4 +723,12 @@ I18N_DICTS.fr = {
   "matches": "résultats",
   "Tab": "Onglet",
   "Bookmark": "Favori",
+  "No history entries.": "Aucune entrée d’historique.",
+  "No matching history.": "Aucun historique correspondant.",
+  "Clear history?": "Effacer l’historique ?",
+  "No matching bookmarks.": "Aucun favori correspondant.",
+  "Enter a shortcut address": "Saisissez une adresse de raccourci",
+  "Shortcut address is not allowed": "Cette adresse de raccourci n’est pas autorisée",
+  "Vertical tabs enabled": "Onglets verticaux activés",
+  "Horizontal tabs enabled": "Onglets horizontaux activés",
 };

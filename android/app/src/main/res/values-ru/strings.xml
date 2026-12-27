@@ -174,4 +174,18 @@
     <string name="download_retry">Повторить</string>
     <string name="download_retrying">Повторная загрузка %1$s</string>
     <string name="download_retry_failed">Не удалось повторить эту загрузку.</string>
+    <string name="bookmarks_title">Закладки</string>
+    <string name="bookmarks_empty">Закладок пока нет.</string>
+    <string name="bookmarks_search">Поиск закладок...</string>
+    <string name="bookmarks_no_match">Подходящих закладок нет.</string>
+    <string name="history_title">История</string>
+    <string name="history_empty">Записей истории нет.</string>
+    <string name="history_search">Поиск по истории...</string>
+    <string name="history_no_match">Подходящей истории нет.</string>
+    <string name="history_clear">Очистить всё</string>
+    <string name="history_clear_confirm">Очистить историю?</string>
+    <string name="open_in_new_tab">Открыть в новой вкладке</string>
+    <string name="tabs_no_match">Подходящих вкладок нет.</string>
+    <string name="downloads_count">Загрузки (%1$d)</string>
+    <string name="bookmark_delete">Удалить</string>
 </resources>

@@ -52,6 +52,40 @@
     return hits.slice(0, limit);
   }
 
+  function moonOpenMode(ev, middleOpensBackground) {
+    const wantsNew = Boolean(ev && (ev.button === 1 || ev.ctrlKey || ev.metaKey));
+    if (!wantsNew) return 'here';
+    return middleOpensBackground === false ? 'new' : 'bg';
+  }
+
+  function moonShortcutAddressOk(raw) {
+    const s = String(raw || '').trim();
+    if (!s || s.length > 2048) return false;
+    if (/[\u0000-\u001f\u007f]/.test(s)) return false;
+    if (/^(javascript|data|file|vbscript|blob):/i.test(s)) return false;
+    return true;
+  }
+
+  function moonFilterLibrary(items, query) {
+    const q = String(query || '').trim().toLowerCase();
+    const out = [];
+    for (const item of items || []) {
+      if (!item) continue;
+      if (!q) {
+        out.push(item);
+        continue;
+      }
+      const title = String(item.title || '').toLowerCase();
+      const url = String(item.url || '').toLowerCase();
+      const folder = String(item.folder || '').toLowerCase();
+      if (title.includes(q) || url.includes(q) || folder.includes(q)) out.push(item);
+    }
+    return out;
+  }
+
   root.moonMatchScore = moonMatchScore;
   root.moonRankOmnibox = moonRankOmnibox;
+  root.moonOpenMode = moonOpenMode;
+  root.moonShortcutAddressOk = moonShortcutAddressOk;
+  root.moonFilterLibrary = moonFilterLibrary;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -24,6 +24,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -987,6 +989,7 @@ fun BrowserScreen(
                 ActiveSheet.BOOKMARKS -> BookmarksSheet(
                     state = state,
                     onOpen = { vm.navigate(it); activeSheet = ActiveSheet.NONE },
+                    onOpenNewTab = { vm.createTab(url = it); activeSheet = ActiveSheet.NONE },
                     onDelete = { vm.deleteBookmark(it) },
                     onOpenHistory = { activeSheet = ActiveSheet.HISTORY },
                     onOpenDownloads = { activeSheet = ActiveSheet.DOWNLOADS }
@@ -994,6 +997,7 @@ fun BrowserScreen(
                 ActiveSheet.HISTORY -> HistorySheet(
                     state = state,
                     onOpen = { vm.navigate(it); activeSheet = ActiveSheet.NONE },
+                    onOpenNewTab = { vm.createTab(url = it); activeSheet = ActiveSheet.NONE },
                     onClear = { vm.clearHistory() }
                 )
                 ActiveSheet.DOWNLOADS -> DownloadsSheet(
@@ -1868,6 +1872,10 @@ private fun TabsSheet(
             }
         }
         Spacer(Modifier.height(10.dp))
+        if (filtered.isEmpty() && search.isNotBlank()) {
+            Text(stringResource(R.string.tabs_no_match), color = MoonMuted, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+        }
         if (state.settings.tabGroupsEnabled && organizer != null) {
             OrganizedTabList(
                 state = state,
@@ -1956,38 +1964,55 @@ private fun TabsSheet(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun BookmarksSheet(
     state: BrowserUiState,
     onOpen: (String) -> Unit,
+    onOpenNewTab: (String) -> Unit,
     onDelete: (String) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    var query by remember { mutableStateOf("") }
+    val filtered = state.bookmarks.filter { TabOrganizer.libraryMatches(it.title, it.url, null, query) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Bookmarks", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(stringResource(R.string.bookmarks_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Row {
-                TextButton(onClick = onOpenHistory) { Text("History") }
-                TextButton(onClick = onOpenDownloads) { Text("Downloads (${state.downloads.size})") }
+                TextButton(onClick = onOpenHistory) { Text(stringResource(R.string.history_title)) }
+                TextButton(onClick = onOpenDownloads) { Text(stringResource(R.string.downloads_count, state.downloads.size)) }
             }
         }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(stringResource(R.string.bookmarks_search)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(8.dp))
         if (state.bookmarks.isEmpty()) {
-            Text("No bookmarks saved yet.", color = MoonMuted)
+            Text(stringResource(R.string.bookmarks_empty), color = MoonMuted)
+        } else if (filtered.isEmpty()) {
+            Text(stringResource(R.string.bookmarks_no_match), color = MoonMuted)
         } else {
             LazyColumn(modifier = Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.bookmarks, key = { it.id }) { bm ->
+                items(filtered, key = { it.id }) { bm ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(cs.surfaceVariant)
-                            .clickable { onOpen(bm.url) }
+                            .combinedClickable(
+                                onClick = { onOpen(bm.url) },
+                                onLongClick = { onOpenNewTab(bm.url) },
+                                onLongClickLabel = stringResource(R.string.open_in_new_tab)
+                            )
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1996,7 +2021,7 @@ private fun BookmarksSheet(
                             Text(bm.url, color = MoonMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { onDelete(bm.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MoonDanger)
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.bookmark_delete), tint = MoonDanger)
                         }
                     }
                 }
@@ -2006,26 +2031,53 @@ private fun BookmarksSheet(
 }
 
 @Composable
-private fun HistorySheet(state: BrowserUiState, onOpen: (String) -> Unit, onClear: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun HistorySheet(
+    state: BrowserUiState,
+    onOpen: (String) -> Unit,
+    onOpenNewTab: (String) -> Unit,
+    onClear: () -> Unit
+) {
     val cs = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
-    val filtered = state.history.filter {
-        query.isBlank() || it.title.contains(query, true) || it.url.contains(query, true)
-    }
+    var clearArmed by remember { mutableStateOf(false) }
+    val filtered = state.history.filter { TabOrganizer.libraryMatches(it.title, it.url, null, query) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("History", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            TextButton(onClick = onClear) { Text("Clear All", color = MoonDanger) }
+            Text(stringResource(R.string.history_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            TextButton(onClick = {
+                if (!clearArmed) clearArmed = true
+                else {
+                    clearArmed = false
+                    onClear()
+                }
+            }) {
+                Text(
+                    stringResource(if (clearArmed) R.string.history_clear_confirm else R.string.history_clear),
+                    color = MoonDanger
+                )
+            }
         }
-        OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("Search history...") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text(stringResource(R.string.history_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        if (filtered.isEmpty()) {
-            Text("No history entries.", color = MoonMuted)
+        if (state.history.isEmpty()) {
+            Text(stringResource(R.string.history_empty), color = MoonMuted)
+        } else if (filtered.isEmpty()) {
+            Text(stringResource(R.string.history_no_match), color = MoonMuted)
         } else {
             LazyColumn(modifier = Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filtered.take(100), key = { it.id }) { item ->
                     Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(cs.surfaceVariant).clickable { onOpen(item.url) }.padding(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(cs.surfaceVariant)
+                            .combinedClickable(
+                                onClick = { onOpen(item.url) },
+                                onLongClick = { onOpenNewTab(item.url) },
+                                onLongClickLabel = stringResource(R.string.open_in_new_tab)
+                            )
+                            .padding(10.dp)
                     ) {
                         Text(item.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(item.url, color = MoonMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

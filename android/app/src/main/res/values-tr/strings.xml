@@ -174,4 +174,18 @@
     <string name="download_retry">Yeniden dene</string>
     <string name="download_retrying">%1$s yeniden deneniyor</string>
     <string name="download_retry_failed">Bu indirme yeniden denenemedi.</string>
+    <string name="bookmarks_title">Yer imleri</string>
+    <string name="bookmarks_empty">Henüz yer imi yok.</string>
+    <string name="bookmarks_search">Yer imlerinde ara...</string>
+    <string name="bookmarks_no_match">Eşleşen yer imi yok.</string>
+    <string name="history_title">Geçmiş</string>
+    <string name="history_empty">Geçmiş kaydı yok.</string>
+    <string name="history_search">Geçmişte ara...</string>
+    <string name="history_no_match">Eşleşen geçmiş yok.</string>
+    <string name="history_clear">Tümünü temizle</string>
+    <string name="history_clear_confirm">Geçmiş temizlensin mi?</string>
+    <string name="open_in_new_tab">Yeni sekmede aç</string>
+    <string name="tabs_no_match">Eşleşen sekme yok.</string>
+    <string name="downloads_count">İndirmeler (%1$d)</string>
+    <string name="bookmark_delete">Sil</string>
 </resources>

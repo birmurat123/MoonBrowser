@@ -64,6 +64,12 @@ test('vault export accepts the .moonvault extension used by the save dialog', ()
   assert.match(rust, /"json", "vault", "moonvault"/);
 });
 
+test('tab strip rebuild is skipped when the visible tab signature is unchanged', () => {
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  assert.match(app, /function tabStripKey\(/);
+  assert.match(app, /if \(stripKey !== lastTabStripKey\)/);
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

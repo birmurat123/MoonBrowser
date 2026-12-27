@@ -246,7 +246,7 @@ fn register_webview2_download(
     HOST.with(|h| {
         h.borrow_mut().downloads.insert(dl_id.clone(), op.clone());
     });
-    DOWNLOADS_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
+    note_download_started();
 
     let item = DownloadItem {
         id: dl_id.clone(),
@@ -350,10 +350,23 @@ fn register_webview2_download(
 
 /// How often active downloads are re-read from their WebView2 operation.
 const DOWNLOAD_POLL_MS: u64 = 500;
-/// Idle wait when no download is running, so the poller does not hop to the UI thread.
-const DOWNLOAD_IDLE_MS: u64 = 2000;
 
 static DOWNLOADS_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DOWNLOAD_PARK: (std::sync::Mutex<()>, std::sync::Condvar) =
+    (std::sync::Mutex::new(()), std::sync::Condvar::new());
+
+fn note_download_started() {
+    let _guard = DOWNLOAD_PARK.0.lock().unwrap_or_else(|e| e.into_inner());
+    DOWNLOADS_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
+    DOWNLOAD_PARK.1.notify_one();
+}
+
+fn park_download_poller_while_idle() {
+    let mut guard = DOWNLOAD_PARK.0.lock().unwrap_or_else(|e| e.into_inner());
+    while crate::download_poll_wait_ms(DOWNLOADS_ACTIVE.load(std::sync::atomic::Ordering::SeqCst)).is_none() {
+        guard = DOWNLOAD_PARK.1.wait(guard).unwrap_or_else(|e| e.into_inner());
+    }
+}
 
 /// Starts (once per process) a UI-thread timer that syncs active download progress and state.
 fn start_download_progress_poller(app: &AppHandle, state: &Arc<SharedState>) {
@@ -365,13 +378,12 @@ fn start_download_progress_poller(app: &AppHandle, state: &Arc<SharedState>) {
     let app = app.clone();
     let state = state.clone();
     std::thread::spawn(move || loop {
-        let wait = if DOWNLOADS_ACTIVE.load(Ordering::SeqCst) {
-            DOWNLOAD_POLL_MS
-        } else {
-            DOWNLOAD_IDLE_MS
-        };
-        std::thread::sleep(std::time::Duration::from_millis(wait));
-        if !DOWNLOADS_ACTIVE.load(Ordering::SeqCst) {
+        if crate::download_poll_wait_ms(DOWNLOADS_ACTIVE.load(Ordering::SeqCst)).is_none() {
+            park_download_poller_while_idle();
+            continue;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(DOWNLOAD_POLL_MS));
+        if crate::download_poll_wait_ms(DOWNLOADS_ACTIVE.load(Ordering::SeqCst)).is_none() {
             continue;
         }
         let app_cb = app.clone();

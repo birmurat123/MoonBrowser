@@ -258,4 +258,19 @@ class WaveThreeFeaturesTest {
         assertTrue(dev.consoleLogs("t1").isEmpty())
         assertTrue(dev.networkLogs("t1").isEmpty())
     }
+
+    @Test
+    fun autoSleepKeepsActivePinnedAndFreshTabsAwake() {
+        val cutoff = 1_000L
+        val stale = com.moonbrowser.android.model.TabState(id = "bg", url = "https://example.com", lastActiveMs = 500L)
+        val pinned = stale.copy(id = "pin", pinned = true)
+        val active = stale.copy(id = "active")
+        val fresh = stale.copy(id = "fresh", lastActiveMs = 2_000L)
+        val home = stale.copy(id = "home", url = "moon://newtab")
+        assertTrue(com.moonbrowser.android.web.TabSleepPolicy.shouldAutoSleep(stale, "active", cutoff))
+        assertFalse(com.moonbrowser.android.web.TabSleepPolicy.shouldAutoSleep(pinned, "active", cutoff))
+        assertFalse(com.moonbrowser.android.web.TabSleepPolicy.shouldAutoSleep(active, "active", cutoff))
+        assertFalse(com.moonbrowser.android.web.TabSleepPolicy.shouldAutoSleep(fresh, "active", cutoff))
+        assertFalse(com.moonbrowser.android.web.TabSleepPolicy.shouldAutoSleep(home, "active", cutoff))
+    }
 }

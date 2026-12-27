@@ -754,6 +754,15 @@ pub struct BrowserSnapshot {
     pub platform: String,
 }
 
+/// `None` means the Windows download poller should park until a download starts.
+pub fn download_poll_wait_ms(downloads_active: bool) -> Option<u64> {
+    if downloads_active {
+        Some(500)
+    } else {
+        None
+    }
+}
+
 fn build_snapshot(state: &SharedState) -> BrowserSnapshot {
     static SNAPSHOT_SEQ: AtomicU64 = AtomicU64::new(1);
     let seq = SNAPSHOT_SEQ.fetch_add(1, Ordering::SeqCst);
@@ -7029,12 +7038,9 @@ pub fn run() {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                     tick = tick.wrapping_add(1);
-                    #[cfg(target_os = "windows")]
-                    if tick % 3 == 0 && !st_sleep.has_any_active_transfer() {
-                        let _ = tauri::async_runtime::spawn_blocking(|| {
-                            let _ = sys_monitor::trim_process_tree_working_set();
-                        });
-                    }
+                    // Do not EmptyWorkingSet on a timer while the user is browsing. That lowers the
+                    // displayed working set, then forces page faults on the next interaction.
+                    // Trims still run after startup, tab suspend/close, and window minimize.
                     {
                         let awake_tabs = st_sleep.tabs.lock().unwrap().iter().filter(|t| !t.sleeping).count();
                         if awake_tabs > 1 {
@@ -7895,6 +7901,17 @@ mod win_lifecycle {
                 .await;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod download_idle_tests {
+    use super::download_poll_wait_ms;
+
+    #[test]
+    fn download_poller_parks_while_idle_and_polls_while_active() {
+        assert_eq!(download_poll_wait_ms(false), None);
+        assert_eq!(download_poll_wait_ms(true), Some(500));
     }
 }
 

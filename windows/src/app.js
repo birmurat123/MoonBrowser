@@ -631,6 +631,29 @@ function updateStripFade(strip) {
   }
 }
 
+let lastTabStripKey = '';
+
+function tabStripKey() {
+  if (!snapshot) return '';
+  const groups = (snapshot.tab_groups || []).map(g => `${g.id}:${g.name}:${g.color}:${g.collapsed ? 1 : 0}`).join(',');
+  const tabs = (snapshot.tabs || []).map(t => [
+    t.id, t.title || '', t.url || '', t.loading ? 1 : 0, t.sleeping ? 1 : 0, t.pinned ? 1 : 0,
+    t.muted ? 1 : 0, t.playing_audio ? 1 : 0, t.group_id || '', t.container_id || '',
+    t.incognito ? 1 : 0, t.workspace_id || '', t.blocked_count || 0
+  ].join('\t')).join('\n');
+  return [
+    snapshot.active_tab_id || '',
+    snapshot.secondary_tab_id || '',
+    snapshot.active_workspace_id || '',
+    snapshot.settings && snapshot.settings.vertical_tabs ? 1 : 0,
+    snapshot.settings && snapshot.settings.ui_language || '',
+    snapshot.settings && snapshot.settings.show_tab_audio_indicators === false ? 0 : 1,
+    snapshot.is_ghost_window ? 1 : 0,
+    groups,
+    tabs
+  ].join('|');
+}
+
 function renderTabsInto(container, isVertical) {
   const scrollPos = isVertical ? container.scrollTop : container.scrollLeft;
   container.innerHTML = '';
@@ -712,9 +735,13 @@ function renderChrome() {
 
   const tab = activeTab();
   if (!tabDragActive) {
-    renderTabsInto(document.getElementById('tabs-list'), false);
-    if (snapshot.settings.vertical_tabs) {
-      renderTabsInto(document.getElementById('vrail-tabs'), true);
+    const stripKey = tabStripKey();
+    if (stripKey !== lastTabStripKey) {
+      lastTabStripKey = stripKey;
+      renderTabsInto(document.getElementById('tabs-list'), false);
+      if (snapshot.settings.vertical_tabs) {
+        renderTabsInto(document.getElementById('vrail-tabs'), true);
+      }
     }
   }
 

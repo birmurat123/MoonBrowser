@@ -36,6 +36,7 @@ import com.moonbrowser.android.storage.UpdateChecker
 import com.moonbrowser.android.vault.VaultManager
 import com.moonbrowser.android.media.BackgroundPlaybackService
 import com.moonbrowser.android.web.BackgroundPlayback
+import com.moonbrowser.android.web.TabSleepPolicy
 import com.moonbrowser.android.web.TabWebViewPool
 import com.moonbrowser.android.web.UserscriptManager
 import com.moonbrowser.android.web.ConsoleLogEntry
@@ -250,7 +251,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 val cutoff = System.currentTimeMillis() - (timeoutMin * 60_000L)
                 val activeId = _uiState.value.activeTabId
                 val toSleep = _uiState.value.tabs.filter {
-                    !it.sleeping && it.id != activeId && it.url != "moon://newtab" && it.lastActiveMs <= cutoff
+                    TabSleepPolicy.shouldAutoSleep(it, activeId, cutoff)
                 }
                 if (toSleep.isNotEmpty()) {
                     toSleep.forEach { webPool.sleepTab(it.id) }

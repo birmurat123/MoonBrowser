@@ -211,4 +211,20 @@
     <string name="settings_search">Einstellungen suchen (Design, Datenschutz, Proxy, Ruhezustand…)</string>
     <string name="settings_clear_search">Suche löschen</string>
     <string name="settings_no_match">Keine Einstellungen passen zu "%1$s".</string>
+    <string name="vault_title">Passwort-Tresor</string>
+    <string name="vault_search">%1$d Logins suchen...</string>
+    <string name="vault_empty">Noch keine gespeicherten Logins.</string>
+    <string name="vault_no_match">Keine gespeicherten Logins passen.</string>
+    <string name="vault_copied">%1$s kopiert</string>
+    <string name="vault_delete">Löschen</string>
+    <string name="vault_delete_confirm">Löschen?</string>
+    <string name="ghost_active_status">Geist · privater Weg aktiv · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">Proxy: %1$s</string>
+    <string name="ghost_privacy_line">Zeitzone und Sprache: America/New_York (en-US) · Userscripts und Hubs gesperrt</string>
+    <string name="ghost_check_leaks">Auf Lecks prüfen</string>
+    <string name="ghost_hide">Ausblenden</string>
+    <string name="ghost_fail_closed">GEISTER-TAB (GESCHLOSSEN)</string>
+    <string name="ghost_retry">Privaten Weg erneut versuchen</string>
+    <string name="ghost_proxy_settings">Proxy-Einstellungen</string>
+    <string name="profile_delete_confirm">Löschen?</string>
 </resources>

@@ -211,4 +211,20 @@
     <string name="settings_search">Search settings (theme, privacy, proxy, sleep…)</string>
     <string name="settings_clear_search">Clear search</string>
     <string name="settings_no_match">No settings match "%1$s".</string>
+    <string name="vault_title">Password Vault</string>
+    <string name="vault_search">Search %1$d logins...</string>
+    <string name="vault_empty">No saved logins yet.</string>
+    <string name="vault_no_match">No saved logins match.</string>
+    <string name="vault_copied">%1$s copied</string>
+    <string name="vault_delete">Del</string>
+    <string name="vault_delete_confirm">Delete?</string>
+    <string name="ghost_active_status">Ghost · private route active · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">Proxy: %1$s</string>
+    <string name="ghost_privacy_line">Timezone and locale: America/New_York (en-US) · Userscripts and hubs blocked</string>
+    <string name="ghost_check_leaks">Check for leaks</string>
+    <string name="ghost_hide">Hide</string>
+    <string name="ghost_fail_closed">GHOST TAB (FAIL-CLOSED)</string>
+    <string name="ghost_retry">Retry private route</string>
+    <string name="ghost_proxy_settings">Proxy settings</string>
+    <string name="profile_delete_confirm">Delete?</string>
 </resources>

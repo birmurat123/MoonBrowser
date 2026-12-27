@@ -338,8 +338,11 @@ fun WaveThreeSettingsSection(
                         Text(stringResource(R.string.profile_rename), fontSize = 12.sp)
                     }
                     if (prof.id != ProfileManager.DEFAULT_ID) {
-                        TextButton(onClick = { onDeleteProfile(prof.id) }) {
-                            Text(stringResource(R.string.profile_delete), fontSize = 12.sp)
+                        var confirmDelete by remember(prof.id) { mutableStateOf(false) }
+                        TextButton(onClick = {
+                            if (!confirmDelete) confirmDelete = true else onDeleteProfile(prof.id)
+                        }) {
+                            Text(stringResource(if (confirmDelete) R.string.profile_delete_confirm else R.string.profile_delete), fontSize = 12.sp)
                         }
                     }
                 }

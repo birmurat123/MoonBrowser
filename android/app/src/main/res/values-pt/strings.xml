@@ -211,4 +211,20 @@
     <string name="settings_search">Pesquisar configurações (tema, privacidade, proxy, suspensão…)</string>
     <string name="settings_clear_search">Limpar pesquisa</string>
     <string name="settings_no_match">Nenhuma configuração corresponde a "%1$s".</string>
+    <string name="vault_title">Cofre de senhas</string>
+    <string name="vault_search">Pesquisar %1$d logins...</string>
+    <string name="vault_empty">Ainda não há logins salvos.</string>
+    <string name="vault_no_match">Nenhum login salvo corresponde.</string>
+    <string name="vault_copied">%1$s copiado</string>
+    <string name="vault_delete">Excluir</string>
+    <string name="vault_delete_confirm">Excluir?</string>
+    <string name="ghost_active_status">Fantasma · rota privada ativa · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">Proxy: %1$s</string>
+    <string name="ghost_privacy_line">Fuso e idioma: America/New_York (en-US) · Scripts e hubs bloqueados</string>
+    <string name="ghost_check_leaks">Verificar vazamentos</string>
+    <string name="ghost_hide">Ocultar</string>
+    <string name="ghost_fail_closed">ABA FANTASMA (FECHADA)</string>
+    <string name="ghost_retry">Tentar novamente a rota privada</string>
+    <string name="ghost_proxy_settings">Configurações de proxy</string>
+    <string name="profile_delete_confirm">Excluir?</string>
 </resources>

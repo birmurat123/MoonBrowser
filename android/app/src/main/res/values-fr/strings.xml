@@ -211,4 +211,20 @@
     <string name="settings_search">Rechercher dans les réglages (thème, confidentialité, proxy, veille…)</string>
     <string name="settings_clear_search">Effacer la recherche</string>
     <string name="settings_no_match">Aucun réglage ne correspond à « %1$s ».</string>
+    <string name="vault_title">Coffre de mots de passe</string>
+    <string name="vault_search">Rechercher %1$d identifiants...</string>
+    <string name="vault_empty">Aucun identifiant enregistré pour le moment.</string>
+    <string name="vault_no_match">Aucun identifiant enregistré ne correspond.</string>
+    <string name="vault_copied">%1$s copié</string>
+    <string name="vault_delete">Suppr.</string>
+    <string name="vault_delete_confirm">Supprimer ?</string>
+    <string name="ghost_active_status">Fantôme · voie privée active · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">Proxy : %1$s</string>
+    <string name="ghost_privacy_line">Fuseau et langue : America/New_York (en-US) · Scripts et hubs bloqués</string>
+    <string name="ghost_check_leaks">Vérifier les fuites</string>
+    <string name="ghost_hide">Masquer</string>
+    <string name="ghost_fail_closed">ONGLET FANTÔME (FERMÉ)</string>
+    <string name="ghost_retry">Réessayer la voie privée</string>
+    <string name="ghost_proxy_settings">Réglages du proxy</string>
+    <string name="profile_delete_confirm">Supprimer ?</string>
 </resources>

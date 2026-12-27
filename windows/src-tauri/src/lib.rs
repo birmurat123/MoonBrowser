@@ -2084,7 +2084,7 @@ fn toggle_site_force_dark(app: AppHandle, state: State<'_, Arc<SharedState>>) ->
 
 #[tauri::command]
 fn toggle_reader_mode(app: AppHandle, state: State<'_, Arc<SharedState>>) {
-    let (accent, size, width, font) = {
+    let (accent, size, width, font, theme, spacing) = {
         let s = state.settings.lock().unwrap();
         let accent = match s.theme_preset.as_str() {
             "eclipse_red" => "#ff4d6d".to_string(),
@@ -2092,9 +2092,26 @@ fn toggle_reader_mode(app: AppHandle, state: State<'_, Arc<SharedState>>) {
             "custom" if s.accent_color.starts_with('#') => s.accent_color.clone(),
             _ => "#7c8cff".to_string(),
         };
-        (accent, s.reader_font_size, s.reader_width.clone(), s.reader_font.clone())
+        (
+            accent,
+            s.reader_font_size,
+            s.reader_width.clone(),
+            s.reader_font.clone(),
+            s.reader_theme.clone(),
+            s.reader_spacing.clone(),
+        )
     };
-    webview_mgr::toggle_reader_mode(&app, &accent, size, &width, &font);
+    webview_mgr::toggle_reader_mode(&app, &accent, size, &width, &font, &theme, &spacing);
+}
+
+#[tauri::command]
+fn retry_ghost_window(app: AppHandle, state: State<'_, Arc<SharedState>>) -> Result<(), String> {
+    if !state.is_ghost_window {
+        return Err("Retry is only available in a Ghost Window.".to_string());
+    }
+    open_ghost_window()?;
+    app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]
@@ -7380,6 +7397,7 @@ pub fn run() {
             set_site_zoom,
             toggle_site_force_dark,
             toggle_reader_mode,
+            retry_ghost_window,
             trigger_pip,
             find_in_page,
             print_page,

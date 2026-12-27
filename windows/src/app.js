@@ -1731,16 +1731,18 @@ function updateGhostBannerUi(st) {
   }
   if (ovTitle && ovMsg && ovBar && isGhost) {
     if (st && st.error) {
-      ovTitle.textContent = 'Tor Disconnected — Traffic Blocked';
+      ovTitle.textContent = tr('Tor Disconnected — Traffic Blocked');
       ovMsg.textContent = st.error;
       ovBar.style.width = '0%';
     } else {
       const pct = st ? (st.progress || 5) : 5;
       ovTitle.textContent = `Connecting to Tor (${pct}%)...`;
-      ovMsg.textContent = 'Ghost Window fails closed: no pages or DNS queries leave your device until Tor finishes bootstrapping.';
+      ovMsg.textContent = tr('Ghost Window fails closed: no pages or DNS queries leave your device until Tor finishes bootstrapping.');
       ovBar.style.width = `${pct}%`;
     }
   }
+  const retryBtn = document.getElementById('btn-ghost-retry');
+  if (retryBtn) retryBtn.classList.toggle('hidden', !(isGhost && st && st.error));
   if (banner && txt) {
     if (isGhost && (!st || !st.ready)) {
       txt.textContent = (st && st.error)
@@ -2575,7 +2577,7 @@ function formatTotpDisplay(code) {
 
 async function renderVaultPanel(titleEl, body) {
   stopControlPolling();
-  titleEl.textContent = 'Password Vault';
+  titleEl.textContent = tr('Password Vault');
   const st = await invoke('vault_status');
   if (snapshot) snapshot.vault_status = st;
 
@@ -2673,8 +2675,9 @@ async function renderVaultPanel(titleEl, body) {
         <input id="ve-user" type="text" value="${escapeHtml(e.username)}" placeholder="user@example.com" />
         <label class="field-label">Password</label>
         <div class="row">
-          <input id="ve-pass" type="text" value="${escapeHtml(e.password)}" style="flex:1;font-family:monospace;" />
-          <button id="btn-ve-gen" class="btn-secondary btn-sm">Gen</button>
+          <input id="ve-pass" type="password" value="${escapeHtml(e.password)}" style="flex:1;font-family:monospace;" />
+          <button id="btn-ve-show" class="btn-ghost btn-sm">${escapeHtml(tr('Show'))}</button>
+          <button id="btn-ve-gen" class="btn-secondary btn-sm">${escapeHtml(tr('Generate'))}</button>
         </div>
         <div id="ve-strength" class="strength-wrap"></div>
         <label class="field-label">2FA TOTP Secret (optional — Base32 or otpauth:// URI)</label>
@@ -2698,6 +2701,12 @@ async function renderVaultPanel(titleEl, body) {
     };
     updateEditStrength();
     document.getElementById('ve-pass').addEventListener('input', updateEditStrength);
+    document.getElementById('btn-ve-show').addEventListener('click', () => {
+      const field = document.getElementById('ve-pass');
+      const show = field.type === 'password';
+      field.type = show ? 'text' : 'password';
+      document.getElementById('btn-ve-show').textContent = show ? tr('Hide') : tr('Show');
+    });
     document.getElementById('btn-ve-gen').addEventListener('click', async () => {
       document.getElementById('ve-pass').value = await invoke('vault_generate_password');
       updateEditStrength();
@@ -2841,13 +2850,16 @@ async function renderVaultPanel(titleEl, body) {
 
     <div id="vault-transfer-box" class="card hidden"></div>
 
-    <input id="v-search" type="text" value="${escapeHtml(vaultSearch)}" placeholder="Search ${vaultEntries.length} saved logins..." aria-label="Search saved logins" />
+    <input id="v-search" type="text" value="${escapeHtml(vaultSearch)}" placeholder="${escapeHtml(tr('Search saved logins...'))}" aria-label="${escapeHtml(tr('Search saved logins...'))}" />
     <div id="v-entries" style="display:flex;flex-direction:column;gap:8px;"></div>
   `;
 
   document.getElementById('btn-v-add').addEventListener('click', () => {
     let origin = '';
-    try { origin = new URL(curUrl).origin; } catch (_) {}
+    try {
+      const parsed = new URL(curUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') origin = parsed.origin;
+    } catch (_) {}
     vaultEditing = { id: null, origin, username: '', password: '', notes: '', totp_secret: '' };
     renderVaultPanel(titleEl, body);
   });
@@ -3078,12 +3090,16 @@ async function renderVaultPanel(titleEl, body) {
   const renderList = () => {
     const q = vaultSearch.trim().toLowerCase();
     const filtered = vaultEntries.filter(e =>
-      !q || e.domain.toLowerCase().includes(q) || e.username.toLowerCase().includes(q) || e.origin.toLowerCase().includes(q)
+      !q || (e.domain || '').toLowerCase().includes(q) || (e.username || '').toLowerCase().includes(q) || (e.origin || '').toLowerCase().includes(q) || (e.notes || '').toLowerCase().includes(q)
     );
     const listEl = document.getElementById('v-entries');
     if (!listEl) return;
+    if (vaultEntries.length === 0) {
+      listEl.innerHTML = `<p class="muted">${escapeHtml(tr('No saved logins yet.'))}</p>`;
+      return;
+    }
     if (filtered.length === 0) {
-      listEl.innerHTML = '<p class="muted">No saved passwords match.</p>';
+      listEl.innerHTML = `<p class="muted">${escapeHtml(tr('No saved passwords match.'))}</p>`;
       return;
     }
     listEl.innerHTML = '';
@@ -3157,7 +3173,13 @@ async function renderVaultPanel(titleEl, body) {
         vaultEditing = { ...item };
         renderVaultPanel(titleEl, body);
       });
-      div.querySelector('.act-del').addEventListener('click', async () => {
+      div.querySelector('.act-del').addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        if (btn.dataset.confirm !== '1') {
+          btn.dataset.confirm = '1';
+          btn.textContent = tr('Delete?');
+          return;
+        }
         await invoke('vault_delete', { id: item.id });
         showToast(tr('Entry deleted'));
         renderVaultPanel(titleEl, body);
@@ -3166,10 +3188,20 @@ async function renderVaultPanel(titleEl, body) {
     }
   };
   renderList();
-  document.getElementById('v-search').addEventListener('input', (e) => {
+  const vaultSearchEl = document.getElementById('v-search');
+  vaultSearchEl.addEventListener('input', (e) => {
     vaultSearch = e.target.value;
     renderList();
   });
+  vaultSearchEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && vaultSearch) {
+      e.preventDefault();
+      vaultSearch = '';
+      vaultSearchEl.value = '';
+      renderList();
+    }
+  });
+  vaultSearchEl.focus();
 
   // Live 1s TOTP countdown ONLY while Vault panel is open AND at least one entry has a TOTP secret
   if (hasTotpEntries && openPanel === 'vault') {
@@ -4756,6 +4788,8 @@ const PALETTE_COMMANDS = [
   { id: 'force_dark', title: 'Toggle Force Dark Mode for Current Site', sub: 'Display', run: () => invoke('toggle_site_force_dark').then(applySnapshot) },
   { id: 'moon_control', title: 'Open Moon Control (Live RAM / CPU & Tab Reaper)', sub: 'Performance', run: () => togglePanel('control') },
   { id: 'reader_mode', title: 'Toggle Reader Mode', sub: 'Reading', run: () => invoke('toggle_reader_mode') },
+  { id: 'profiles', title: 'Open Profiles', sub: 'Settings', run: () => openSettingsPage('profiles') },
+  { id: 'profiles_minimal', title: 'Reset Profiles to Minimal', sub: 'Settings', run: () => invoke('toggle_profile', { profile: 'minimal', enabled: true }).then(applySnapshot).then(() => showToast(tr('Profiles reset to Minimal'))) },
   { id: 'pip', title: 'Video Pop-out (Picture-in-Picture)', sub: 'Media', run: () => invoke('trigger_pip') },
   { id: 'shot_visible', title: 'Screenshot — Visible Area (PNG)', sub: 'Capture', run: () => takeScreenshot(false) },
   { id: 'shot_full', title: 'Screenshot — Full Page (PNG)', sub: 'Capture', run: () => takeScreenshot(true) },
@@ -5990,6 +6024,13 @@ async function init() {
   await listen('ghost-tor-status', (event) => {
     updateGhostBannerUi(event.payload);
   });
+  const ghostRetry = document.getElementById('btn-ghost-retry');
+  if (ghostRetry) {
+    ghostRetry.textContent = tr('Retry Ghost Window');
+    ghostRetry.addEventListener('click', () => {
+      invoke('retry_ghost_window').catch((e) => showToast(String(e)));
+    });
+  }
 
   await listen('import-progress', (event) => {
     onboardingImportProgress = event.payload;

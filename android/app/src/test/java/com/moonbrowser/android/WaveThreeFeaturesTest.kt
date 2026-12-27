@@ -237,6 +237,9 @@ class WaveThreeFeaturesTest {
         val js = ReaderMode.buildToggleJs("sepia", 20)
         assertTrue(js.contains("theme: 'sepia'"))
         assertTrue(js.contains("size: 20"))
+        assertTrue(js.contains("Escape"))
+        assertTrue(js.contains("role=\"main\""))
+        assertTrue(js.contains("Loose"))
 
         val dev = MobileDevToolsStore()
         for (i in 1..200) {

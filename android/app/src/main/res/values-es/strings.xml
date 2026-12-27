@@ -211,4 +211,20 @@
     <string name="settings_search">Buscar ajustes (tema, privacidad, proxy, reposo…)</string>
     <string name="settings_clear_search">Borrar búsqueda</string>
     <string name="settings_no_match">Ningún ajuste coincide con "%1$s".</string>
+    <string name="vault_title">Bóveda de contraseñas</string>
+    <string name="vault_search">Buscar %1$d accesos...</string>
+    <string name="vault_empty">Aún no hay accesos guardados.</string>
+    <string name="vault_no_match">Ningún acceso guardado coincide.</string>
+    <string name="vault_copied">%1$s copiado</string>
+    <string name="vault_delete">Eliminar</string>
+    <string name="vault_delete_confirm">¿Eliminar?</string>
+    <string name="ghost_active_status">Fantasma · ruta privada activa · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">Proxy: %1$s</string>
+    <string name="ghost_privacy_line">Zona horaria e idioma: America/New_York (en-US) · Scripts y centros bloqueados</string>
+    <string name="ghost_check_leaks">Comprobar fugas</string>
+    <string name="ghost_hide">Ocultar</string>
+    <string name="ghost_fail_closed">PESTAÑA FANTASMA (CERRADA)</string>
+    <string name="ghost_retry">Reintentar ruta privada</string>
+    <string name="ghost_proxy_settings">Ajustes de proxy</string>
+    <string name="profile_delete_confirm">¿Eliminar?</string>
 </resources>

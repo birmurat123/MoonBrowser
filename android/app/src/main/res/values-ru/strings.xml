@@ -211,4 +211,20 @@
     <string name="settings_search">Поиск настроек (тема, конфиденциальность, прокси, сон…)</string>
     <string name="settings_clear_search">Очистить поиск</string>
     <string name="settings_no_match">Нет настроек по запросу «%1$s».</string>
+    <string name="vault_title">Хранилище паролей</string>
+    <string name="vault_search">Искать среди %1$d входов...</string>
+    <string name="vault_empty">Сохранённых входов пока нет.</string>
+    <string name="vault_no_match">Нет подходящих сохранённых входов.</string>
+    <string name="vault_copied">%1$s скопировано</string>
+    <string name="vault_delete">Удалить</string>
+    <string name="vault_delete_confirm">Удалить?</string>
+    <string name="ghost_active_status">Призрак · частный маршрут активен · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">Прокси: %1$s</string>
+    <string name="ghost_privacy_line">Часовой пояс и язык: America/New_York (en-US) · Скрипты и разделы заблокированы</string>
+    <string name="ghost_check_leaks">Проверить утечки</string>
+    <string name="ghost_hide">Скрыть</string>
+    <string name="ghost_fail_closed">ПРИЗРАЧНАЯ ВКЛАДКА (ЗАКРЫТА)</string>
+    <string name="ghost_retry">Повторить частный маршрут</string>
+    <string name="ghost_proxy_settings">Настройки прокси</string>
+    <string name="profile_delete_confirm">Удалить?</string>
 </resources>

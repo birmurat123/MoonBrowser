@@ -2446,8 +2446,8 @@ pub fn eval_in_active_tab(app: &AppHandle, script: String) {
     });
 }
 
-pub fn toggle_reader_mode(app: &AppHandle, accent: &str, font_size: u32, width: &str, font: &str) {
-    eval_in_active_tab(app, build_reader_mode_js(accent, font_size, width, font));
+pub fn toggle_reader_mode(app: &AppHandle, accent: &str, font_size: u32, width: &str, font: &str, theme: &str, spacing: &str) {
+    eval_in_active_tab(app, build_reader_mode_js(accent, font_size, width, font, theme, spacing));
 }
 
 pub fn trigger_pip_active_tab(app: &AppHandle) {
@@ -4433,6 +4433,16 @@ fn configure_webview_security_and_handlers(
                         if let Some(f) = val.get("font").and_then(|v| v.as_str()) {
                             if matches!(f, "sans" | "serif" | "mono") && s.reader_font != f {
                                 s.reader_font = f.to_string(); changed = true;
+                            }
+                        }
+                        if let Some(theme) = val.get("theme").and_then(|v| v.as_str()) {
+                            if matches!(theme, "night" | "sepia" | "paper") && s.reader_theme != theme {
+                                s.reader_theme = theme.to_string(); changed = true;
+                            }
+                        }
+                        if let Some(spacing) = val.get("spacing").and_then(|v| v.as_str()) {
+                            if matches!(spacing, "compact" | "normal" | "relaxed") && s.reader_spacing != spacing {
+                                s.reader_spacing = spacing.to_string(); changed = true;
                             }
                         }
                     }

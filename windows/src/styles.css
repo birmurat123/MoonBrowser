@@ -1155,6 +1155,9 @@ body.high-contrast #omnibox-wrap:focus-within {
 }
 
 /* HTTPS, SafeGuard, Dangerous Download, Ghost, Tab Hang & Onboarding Overlays */
+#btn-ghost-retry { margin-top: 8px; }
+#v-entries .row-wrap { gap: 4px; }
+#v-entries .btn-sm { padding: 3px 7px; }
 #https-overlay, #safeguard-overlay, #danger-dl-overlay, #ghost-connecting-overlay, #tab-hang-overlay, #onboarding-overlay {
   position: fixed;
   top: 75px;

@@ -465,7 +465,7 @@ fun BrowserScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                "👻 Ghost · Tor/Orbot Active · America/New_York (en-US)",
+                                stringResource(R.string.ghost_active_status),
                                 color = Color(0xFFE0C8FF),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -482,12 +482,12 @@ fun BrowserScreen(
                         if (ghostStatusExpanded) {
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "Proxy: " + state.ghostProxyStatus,
+                                stringResource(R.string.ghost_proxy_line, state.ghostProxyStatus),
                                 color = Color(0xFFD4C2F0),
                                 fontSize = 11.sp
                             )
                             Text(
-                                "Timezone & Locale: America/New_York (en-US) · Userscripts & Hubs: Blocked",
+                                stringResource(R.string.ghost_privacy_line),
                                 color = Color(0xFFD4C2F0),
                                 fontSize = 11.sp
                             )
@@ -500,13 +500,13 @@ fun BrowserScreen(
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Check for Leaks", fontSize = 11.sp)
+                                    Text(stringResource(R.string.ghost_check_leaks), fontSize = 11.sp)
                                 }
                                 TextButton(
                                     onClick = { ghostStatusExpanded = false },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Hide", fontSize = 11.sp, color = Color(0xFFC5A3FF))
+                                    Text(stringResource(R.string.ghost_hide), fontSize = 11.sp, color = Color(0xFFC5A3FF))
                                 }
                             }
                         }
@@ -754,7 +754,7 @@ fun BrowserScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("👻 GHOST TAB (FAIL-CLOSED)", color = Color(0xFFD9B8FF), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(stringResource(R.string.ghost_fail_closed), color = Color(0xFFD9B8FF), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(Modifier.height(10.dp))
                     Text(
                         state.ghostProxyStatus,
@@ -765,10 +765,10 @@ fun BrowserScreen(
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = { vm.checkGhostProxyNow(tryDefaultOrbot = true) }) {
-                            Text("Retry Orbot (127.0.0.1:9050)")
+                            Text(stringResource(R.string.ghost_retry))
                         }
                         FilledTonalButton(onClick = { activeSheet = ActiveSheet.SETTINGS }) {
-                            Text("Proxy Settings")
+                            Text(stringResource(R.string.ghost_proxy_settings))
                         }
                     }
                 }
@@ -2218,6 +2218,7 @@ private fun VaultSheet(
             }
         }
         cm.setPrimaryClip(clip)
+        android.widget.Toast.makeText(context, context.getString(R.string.vault_copied, label), android.widget.Toast.LENGTH_SHORT).show()
         if (sensitive) {
             Handler(Looper.getMainLooper()).postDelayed({
                 try {
@@ -2246,7 +2247,7 @@ private fun VaultSheet(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Password Vault", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(stringResource(R.string.vault_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             if (state.vaultUnlocked && breachedCount > 0) {
                 Box(
                     modifier = Modifier
@@ -2458,9 +2459,14 @@ private fun VaultSheet(
             }
         }
 
-        OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("Search ${state.vaultEntries.size} logins...") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text(stringResource(R.string.vault_search, state.vaultEntries.size)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         val filtered = state.vaultEntries.filter {
-            search.isBlank() || it.domain.contains(search, true) || it.username.contains(search, true)
+            search.isBlank() || it.domain.contains(search, true) || it.username.contains(search, true) || it.origin.contains(search, true) || it.notes.contains(search, true)
+        }
+        if (state.vaultEntries.isEmpty()) {
+            Text(stringResource(R.string.vault_empty), color = MoonMuted, fontSize = 13.sp)
+        } else if (filtered.isEmpty()) {
+            Text(stringResource(R.string.vault_no_match), color = MoonMuted, fontSize = 13.sp)
         }
         LazyColumn(modifier = Modifier.heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filtered, key = { it.id }) { entry ->
@@ -2516,7 +2522,10 @@ private fun VaultSheet(
                         FilledTonalButton(onClick = { copyText("Password", entry.password) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Pass", fontSize = 11.sp) }
                         FilledTonalButton(onClick = { onCheckBreach(entry) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("HIBP", fontSize = 11.sp) }
                         TextButton(onClick = { editing = entry }) { Text("Edit", fontSize = 11.sp) }
-                        TextButton(onClick = { onDelete(entry.id) }) { Text("Del", color = MoonDanger, fontSize = 11.sp) }
+                        var confirmDelete by remember(entry.id) { mutableStateOf(false) }
+                        TextButton(onClick = {
+                            if (!confirmDelete) confirmDelete = true else onDelete(entry.id)
+                        }) { Text(stringResource(if (confirmDelete) R.string.vault_delete_confirm else R.string.vault_delete), color = MoonDanger, fontSize = 11.sp) }
                     }
                 }
             }

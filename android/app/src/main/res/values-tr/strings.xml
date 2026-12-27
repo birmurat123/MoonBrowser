@@ -211,4 +211,20 @@
     <string name="settings_search">Ayarlarda ara (tema, gizlilik, vekil, uyku…)</string>
     <string name="settings_clear_search">Aramayı temizle</string>
     <string name="settings_no_match">"%1$s" ile eşleşen ayar yok.</string>
+    <string name="vault_title">Parola kasası</string>
+    <string name="vault_search">%1$d girişte ara...</string>
+    <string name="vault_empty">Henüz kayıtlı giriş yok.</string>
+    <string name="vault_no_match">Eşleşen kayıtlı giriş yok.</string>
+    <string name="vault_copied">%1$s kopyalandı</string>
+    <string name="vault_delete">Sil</string>
+    <string name="vault_delete_confirm">Silinsin mi?</string>
+    <string name="ghost_active_status">Hayalet · özel yol etkin · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">Vekil: %1$s</string>
+    <string name="ghost_privacy_line">Saat dilimi ve dil: America/New_York (en-US) · Kullanıcı betikleri ve merkezler kapalı</string>
+    <string name="ghost_check_leaks">Sızıntı denetle</string>
+    <string name="ghost_hide">Gizle</string>
+    <string name="ghost_fail_closed">HAYALET SEKME (KAPALI)</string>
+    <string name="ghost_retry">Özel yolu yeniden dene</string>
+    <string name="ghost_proxy_settings">Vekil ayarları</string>
+    <string name="profile_delete_confirm">Silinsin mi?</string>
 </resources>

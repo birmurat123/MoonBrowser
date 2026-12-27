@@ -211,4 +211,20 @@
     <string name="settings_search">설정 검색(테마, 개인정보, 프록시, 절전…)</string>
     <string name="settings_clear_search">검색 지우기</string>
     <string name="settings_no_match">"%1$s"와 일치하는 설정이 없습니다.</string>
+    <string name="vault_title">비밀번호 보관함</string>
+    <string name="vault_search">로그인 %1$d개 검색...</string>
+    <string name="vault_empty">저장된 로그인이 아직 없습니다.</string>
+    <string name="vault_no_match">일치하는 저장된 로그인이 없습니다.</string>
+    <string name="vault_copied">%1$s 복사됨</string>
+    <string name="vault_delete">삭제</string>
+    <string name="vault_delete_confirm">삭제할까요?</string>
+    <string name="ghost_active_status">고스트 · 비공개 경로 사용 중 · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">프록시: %1$s</string>
+    <string name="ghost_privacy_line">시간대 및 언어: America/New_York (en-US) · 사용자 스크립트와 허브 차단됨</string>
+    <string name="ghost_check_leaks">유출 확인</string>
+    <string name="ghost_hide">숨기기</string>
+    <string name="ghost_fail_closed">고스트 탭(차단됨)</string>
+    <string name="ghost_retry">비공개 경로 다시 시도</string>
+    <string name="ghost_proxy_settings">프록시 설정</string>
+    <string name="profile_delete_confirm">삭제할까요?</string>
 </resources>

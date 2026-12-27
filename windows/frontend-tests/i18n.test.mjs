@@ -225,6 +225,32 @@ test('wave 12 control and layout strings are translated in every locale', () => 
   }
 });
 
+test('wave 13 vault, profile, and ghost expansions are wired', () => {
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'src/index.html'), 'utf8');
+  const rust = fs.readFileSync(path.join(root, 'src-tauri/src/scripts.rs'), 'utf8');
+  assert.match(app, /e\.notes \|\| ''/);
+  assert.match(app, /No saved logins yet\./);
+  assert.match(app, /btn-ve-show/);
+  assert.match(app, /Delete\?/);
+  assert.match(app, /retry_ghost_window/);
+  assert.match(app, /Reset Profiles to Minimal/);
+  assert.match(html, /btn-ghost-retry/);
+  assert.match(rust, /moon-reader-progress/);
+  assert.match(rust, /curTheme/);
+});
+
+test('wave 13 strings are translated in every locale', () => {
+  const keys = ['Password Vault', 'Search saved logins...', 'No saved logins yet.', 'No saved passwords match.', 'Retry Ghost Window', 'Open Profiles', 'Reset Profiles to Minimal', 'Profiles reset to Minimal'];
+  for (const lang of langs) {
+    const dict = loadDict(lang);
+    for (const key of keys) {
+      assert.ok(dict[key] && dict[key].trim(), `${lang} missing ${key}`);
+      assert.notEqual(dict[key], key, `${lang} left ${key} in English`);
+    }
+  }
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

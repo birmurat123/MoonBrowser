@@ -211,4 +211,20 @@
     <string name="settings_search">Cerca impostazioni (tema, privacy, proxy, sospensione…)</string>
     <string name="settings_clear_search">Cancella ricerca</string>
     <string name="settings_no_match">Nessuna impostazione corrisponde a "%1$s".</string>
+    <string name="vault_title">Cassaforte password</string>
+    <string name="vault_search">Cerca %1$d accessi...</string>
+    <string name="vault_empty">Nessun accesso salvato.</string>
+    <string name="vault_no_match">Nessun accesso salvato corrisponde.</string>
+    <string name="vault_copied">%1$s copiato</string>
+    <string name="vault_delete">Elimina</string>
+    <string name="vault_delete_confirm">Eliminare?</string>
+    <string name="ghost_active_status">Fantasma · percorso privato attivo · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">Proxy: %1$s</string>
+    <string name="ghost_privacy_line">Fuso e lingua: America/New_York (en-US) · Script e hub bloccati</string>
+    <string name="ghost_check_leaks">Controlla perdite</string>
+    <string name="ghost_hide">Nascondi</string>
+    <string name="ghost_fail_closed">SCHEDA FANTASMA (CHIUSA)</string>
+    <string name="ghost_retry">Riprova percorso privato</string>
+    <string name="ghost_proxy_settings">Impostazioni proxy</string>
+    <string name="profile_delete_confirm">Eliminare?</string>
 </resources>

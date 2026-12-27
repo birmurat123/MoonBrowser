@@ -580,6 +580,10 @@ pub struct BrowserSettings {
     pub reader_width: String,
     #[serde(default = "default_reader_font")]
     pub reader_font: String,
+    #[serde(default = "default_reader_theme")]
+    pub reader_theme: String,
+    #[serde(default = "default_reader_spacing")]
+    pub reader_spacing: String,
     /// Custom HTTPS filter list URLs added by the user (zero overhead when empty)
     #[serde(default)]
     pub custom_filter_lists: Vec<String>,
@@ -588,6 +592,8 @@ pub struct BrowserSettings {
 fn default_reader_font_size() -> u32 { 18 }
 fn default_reader_width() -> String { "medium".to_string() }
 fn default_reader_font() -> String { "serif".to_string() }
+fn default_reader_theme() -> String { "night".to_string() }
+fn default_reader_spacing() -> String { "normal".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CustomProfile {
@@ -709,6 +715,8 @@ impl Default for BrowserSettings {
             reader_font_size: 18,
             reader_width: "medium".to_string(),
             reader_font: "serif".to_string(),
+            reader_theme: "night".to_string(),
+            reader_spacing: "normal".to_string(),
             custom_filter_lists: Vec::new(),
         }
     }

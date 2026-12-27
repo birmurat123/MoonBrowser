@@ -211,4 +211,20 @@
     <string name="settings_search">सेटिंग खोजें (थीम, गोपनीयता, प्रॉक्सी, नींद…)</string>
     <string name="settings_clear_search">खोज साफ़ करें</string>
     <string name="settings_no_match">"%1$s" से कोई सेटिंग मेल नहीं खाती।</string>
+    <string name="vault_title">पासवर्ड तिजोरी</string>
+    <string name="vault_search">%1$d लॉगिन खोजें...</string>
+    <string name="vault_empty">अभी कोई सहेजा लॉगिन नहीं है।</string>
+    <string name="vault_no_match">कोई सहेजा लॉगिन मेल नहीं खाता।</string>
+    <string name="vault_copied">%1$s कॉपी हो गया</string>
+    <string name="vault_delete">हटाएँ</string>
+    <string name="vault_delete_confirm">हटाएँ?</string>
+    <string name="ghost_active_status">घोस्ट · निजी मार्ग सक्रिय · America/New_York (en-US)</string>
+    <string name="ghost_proxy_line">प्रॉक्सी: %1$s</string>
+    <string name="ghost_privacy_line">समय क्षेत्र और भाषा: America/New_York (en-US) · यूज़रस्क्रिप्ट और हब बंद</string>
+    <string name="ghost_check_leaks">रिसाव जाँचें</string>
+    <string name="ghost_hide">छिपाएँ</string>
+    <string name="ghost_fail_closed">घोस्ट टैब (बंद)</string>
+    <string name="ghost_retry">निजी मार्ग फिर आज़माएँ</string>
+    <string name="ghost_proxy_settings">प्रॉक्सी सेटिंग</string>
+    <string name="profile_delete_confirm">हटाएँ?</string>
 </resources>

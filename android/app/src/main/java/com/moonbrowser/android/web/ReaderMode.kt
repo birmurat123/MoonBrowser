@@ -32,8 +32,11 @@ object ReaderMode {
     sepia: { bg: '#F4ECD8', fg: '#3B2F22', muted: '#6E5A44', bar: '#E8DEC6', border: '#D3C3A3' },
     light: { bg: '#FAFAFA', fg: '#1C1E26', muted: '#5A6070', bar: '#ECEEF3', border: '#D5D9E2' }
   };
-  var state = { theme: '$safeTheme', size: $safeSize };
-  var root = document.querySelector('article') || document.querySelector('main') || document.body;
+  var state = { theme: '$safeTheme', size: $safeSize, font: 'serif', space: 'normal' };
+  var FONTS = { serif: 'Georgia, ui-serif, serif', sans: 'system-ui, sans-serif', mono: 'ui-monospace, monospace' };
+  var SPACES = { compact: '1.45', normal: '1.75', relaxed: '2.05' };
+  var root = document.querySelector('article') || document.querySelector('main') || document.querySelector('[role="main"]') || document.body;
+  if (root && root !== document.body && ((root.innerText || '').trim().length < 180)) root = document.body;
   var ov = document.createElement('div');
   ov.id = 'moon-reader-overlay';
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483647;overflow-y:auto;padding:16px 20px 64px;font-family:Georgia,ui-serif,serif;-webkit-font-smoothing:antialiased;';
@@ -57,6 +60,9 @@ object ReaderMode {
     bar.style.background = t.bar;
     bar.style.border = '1px solid ' + t.border;
     wrap.style.fontSize = state.size + 'px';
+    wrap.style.fontFamily = FONTS[state.font] || FONTS.serif;
+    wrap.style.lineHeight = SPACES[state.space] || SPACES.normal;
+    ov.style.fontFamily = FONTS[state.font] || FONTS.serif;
     bar.querySelectorAll('button').forEach(function(b){
       b.style.background = t.bg;
       b.style.color = t.fg;
@@ -68,7 +74,14 @@ object ReaderMode {
   left.appendChild(mkBtn('Dark', function(){ state.theme = 'dark'; applyStyle(); }));
   left.appendChild(mkBtn('Sepia', function(){ state.theme = 'sepia'; applyStyle(); }));
   left.appendChild(mkBtn('Light', function(){ state.theme = 'light'; applyStyle(); }));
+  left.appendChild(mkBtn('Serif', function(){ state.font = 'serif'; applyStyle(); }));
+  left.appendChild(mkBtn('Sans', function(){ state.font = 'sans'; applyStyle(); }));
+  left.appendChild(mkBtn('Loose', function(){ state.space = state.space === 'relaxed' ? 'normal' : 'relaxed'; applyStyle(); }));
   var close = mkBtn('✕', function(){ ov.remove(); document.documentElement.style.overflow = ''; });
+  document.addEventListener('keydown', function(e){
+    if (!document.getElementById('moon-reader-overlay')) return;
+    if (e.key === 'Escape') { e.preventDefault(); ov.remove(); document.documentElement.style.overflow = ''; }
+  }, true);
   bar.appendChild(left);
   bar.appendChild(close);
   var h = document.createElement('h1');
@@ -78,6 +91,7 @@ object ReaderMode {
   var paras = root ? root.querySelectorAll('p,h1,h2,h3,blockquote,li') : [];
   var added = 0;
   paras.forEach(function(el){
+    if (el.closest('nav, header, footer, aside, form, [role="navigation"], [aria-hidden="true"]')) return;
     var txt = (el.innerText || '').trim();
     if (txt.length < 2) return;
     var tag = el.tagName;

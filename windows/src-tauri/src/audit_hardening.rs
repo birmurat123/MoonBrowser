@@ -38,6 +38,11 @@ pub fn is_safe_user_save_path(path: &str, allowed_exts: &[&str]) -> bool {
     allowed_exts.iter().any(|a| ext == a.to_ascii_lowercase())
 }
 
+/// User-chosen import/open paths. Same absolute-path and extension rules as save paths.
+pub fn is_safe_user_read_path(path: &str, allowed_exts: &[&str]) -> bool {
+    is_safe_user_save_path(path, allowed_exts)
+}
+
 /// Returns `true` if `raw` is a safe relative extension page path (for popup/options pages).
 pub fn is_safe_extension_page_path(raw: &str) -> bool {
     if raw.chars().any(|c| c.is_control()) {
@@ -439,6 +444,8 @@ mod tests {
             assert!(!is_safe_user_save_path("/tmp/../etc/shot.png", &["png"]));
         }
         assert!(!is_safe_user_save_path("", &["png"]));
+        assert!(is_safe_user_read_path(good, &["png"]));
+        assert!(!is_safe_user_read_path("notes.json", &["json"]));
     }
 
     #[test]

@@ -709,4 +709,8 @@ I18N_DICTS.ko = {
   "Underscore (_)": "밑줄 (_)",
   "Dot (.)": "점 (.)",
   "Space": "공백",
+  "Recently closed": "최근 닫은 탭",
+  "Recently Closed Tabs": "최근 닫은 탭",
+  "Find Next": "다음 찾기",
+  "Filter history...": "기록 필터...",
 };

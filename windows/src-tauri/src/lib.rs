@@ -1131,7 +1131,7 @@ fn switch_tab(
         }
     }
     webview_mgr::activate_tab(&app, state.inner().clone(), tab_id);
-    state.persist();
+    state.persist_soon();
     build_snapshot(&state)
 }
 
@@ -1210,12 +1210,54 @@ fn close_tab(
 
 #[tauri::command]
 fn reopen_closed_tab(app: AppHandle, state: State<'_, Arc<SharedState>>) -> BrowserSnapshot {
-    let maybe_closed = state.closed_tabs.lock().unwrap().pop();
+    reopen_closed_tab_at(app, state, None)
+}
+
+#[derive(serde::Serialize)]
+struct ClosedTabInfo {
+    index: usize,
+    url: String,
+    title: String,
+}
+
+#[tauri::command]
+fn list_closed_tabs(state: State<'_, Arc<SharedState>>) -> Vec<ClosedTabInfo> {
+    state
+        .closed_tabs
+        .lock()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(index, ct)| ClosedTabInfo {
+            index,
+            url: ct.url.clone(),
+            title: if ct.title.is_empty() { ct.url.clone() } else { ct.title.clone() },
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn reopen_closed_tab_at(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    index: Option<usize>,
+) -> BrowserSnapshot {
+    let maybe_closed = {
+        let mut closed = state.closed_tabs.lock().unwrap();
+        match index {
+            Some(i) if i < closed.len() => Some(closed.remove(i)),
+            Some(_) => None,
+            None => closed.pop(),
+        }
+    };
     if let Some(ct) = maybe_closed {
         let mut tab = TabMeta::new(ct.url, false, false);
         tab.title = ct.title;
         tab.pinned = ct.pinned;
         tab.group_id = ct.group_id;
+        tab.workspace_id = ct.workspace_id;
+        tab.container_id = ct.container_id;
         let id = tab.id.clone();
         state.tabs.lock().unwrap().push(tab);
         *state.active_tab_id.lock().unwrap() = Some(id.clone());
@@ -1718,6 +1760,9 @@ fn import_userscript_file(
     state: State<'_, Arc<SharedState>>,
     path: String,
 ) -> Result<userscripts::UserscriptMeta, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["js"]) {
+        return Err("Choose a .js userscript file.".to_string());
+    }
     let p = std::path::PathBuf::from(&path);
     if !p.is_file() {
         return Err("Selected file does not exist".to_string());
@@ -2719,6 +2764,9 @@ fn vault_import(
     path: String,
     import_password: String,
 ) -> Result<usize, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["json", "vault"]) {
+        return Err("Choose a vault file.".to_string());
+    }
     state
         .vault
         .lock()
@@ -3466,6 +3514,9 @@ fn import_bookmarks_file(
     state: State<'_, Arc<SharedState>>,
     path: String,
 ) -> Result<ImportResult, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["html", "htm", "json"]) {
+        return Err("Choose a bookmarks file ending in .html or .json.".to_string());
+    }
     let items = importer::parse_bookmarks_file_with_folders(&PathBuf::from(path))?;
     let res = merge_imported_bookmarks_with_folders(&state, items);
     let _ = app.emit("tabs-changed", ());
@@ -3886,6 +3937,9 @@ fn export_settings(state: State<'_, Arc<SharedState>>, path: String) -> Result<(
 /// Read an exported settings file and return it for the UI to review and apply.
 #[tauri::command]
 fn import_settings(app: AppHandle, state: State<'_, Arc<SharedState>>, path: String) -> Result<BrowserSettings, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["json"]) {
+        return Err("Choose a settings file ending in .json.".to_string());
+    }
     let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
     if meta.len() > 2 * 1024 * 1024 {
         return Err("Settings file is too large.".to_string());
@@ -5093,6 +5147,9 @@ fn import_passwords_csv(
     state: State<'_, Arc<SharedState>>,
     path: String,
 ) -> Result<ImportResult, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["csv", "txt"]) {
+        return Err("Choose a CSV password file.".to_string());
+    }
     let mut rows = importer::parse_passwords_csv_file(&PathBuf::from(path))?;
     let total_found = rows.len();
     let mut vault = state.vault.lock().unwrap();
@@ -7150,6 +7207,8 @@ pub fn run() {
             switch_tab,
             close_tab,
             reopen_closed_tab,
+            reopen_closed_tab_at,
+            list_closed_tabs,
             toggle_pin_tab,
             toggle_mute_tab,
             assign_tab_group,

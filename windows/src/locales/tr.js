@@ -709,4 +709,8 @@ I18N_DICTS.tr = {
   "Underscore (_)": "Alt çizgi (_)",
   "Dot (.)": "Nokta (.)",
   "Space": "Boşluk",
+  "Recently closed": "Son kapatılanlar",
+  "Recently Closed Tabs": "Son kapatılan sekmeler",
+  "Find Next": "Sonrakini bul",
+  "Filter history...": "Geçmişi süz...",
 };

@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">プリセットを削除しました</string>
     <string name="tab_drag_reorder">ドラッグして並べ替え</string>
     <string name="site_controls_zoom">ページズーム</string>
+    <string name="tab_duplicate">タブを複製</string>
+    <string name="tab_reopen_closed">再度開く</string>
+    <string name="tab_recently_closed">最近閉じたタブ</string>
 </resources>

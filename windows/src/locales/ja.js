@@ -709,4 +709,8 @@ I18N_DICTS.ja = {
   "Underscore (_)": "アンダースコア (_)",
   "Dot (.)": "ドット (.)",
   "Space": "スペース",
+  "Recently closed": "最近閉じたタブ",
+  "Recently Closed Tabs": "最近閉じたタブ",
+  "Find Next": "次を検索",
+  "Filter history...": "履歴を絞り込み...",
 };

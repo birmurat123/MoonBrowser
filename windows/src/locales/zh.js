@@ -709,4 +709,8 @@ I18N_DICTS.zh = {
   "Underscore (_)": "下划线 (_)",
   "Dot (.)": "点 (.)",
   "Space": "空格",
+  "Recently closed": "最近关闭",
+  "Recently Closed Tabs": "最近关闭的标签页",
+  "Find Next": "查找下一个",
+  "Filter history...": "筛选历史记录...",
 };

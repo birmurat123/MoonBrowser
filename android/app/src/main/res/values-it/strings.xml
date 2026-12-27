@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">Preimpostazione rimossa</string>
     <string name="tab_drag_reorder">Trascina per riordinare</string>
     <string name="site_controls_zoom">Zoom pagina</string>
+    <string name="tab_duplicate">Duplica scheda</string>
+    <string name="tab_reopen_closed">Riapri</string>
+    <string name="tab_recently_closed">Chiuse di recente</string>
 </resources>

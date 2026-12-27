@@ -709,4 +709,8 @@ I18N_DICTS.it = {
   "Underscore (_)": "Trattino basso (_)",
   "Dot (.)": "Punto (.)",
   "Space": "Spazio",
+  "Recently closed": "Chiuse di recente",
+  "Recently Closed Tabs": "Schede chiuse di recente",
+  "Find Next": "Trova successivo",
+  "Filter history...": "Filtra cronologia...",
 };

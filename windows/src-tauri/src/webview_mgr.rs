@@ -246,6 +246,7 @@ fn register_webview2_download(
     HOST.with(|h| {
         h.borrow_mut().downloads.insert(dl_id.clone(), op.clone());
     });
+    DOWNLOADS_ACTIVE.store(true, Ordering::SeqCst);
 
     let item = DownloadItem {
         id: dl_id.clone(),
@@ -349,6 +350,10 @@ fn register_webview2_download(
 
 /// How often active downloads are re-read from their WebView2 operation.
 const DOWNLOAD_POLL_MS: u64 = 500;
+/// Idle wait when no download is running, so the poller does not hop to the UI thread.
+const DOWNLOAD_IDLE_MS: u64 = 2000;
+
+static DOWNLOADS_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Starts (once per process) a UI-thread timer that syncs active download progress and state.
 fn start_download_progress_poller(app: &AppHandle, state: &Arc<SharedState>) {
@@ -360,7 +365,15 @@ fn start_download_progress_poller(app: &AppHandle, state: &Arc<SharedState>) {
     let app = app.clone();
     let state = state.clone();
     std::thread::spawn(move || loop {
-        std::thread::sleep(std::time::Duration::from_millis(DOWNLOAD_POLL_MS));
+        let wait = if DOWNLOADS_ACTIVE.load(Ordering::SeqCst) {
+            DOWNLOAD_POLL_MS
+        } else {
+            DOWNLOAD_IDLE_MS
+        };
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        if !DOWNLOADS_ACTIVE.load(Ordering::SeqCst) {
+            continue;
+        }
         let app_cb = app.clone();
         let state_cb = state.clone();
         if app
@@ -463,6 +476,20 @@ fn poll_download_progress(app: &AppHandle, state: &Arc<SharedState>) {
     }
     if changed {
         let _ = app.emit("downloads-changed", ());
+    }
+    let still_active = HOST.with(|h| !h.borrow().downloads.is_empty());
+    DOWNLOADS_ACTIVE.store(still_active, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn emit_tabs_changed_throttled(app: &AppHandle) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let now = Instant::now();
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.map(|t| now.duration_since(t) >= Duration::from_millis(300)).unwrap_or(true) {
+        *last = Some(now);
+        let _ = app.emit("tabs-changed", ());
     }
 }
 
@@ -4355,7 +4382,7 @@ fn configure_webview_security_and_handlers(
                         t.blocked_count = t.blocked_count.saturating_add(1);
                     }
                     drop(tabs);
-                    let _ = app_wm.emit("tabs-changed", ());
+                    emit_tabs_changed_throttled(&app_wm);
                 }
                 "moon_cookie_banner_blocked" => {
                     let mut tabs = state_wm.tabs.lock().unwrap();
@@ -4364,7 +4391,7 @@ fn configure_webview_security_and_handlers(
                         t.blocked_count = t.blocked_count.saturating_add(1);
                     }
                     drop(tabs);
-                    let _ = app_wm.emit("tabs-changed", ());
+                    emit_tabs_changed_throttled(&app_wm);
                 }
                 "moon_find_result" => {
                     let _ = app_wm.emit("find-result", val);

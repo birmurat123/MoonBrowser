@@ -709,4 +709,8 @@ I18N_DICTS.de = {
   "Underscore (_)": "Unterstrich (_)",
   "Dot (.)": "Punkt (.)",
   "Space": "Leerzeichen",
+  "Recently closed": "Zuletzt geschlossen",
+  "Recently Closed Tabs": "Zuletzt geschlossene Tabs",
+  "Find Next": "Weitersuchen",
+  "Filter history...": "Verlauf filtern...",
 };

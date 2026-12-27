@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">Пресет удалён</string>
     <string name="tab_drag_reorder">Перетащите для сортировки</string>
     <string name="site_controls_zoom">Масштаб страницы</string>
+    <string name="tab_duplicate">Дублировать вкладку</string>
+    <string name="tab_reopen_closed">Открыть снова</string>
+    <string name="tab_recently_closed">Недавно закрытые</string>
 </resources>

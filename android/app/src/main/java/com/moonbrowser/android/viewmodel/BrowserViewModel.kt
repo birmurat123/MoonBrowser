@@ -59,6 +59,7 @@ import com.moonbrowser.android.storage.BackupImportResult
 import com.moonbrowser.android.storage.BackupPortability
 import com.moonbrowser.android.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +79,7 @@ data class BrowserUiState(
     val tabs: List<TabState> = emptyList(),
     val activeTabId: String = "",
     val closedTabsCount: Int = 0,
+    val closedTabs: List<ClosedTab> = emptyList(),
     val settings: BrowserSettings = BrowserSettings(),
     val bookmarks: List<Bookmark> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
@@ -827,7 +829,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
-        return webPool.getOrCreate(tab.id, tab.url, tab.incognito || tab.isGhost, uiContext, tab.isGhost)
+        val wv = webPool.getOrCreate(tab.id, tab.url, tab.incognito || tab.isGhost, uiContext, tab.isGhost)
+        webPool.pauseBackgroundTabs(tab.id)
+        return wv
     }
 
     fun checkGhostProxyNow(tryDefaultOrbot: Boolean = false) {
@@ -1007,7 +1011,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             )
         }
-        persist()
+        persistSoon()
+        webPool.pauseBackgroundTabs(tabId)
     }
 
     fun closeTab(tabId: String) {
@@ -1047,6 +1052,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 tabs = nextTabs,
                 activeTabId = nextActive,
                 closedTabsCount = closedStack.size,
+                closedTabs = closedTabsNewestFirst(),
                 activeSiteAdblockEnabled = adBlock.isActiveForUrl(activeUrl),
                 activeSiteWebRtcAllowed = host.isNotEmpty() && host in it.webrtcAllowedDomains,
                 activeSiteForceDark = host.isNotEmpty() && host in it.forceDarkDomains,
@@ -1057,7 +1063,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun reopenClosedTab() {
-        val ct = closedStack.removeLastOrNull() ?: return
+        reopenClosedTabAt(closedStack.lastIndex)
+    }
+
+    fun reopenClosedTabAt(indexFromNewest: Int) {
+        if (closedStack.isEmpty()) return
+        val stackIndex = closedStack.size - 1 - indexFromNewest
+        if (stackIndex !in closedStack.indices) return
+        val ct = closedStack.removeAt(stackIndex)
         val tab = TabState(url = ct.url, title = ct.title, pinned = ct.pinned, groupId = ct.groupId, groupName = (ct.groupName as String?) ?: "")
         val host = AdBlockEngine.extractHost(ct.url)
         _uiState.update {
@@ -1065,6 +1078,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 tabs = it.tabs + tab,
                 activeTabId = tab.id,
                 closedTabsCount = closedStack.size,
+                closedTabs = closedTabsNewestFirst(),
                 activeSiteAdblockEnabled = adBlock.isActiveForUrl(ct.url),
                 activeSiteWebRtcAllowed = host.isNotEmpty() && host in it.webrtcAllowedDomains,
                 activeSiteForceDark = host.isNotEmpty() && host in it.forceDarkDomains,
@@ -1073,6 +1087,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         persist()
     }
+
+    fun duplicateTab(tabId: String) {
+        val src = _uiState.value.tabs.find { it.id == tabId } ?: return
+        val tab = TabState(
+            url = src.url,
+            title = src.title,
+            incognito = src.incognito,
+            isGhost = src.isGhost,
+            pinned = false,
+            groupId = src.groupId,
+            groupName = src.groupName
+        )
+        val host = AdBlockEngine.extractHost(tab.url)
+        _uiState.update {
+            it.copy(
+                tabs = it.tabs + tab,
+                activeTabId = tab.id,
+                activeSiteAdblockEnabled = adBlock.isActiveForUrl(tab.url),
+                activeSiteWebRtcAllowed = host.isNotEmpty() && host in it.webrtcAllowedDomains,
+                activeSiteForceDark = host.isNotEmpty() && host in it.forceDarkDomains,
+                activeSiteZoom = it.siteZoom[host] ?: 100
+            )
+        }
+        persistSoon()
+        webPool.pauseBackgroundTabs(tab.id)
+    }
+
+    private fun closedTabsNewestFirst(): List<ClosedTab> = closedStack.toList().asReversed()
 
     fun togglePinTab(tabId: String) {
         _uiState.update { st ->
@@ -1425,8 +1467,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var backgroundPlaybackStoppedByUser = false
 
     fun onAppBackgrounded(context: android.content.Context) {
+        persist()
         val st = _uiState.value
-        if (!st.settings.backgroundPlaybackEnabled) return
+        if (!st.settings.backgroundPlaybackEnabled) {
+            webPool.pauseAllTimers()
+            return
+        }
         val tab = st.activeTab ?: return
         if (backgroundPlaybackStoppedByUser) return
         if (!BackgroundPlayback.shouldRunService(true, true, tab.url)) return
@@ -1436,6 +1482,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onAppForegrounded(context: android.content.Context) {
+        _uiState.value.activeTabId.takeIf { it.isNotEmpty() }?.let { webPool.pauseBackgroundTabs(it) }
         if (!previousBackgroundPlayback && !backgroundPlaybackStoppedByUser) return
         backgroundPlaybackStoppedByUser = false
         BackgroundPlaybackService.stop(context)
@@ -2496,7 +2543,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private var persistSoonJob: Job? = null
+
+    private fun persistSoon() {
+        persistSoonJob?.cancel()
+        persistSoonJob = viewModelScope.launch {
+            delay(1200)
+            persist()
+        }
+    }
+
     private fun persist() {
+        persistSoonJob?.cancel()
+        persistSoonJob = null
         val st = _uiState.value
         val normalTabs = st.tabs.filterNot { it.incognito }
         val activeIdx = normalTabs.indexOfFirst { it.id == st.activeTabId }.coerceAtLeast(0)

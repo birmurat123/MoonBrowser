@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">프리셋 제거됨</string>
     <string name="tab_drag_reorder">드래그하여 탭 순서 변경</string>
     <string name="site_controls_zoom">페이지 확대/축소</string>
+    <string name="tab_duplicate">탭 복제</string>
+    <string name="tab_reopen_closed">다시 열기</string>
+    <string name="tab_recently_closed">최근 닫은 탭</string>
 </resources>

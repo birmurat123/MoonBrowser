@@ -22,6 +22,18 @@ use crate::linux_adblock::{
     sync_full_filters, ContentFilterHandle, FilterStoreHandle,
 };
 use crate::privacy::{classify_blocked_request, sanitize_navigation_url, BlockCategory};
+
+fn emit_tabs_changed_throttled(app: &AppHandle) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let now = Instant::now();
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.map(|t| now.duration_since(t) >= Duration::from_millis(300)).unwrap_or(true) {
+        *last = Some(now);
+        let _ = app.emit("tabs-changed", ());
+    }
+}
 use crate::scripts::{
     build_autofill_js, build_cosmetic_inject_js, build_custom_cosmetic_inject_js,
     build_document_start_script_with_extras, build_element_picker_js, build_find_in_page_js,
@@ -875,7 +887,7 @@ fn handle_script_message(app: &AppHandle, state: &Arc<SharedState>, tab_id: &str
                 t.fingerprinters_blocked = t.fingerprinters_blocked.saturating_add(1);
             }
             drop(tabs);
-            let _ = app.emit("tabs-changed", ());
+            emit_tabs_changed_throttled(&app);
         }
         "moon_cookie_banner_blocked" => {
             let mut tabs = state.tabs.lock().unwrap();
@@ -884,7 +896,7 @@ fn handle_script_message(app: &AppHandle, state: &Arc<SharedState>, tab_id: &str
                 t.cookie_banners_blocked = t.cookie_banners_blocked.saturating_add(1);
             }
             drop(tabs);
-            let _ = app.emit("tabs-changed", ());
+            emit_tabs_changed_throttled(&app);
         }
         "moon_save_password" | "moon_login_submit" => {
             if state.is_ghost_window {

@@ -33,6 +33,12 @@ object TabOrganizer {
     fun canClose(tab: TabState?, featureEnabled: Boolean): Boolean =
         !(featureEnabled && tab != null && tab.pinned)
 
+    /** Maps a newest-first UI index onto the closed-tab stack (oldest at 0). */
+    fun closedStackIndex(stackSize: Int, indexFromNewest: Int): Int? {
+        if (stackSize <= 0 || indexFromNewest < 0 || indexFromNewest >= stackSize) return null
+        return stackSize - 1 - indexFromNewest
+    }
+
     /**
      * Moves [tabId] by [delta] positions (-1 = up, +1 = down) within its own pin partition,
      * so pinned tabs always stay above unpinned ones. No-op at the edges.

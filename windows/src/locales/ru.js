@@ -709,4 +709,8 @@ I18N_DICTS.ru = {
   "Underscore (_)": "Подчёркивание (_)",
   "Dot (.)": "Точка (.)",
   "Space": "Пробел",
+  "Recently closed": "Недавно закрытые",
+  "Recently Closed Tabs": "Недавно закрытые вкладки",
+  "Find Next": "Найти далее",
+  "Filter history...": "Фильтр истории...",
 };

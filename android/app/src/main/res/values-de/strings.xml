@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">Vorlage entfernt</string>
     <string name="tab_drag_reorder">Zum Sortieren ziehen</string>
     <string name="site_controls_zoom">Seitenzoom</string>
+    <string name="tab_duplicate">Tab duplizieren</string>
+    <string name="tab_reopen_closed">Wieder öffnen</string>
+    <string name="tab_recently_closed">Zuletzt geschlossen</string>
 </resources>

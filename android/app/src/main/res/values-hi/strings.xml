@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">प्रीसेट हटाया गया</string>
     <string name="tab_drag_reorder">क्रम बदलने के लिए खींचें</string>
     <string name="site_controls_zoom">पेज ज़ूम</string>
+    <string name="tab_duplicate">टैब डुप्लिकेट करें</string>
+    <string name="tab_reopen_closed">फिर खोलें</string>
+    <string name="tab_recently_closed">हाल ही में बंद</string>
 </resources>

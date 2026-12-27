@@ -138,6 +138,19 @@ fun BrowserScreen(
     var omniboxFocused by remember { mutableStateOf(false) }
     var findBarOpen by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
+
+    BackHandler(enabled = fullscreenView == null) {
+        when {
+            findBarOpen -> {
+                findBarOpen = false
+                findQuery = ""
+                vm.clearFind()
+            }
+            activeSheet != ActiveSheet.NONE -> activeSheet = ActiveSheet.NONE
+            state.activeTab?.canGoBack == true -> vm.goBack()
+            else -> (context as? Activity)?.moveTaskToBack(true)
+        }
+    }
     var defaultBannerHiddenSession by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.pendingSyncCode) {
@@ -904,6 +917,8 @@ fun BrowserScreen(
                     onNewIncognito = { vm.createTab(incognito = true); activeSheet = ActiveSheet.NONE },
                     onNewGhost = { vm.createTab(incognito = true, isGhost = true); activeSheet = ActiveSheet.NONE },
                     onReopenClosed = { vm.reopenClosedTab(); activeSheet = ActiveSheet.NONE },
+                    onReopenClosedAt = { idx -> vm.reopenClosedTabAt(idx); activeSheet = ActiveSheet.NONE },
+                    onDuplicate = { vm.duplicateTab(it); activeSheet = ActiveSheet.NONE },
                     onSleepInactive = { vm.sleepInactiveTabsNow() },
                     organizer = TabOrganizerActions(
                         onSwitch = { vm.switchTab(it); activeSheet = ActiveSheet.NONE },
@@ -1728,6 +1743,8 @@ private fun TabsSheet(
     onNewIncognito: () -> Unit,
     onNewGhost: () -> Unit,
     onReopenClosed: () -> Unit,
+    onReopenClosedAt: (Int) -> Unit = {},
+    onDuplicate: (String) -> Unit = {},
     onSleepInactive: () -> Unit,
     organizer: TabOrganizerActions? = null
 ) {
@@ -1767,7 +1784,24 @@ private fun TabsSheet(
                 modifier = Modifier.weight(1f)
             )
             if (state.closedTabsCount > 0) {
-                FilledTonalButton(onClick = onReopenClosed) { Text("Reopen") }
+                FilledTonalButton(onClick = onReopenClosed) { Text(stringResource(R.string.tab_reopen_closed)) }
+            }
+        }
+        if (state.closedTabs.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.tab_recently_closed), color = MoonMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            state.closedTabs.take(6).forEachIndexed { idx, closed ->
+                Text(
+                    text = closed.title.ifBlank { closed.url },
+                    color = cs.onSurface,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onReopenClosedAt(idx) }
+                        .padding(vertical = 6.dp)
+                )
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -1824,6 +1858,9 @@ private fun TabsSheet(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(tab.url, color = MoonMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { onDuplicate(tab.id) }) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.tab_duplicate), tint = MoonMuted, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { onPin(tab.id) }) {
                             Icon(Icons.Default.PushPin, contentDescription = "Pin", tint = if (tab.pinned) cs.primary else MoonMuted, modifier = Modifier.size(18.dp))

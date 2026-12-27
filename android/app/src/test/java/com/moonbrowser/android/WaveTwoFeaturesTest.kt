@@ -333,4 +333,15 @@ class WaveTwoFeaturesTest {
         assertNull(PageTranslator.parseTranslationResponse("not json"))
         assertTrue(PageTranslator.COLLECT_OR_RESTORE_JS.contains("PRE"))
     }
+
+    @Test
+    fun closedTabNewestFirstIndexMapsToStack() {
+        assertEquals(2, TabOrganizer.closedStackIndex(3, 0))
+        assertEquals(0, TabOrganizer.closedStackIndex(3, 2))
+        assertNull(TabOrganizer.closedStackIndex(3, 3))
+        assertNull(TabOrganizer.closedStackIndex(0, 0))
+        val copy = TabState(url = "https://example.com/", title = "Example", incognito = true)
+        assertEquals("https://example.com/", copy.url)
+        assertTrue(copy.incognito)
+    }
 }

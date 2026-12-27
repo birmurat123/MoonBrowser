@@ -1733,16 +1733,37 @@ async function renderPanel() {
   } else if (openPanel === 'extensions') {
     await renderExtensionsPanel(titleEl, body);
   } else if (openPanel === 'history') {
-    titleEl.textContent = 'History';
+    titleEl.textContent = tr('History');
     const hist = await invoke('get_history');
     cachedHistory = hist;
+    let closed = [];
+    try { closed = await invoke('list_closed_tabs'); } catch (_) { closed = []; }
     body.innerHTML = `
       <div class="row-between">
-        <input id="hist-search" type="text" placeholder="Filter history..." style="flex:1;" />
-        <button id="btn-clear-hist" class="btn-danger btn-sm">Clear</button>
+        <input id="hist-search" type="text" placeholder="${escapeHtml(tr('Filter history...'))}" style="flex:1;" />
+        <button id="btn-clear-hist" class="btn-danger btn-sm">${escapeHtml(tr('Clear'))}</button>
       </div>
+      <div id="closed-tabs-wrap"></div>
       <div id="hist-list" style="display:flex;flex-direction:column;gap:8px;"></div>
     `;
+    const closedWrap = document.getElementById('closed-tabs-wrap');
+    if (closed.length) {
+      const head = document.createElement('div');
+      head.className = 'muted';
+      head.style.cssText = 'font-size:12px;margin:8px 0 4px;';
+      head.textContent = tr('Recently closed');
+      closedWrap.appendChild(head);
+      for (const ct of closed.slice(0, 12)) {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.style.cursor = 'pointer';
+        row.innerHTML = `<div class="list-item-title">${escapeHtml(ct.title || ct.url)}</div><div class="list-item-sub">${escapeHtml(ct.url)}</div>`;
+        row.addEventListener('click', () => {
+          invoke('reopen_closed_tab_at', { index: ct.index }).then(applySnapshot);
+        });
+        closedWrap.appendChild(row);
+      }
+    }
     const renderHistList = (q) => {
       const container = document.getElementById('hist-list');
       const filtered = hist.filter(h =>
@@ -4539,6 +4560,8 @@ const PALETTE_COMMANDS = [
   { id: 'bookmarks', title: 'Open Bookmarks', sub: 'Panel', run: () => togglePanel('bookmarks') },
   { id: 'bookmark_manager', title: 'Open Full Bookmark Manager', sub: 'Ctrl+Shift+O', run: () => openInternalPage('moon://bookmarks') },
   { id: 'history', title: 'Open History', sub: 'Ctrl+H', run: () => togglePanel('history') },
+  { id: 'closed_tabs', title: 'Recently Closed Tabs', sub: 'History', run: () => togglePanel('history') },
+  { id: 'find_next', title: 'Find Next', sub: 'F3 / Ctrl+G', run: () => { if (!findBarOpen) openFindBar(); invoke('find_in_page', { query: document.getElementById('find-input')?.value || '', forward: true }); } },
   { id: 'downloads', title: 'Open Downloads', sub: 'Ctrl+J', run: () => togglePanel('downloads') },
   { id: 'vault', title: 'Open Password Vault', sub: 'Security', run: () => togglePanel('vault') },
   { id: 'settings', title: 'Open Settings', sub: 'Preferences', run: () => togglePanel('settings') },
@@ -5133,8 +5156,12 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
 
   // Find bar
   const findInp = document.getElementById('find-input');
+  let findDebounce = null;
   findInp.addEventListener('input', () => {
-    invoke('find_in_page', { query: findInp.value, forward: true });
+    clearTimeout(findDebounce);
+    findDebounce = setTimeout(() => {
+      invoke('find_in_page', { query: findInp.value, forward: true });
+    }, 140);
   });
   findInp.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -5355,6 +5382,12 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
     else if (e.ctrlKey && e.shiftKey && k === 'a') { e.preventDefault(); handleShortcutAction('tab_search'); }
     else if ((e.ctrlKey && k === 'l') || (e.altKey && k === 'd') || e.key === 'F6') { e.preventDefault(); handleShortcutAction('focus_omnibox'); }
     else if (e.ctrlKey && k === 'f') { e.preventDefault(); handleShortcutAction('find_in_page'); }
+    else if (e.key === 'F3' || (e.ctrlKey && k === 'g')) {
+      e.preventDefault();
+      if (!findBarOpen) openFindBar();
+      const q = document.getElementById('find-input')?.value || '';
+      invoke('find_in_page', { query: q, forward: !e.shiftKey });
+    }
     else if (e.ctrlKey && e.shiftKey && k === 'r') { e.preventDefault(); handleShortcutAction('reader_mode'); }
     else if ((e.ctrlKey && !e.shiftKey && k === 'r') || e.key === 'F5') { e.preventDefault(); handleShortcutAction('reload'); }
     else if (e.ctrlKey && k === 'h') { e.preventDefault(); handleShortcutAction('panel_history'); }
@@ -5510,7 +5543,8 @@ async function init() {
   await listen('find-result', (event) => {
     const el = document.getElementById('find-count');
     if (el && event.payload) {
-      el.textContent = event.payload.query ? `${event.payload.total || 0} matches` : '0 matches';
+      const total = event.payload.total || 0;
+      el.textContent = event.payload.query ? `${total} ${total === 1 ? 'match' : 'matches'}` : '0 matches';
     }
   });
 

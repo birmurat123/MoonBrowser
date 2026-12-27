@@ -709,4 +709,8 @@ I18N_DICTS.fr = {
   "Underscore (_)": "Tiret bas (_)",
   "Dot (.)": "Point (.)",
   "Space": "Espace",
+  "Recently closed": "Fermés récemment",
+  "Recently Closed Tabs": "Onglets fermés récemment",
+  "Find Next": "Rechercher le suivant",
+  "Filter history...": "Filtrer l’historique...",
 };

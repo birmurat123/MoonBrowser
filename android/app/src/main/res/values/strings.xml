@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">Preset removed</string>
     <string name="tab_drag_reorder">Drag to reorder tab</string>
     <string name="site_controls_zoom">Page zoom</string>
+    <string name="tab_duplicate">Duplicate tab</string>
+    <string name="tab_reopen_closed">Reopen</string>
+    <string name="tab_recently_closed">Recently closed</string>
 </resources>

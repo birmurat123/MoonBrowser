@@ -709,4 +709,8 @@ I18N_DICTS.pt = {
   "Underscore (_)": "Sublinhado (_)",
   "Dot (.)": "Ponto (.)",
   "Space": "Espaço",
+  "Recently closed": "Fechadas recentemente",
+  "Recently Closed Tabs": "Guias fechadas recentemente",
+  "Find Next": "Localizar seguinte",
+  "Filter history...": "Filtrar histórico...",
 };

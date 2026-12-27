@@ -48,6 +48,15 @@ test('all 11 locale files contain the 18 settings strings and share one key set'
   }
 });
 
+test('wave 2 history and find strings are translated', () => {
+  for (const lang of langs) {
+    const dict = loadDict(lang);
+    for (const key of ['Recently closed', 'Recently Closed Tabs', 'Find Next', 'Filter history...']) {
+      assert.ok(dict[key] && dict[key].trim(), `${lang} missing ${key}`);
+    }
+  }
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

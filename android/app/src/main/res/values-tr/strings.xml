@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">Şablon kaldırıldı</string>
     <string name="tab_drag_reorder">Sıralamak için sürükleyin</string>
     <string name="site_controls_zoom">Sayfa yakınlaştırma</string>
+    <string name="tab_duplicate">Sekmeyi çoğalt</string>
+    <string name="tab_reopen_closed">Yeniden aç</string>
+    <string name="tab_recently_closed">Son kapatılanlar</string>
 </resources>

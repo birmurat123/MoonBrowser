@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">Préréglage retiré</string>
     <string name="tab_drag_reorder">Glisser pour réorganiser</string>
     <string name="site_controls_zoom">Zoom de la page</string>
+    <string name="tab_duplicate">Dupliquer l\'onglet</string>
+    <string name="tab_reopen_closed">Rouvrir</string>
+    <string name="tab_recently_closed">Fermés récemment</string>
 </resources>

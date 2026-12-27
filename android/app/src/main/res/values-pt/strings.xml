@@ -166,4 +166,7 @@
     <string name="userscript_preset_removed">Predefinição removida</string>
     <string name="tab_drag_reorder">Arraste para reordenar</string>
     <string name="site_controls_zoom">Zoom da página</string>
+    <string name="tab_duplicate">Duplicar guia</string>
+    <string name="tab_reopen_closed">Reabrir</string>
+    <string name="tab_recently_closed">Fechadas recentemente</string>
 </resources>

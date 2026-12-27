@@ -709,4 +709,8 @@ I18N_DICTS.hi = {
   "Underscore (_)": "अंडरस्कोर (_)",
   "Dot (.)": "डॉट (.)",
   "Space": "स्पेस",
+  "Recently closed": "हाल ही में बंद",
+  "Recently Closed Tabs": "हाल ही में बंद टैब",
+  "Find Next": "अगला खोजें",
+  "Filter history...": "इतिहास छाँटें...",
 };

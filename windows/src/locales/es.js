@@ -709,4 +709,8 @@ I18N_DICTS.es = {
   "Underscore (_)": "Guion bajo (_)",
   "Dot (.)": "Punto (.)",
   "Space": "Espacio",
+  "Recently closed": "Cerradas recientemente",
+  "Recently Closed Tabs": "Pestañas cerradas recientemente",
+  "Find Next": "Buscar siguiente",
+  "Filter history...": "Filtrar historial...",
 };

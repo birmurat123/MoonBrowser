@@ -1134,6 +1134,27 @@ mod phase2_state_tests {
     use super::*;
 
     #[test]
+    fn closed_tab_keeps_workspace_and_container() {
+        let ct = ClosedTab {
+            url: "https://example.com/".into(),
+            title: "Example".into(),
+            pinned: true,
+            group_id: Some("g1".into()),
+            workspace_id: "work".into(),
+            container_id: Some("banking".into()),
+        };
+        let mut tab = TabMeta::new(ct.url.clone(), false, false);
+        tab.title = ct.title.clone();
+        tab.pinned = ct.pinned;
+        tab.group_id = ct.group_id.clone();
+        tab.workspace_id = ct.workspace_id.clone();
+        tab.container_id = ct.container_id.clone();
+        assert_eq!(tab.workspace_id, "work");
+        assert_eq!(tab.container_id.as_deref(), Some("banking"));
+        assert!(tab.pinned);
+    }
+
+    #[test]
     fn satellite_engine_dir_rejects_traversal() {
         assert!(satellite_engine_dir("win-12").is_some());
         assert!(satellite_engine_dir("../etc").is_none());

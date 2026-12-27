@@ -964,6 +964,28 @@ class TabWebViewPool(
         }
     }
     fun setZoom(tabId: String, zoomPercent: Int) { activeViews[tabId]?.settings?.textZoom = zoomPercent.coerceIn(50, 200) }
+    /** Pause timers and drawing on every live tab except the one on screen. */
+    fun pauseBackgroundTabs(activeTabId: String) {
+        for ((id, wv) in activeViews) {
+            if (id == activeTabId) {
+                wv.onResume()
+                try { wv.resumeTimers() } catch (_: Throwable) {}
+            } else {
+                wv.onPause()
+            }
+        }
+    }
+
+    fun pauseAllTimers() {
+        for (wv in activeViews.values) {
+            wv.onPause()
+        }
+        try {
+            activeViews.values.firstOrNull()?.pauseTimers()
+        } catch (_: Throwable) {
+        }
+    }
+
     /** Keeps a tab's WebView rendering and timers running (used only for opt-in background playback). */
     fun keepTabRunning(tabId: String) {
         activeViews[tabId]?.let {

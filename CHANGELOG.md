@@ -2,6 +2,36 @@
 
 All notable changes to **MoonBrowser** are documented in this file.
 
+## [1.1.35] — 2026-12-28
+
+### Added
+
+- **Address Bar Suggestions (Windows, Linux & Android):** While you type, the address bar suggests matching open tabs, bookmarks, and history. Open tabs come first, and Ghost and private windows never suggest history.
+- **Reader Mode Upgrades:** Desktop Reader Mode adds Night, Sepia, and Paper themes, line spacing, reading time, a progress bar, and `+` / `-` font-size keys. Android Reader Mode removes menus and footers, adds font and spacing controls, and closes with Esc.
+- **Tab Shortcuts & Menus:** `Ctrl+Shift+D` duplicates a tab, `F3`, `Shift+F3`, and `Ctrl+G` move through find-in-page matches, and tab menus can close other tabs or all tabs to the right.
+- **Keyboard & Background-Tab Browsing:** Arrow keys and `Enter` move through History, Bookmarks, address suggestions, and New Tab shortcuts. Middle-click and `Ctrl+click` open links in background tabs.
+- **Download Retry (Desktop & Android):** Failed or cancelled downloads can be retried, and Android gives duplicate downloads a numbered name.
+- **Android Bookmarks:** Bookmarks can be searched, and a long press opens a bookmark or history entry in a new tab.
+
+### Improved
+
+- **Password Vault:** Search includes notes, saved passwords can be shown or hidden, and deleting a login asks for a second click.
+- **Profiles & Ghost Windows:** The command palette can open Profiles or reset to Minimal, and a failed Ghost Window connection can be retried.
+- **Lower Idle Work:** Background work pauses while idle, background tabs are paused, and the tab strip redraws only when something visible changes.
+- **Crash-Safe Saves:** Settings, sessions, bookmarks, history, and the vault are written safely, so an interrupted save cannot leave a broken file.
+- **Translations:** Missing settings translations are filled in for all interface languages.
+
+### Fixed
+
+- **Ghost Window Cleanup (Windows):** Closing a Ghost Window now removes its temporary profile after the engine releases it, and leftover folders from closed Ghost Windows are removed at startup.
+- **Detached Window Sound (Windows):** A tab moved into its own window now plays sound, including for people watching a stream.
+- **Warning Screens:** `Esc` on desktop and Back on Android safely close security and download warnings.
+
+### Security
+
+- **Safer Navigation & Files:** Hidden control characters and SVG data links are blocked, saved files must use a location you choose, and Android asks for a tap before opening phone, mail, or map links.
+- **Window & Cookie Isolation (Windows):** Detached windows keep their own engine data, and private, container, and Ghost windows never receive normal-profile cookies.
+
 ## [1.1.34] — 2026-12-25
 
 ### Added

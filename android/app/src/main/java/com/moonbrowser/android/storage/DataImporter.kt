@@ -125,13 +125,13 @@ object DataImporter {
         return out
     }
 
-    private fun decodeHtml(s: String): String =
-        s.replace("&amp;", "&")
-            .replace("&lt;", "<")
+    internal fun decodeHtml(s: String): String =
+        s.replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
             .replace("&apos;", "'")
+            .replace("&amp;", "&")
 
     fun parsePasswordsCsv(rawText: String): List<ImportedPasswordRow> {
         val rows = parseRfc4180Csv(rawText.trimStart('\uFEFF'))

@@ -771,9 +771,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val existing = st.bookmarks.map { it.url.trim().trimEnd('/').lowercase() }.toMutableSet()
             val next = ArrayList(st.bookmarks)
             for ((title, url) in parsed) {
+                if (url.any { it.isISOControl() } || url.length > 4096) {
+                    skipped++
+                    continue
+                }
+                val safeTitle = title.filterNot { it.isISOControl() }.trim().take(500).ifBlank { url }
                 val key = url.trim().trimEnd('/').lowercase()
                 if (existing.add(key)) {
-                    next.add(Bookmark(title = title, url = url))
+                    next.add(Bookmark(title = safeTitle, url = url.trim()))
                     added++
                 } else {
                     skipped++
@@ -1089,6 +1094,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         persist()
     }
 
+    fun closeOtherTabs(tabId: String) {
+        val ids = TabOrganizer.idsToClose(_uiState.value.tabs, tabId, others = true)
+        ids.forEach { closeTab(it) }
+    }
+
+    fun closeTabsToTheRight(tabId: String) {
+        val ids = TabOrganizer.idsToClose(_uiState.value.tabs, tabId, others = false)
+        ids.forEach { closeTab(it) }
+    }
+
     fun duplicateTab(tabId: String) {
         val src = _uiState.value.tabs.find { it.id == tabId } ?: return
         val tab = TabState(
@@ -1264,6 +1279,36 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun removeSpeedDial(id: String) {
         _uiState.update { it.copy(speedDial = it.speedDial.filterNot { s -> s.id == id }) }
         persist()
+    }
+
+    fun retryDownload(entry: DownloadEntry) {
+        if (!TabOrganizer.canRetryDownload(entry.status, entry.url)) return
+        try {
+            val app = getApplication<Application>()
+            val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+            val filename = com.moonbrowser.android.storage.AtomicFiles.uniqueName(
+                downloadsDir,
+                TabWebViewPool.sanitizeDownloadFilename(entry.filename.ifBlank { "download" })
+            )
+            val req = DownloadManager.Request(android.net.Uri.parse(entry.url)).apply {
+                setTitle(filename)
+                setDescription("Downloading via MoonBrowser")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, filename)
+            }
+            val id = dm().enqueue(req)
+            val next = DownloadEntry(downloadManagerId = id, filename = filename, url = entry.url, ephemeral = entry.ephemeral)
+            _uiState.update { st ->
+                st.copy(
+                    downloads = listOf(next) + st.downloads.filterNot { it.id == entry.id },
+                    statusMessage = "Retrying ${filename}"
+                )
+            }
+            startDownloadObserver()
+            persist()
+        } catch (_: Exception) {
+            _uiState.update { it.copy(statusMessage = "Could not retry this download.") }
+        }
     }
 
     fun cancelDownload(entry: DownloadEntry) {

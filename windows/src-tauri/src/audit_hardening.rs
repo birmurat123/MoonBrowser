@@ -199,7 +199,7 @@ pub fn sanitize_download_filename_strict(raw: &str) -> String {
         .trim()
         .to_ascii_uppercase();
     const RESERVED: &[&str] = &[
-        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     ];
@@ -556,6 +556,8 @@ mod tests {
         assert_eq!(sanitize_download_filename_strict("CON"), "_CON");
         assert_eq!(sanitize_download_filename_strict("CON .txt"), "_CON .txt");
         assert_eq!(sanitize_download_filename_strict("nul.pdf"), "_nul.pdf");
+        assert_eq!(sanitize_download_filename_strict("CLOCK$"), "_CLOCK$");
+        assert_eq!(sanitize_download_filename_strict("com1.log"), "_com1.log");
         assert_eq!(sanitize_download_filename_strict("report . .  "), "report");
         assert_eq!(sanitize_download_filename_strict("..."), "download");
         assert_eq!(sanitize_download_filename_strict("invoice\u{202E}fdp.exe"), "invoicefdp.exe");

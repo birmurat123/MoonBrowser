@@ -825,6 +825,10 @@ async function moonShowTabMenu(t, x, y) {
     items.push({ sep: true });
     items.push({ label: tr('Sleep Tab'), action: 'sleep' });
     items.push({ label: tr('Close Tab'), action: 'close' });
+    if (tabs.length > 1) {
+      items.push({ label: tr('Close Other Tabs'), action: 'close_others' });
+      items.push({ label: tr('Close Tabs to the Right'), action: 'close_right' });
+    }
   }
   const act = await moonOpenChoice(items, x, y);
   if (act) handleTabContextAction(t.id, act);

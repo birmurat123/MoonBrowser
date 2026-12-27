@@ -979,7 +979,9 @@ fun BrowserScreen(
                         onMove = { id, d -> vm.moveTab(id, d) },
                         onAssignGroup = { id, g -> vm.assignTabGroup(id, g) },
                         onRenameGroup = { old, new -> vm.renameTabGroup(old, new) },
-                        onUngroup = { vm.ungroupTabs(it) }
+                        onUngroup = { vm.ungroupTabs(it) },
+                        onCloseOthers = { vm.closeOtherTabs(it) },
+                        onCloseRight = { vm.closeTabsToTheRight(it) }
                     )
                 )
                 ActiveSheet.BOOKMARKS -> BookmarksSheet(
@@ -997,6 +999,7 @@ fun BrowserScreen(
                 ActiveSheet.DOWNLOADS -> DownloadsSheet(
                     state = state,
                     onCancel = { vm.cancelDownload(it) },
+                    onRetry = { vm.retryDownload(it) },
                     onOpen = { vm.openDownload(it.id) },
                     onShowFolder = { vm.showDownloadsFolder() },
                     onCopyUrl = { vm.copyDownloadUrl(it) },
@@ -2037,6 +2040,7 @@ private fun HistorySheet(state: BrowserUiState, onOpen: (String) -> Unit, onClea
 private fun DownloadsSheet(
     state: BrowserUiState,
     onCancel: (com.moonbrowser.android.model.DownloadEntry) -> Unit,
+    onRetry: (com.moonbrowser.android.model.DownloadEntry) -> Unit,
     onOpen: (com.moonbrowser.android.model.DownloadEntry) -> Unit,
     onShowFolder: () -> Unit,
     onCopyUrl: (com.moonbrowser.android.model.DownloadEntry) -> Unit,
@@ -2091,6 +2095,9 @@ private fun DownloadsSheet(
                             }
                         }
                         if (done) TextButton(onClick = { onOpen(d) }) { Text("Open") }
+                        if (d.status == "failed" || d.status == "cancelled" || d.status == "missing") {
+                            TextButton(onClick = { onRetry(d) }) { Text("Retry") }
+                        }
                         if (active) TextButton(onClick = { onCancel(d) }) { Text("Cancel", color = MoonDanger) }
                         IconButton(onClick = { onCopyUrl(d) }) { Text("🔗") }
                         if (!active) IconButton(onClick = { onRemove(d) }) { Text("✕", color = MoonMuted) }

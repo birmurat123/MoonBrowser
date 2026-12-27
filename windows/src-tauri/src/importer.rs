@@ -2075,12 +2075,12 @@ pub fn parse_netscape_html_bookmarks(html: &str) -> Vec<(String, String)> {
 }
 
 fn decode_html_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
+    s.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 pub fn parse_passwords_csv_file(path: &Path) -> Result<Vec<ImportedPassword>, String> {
@@ -2309,6 +2309,11 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].0, "Example & Docs");
         assert_eq!(items[0].1, "https://example.com/?a=1&b=2");
+        let encoded = parse_netscape_html_bookmarks(
+            r#"<A HREF="https://example.com/a&amp;lt;b">A &amp;lt; B</A>"#,
+        );
+        assert_eq!(encoded[0].0, "A &lt; B");
+        assert_eq!(encoded[0].1, "https://example.com/a&lt;b");
     }
 
     #[test]

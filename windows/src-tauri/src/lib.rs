@@ -1218,6 +1218,60 @@ fn close_tab(
 }
 
 #[tauri::command]
+fn close_other_tabs(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    tab_id: String,
+) -> BrowserSnapshot {
+    let ids = {
+        let tabs = state.tabs.lock().unwrap();
+        tab_ids_to_close(&tabs, &tab_id, true)
+    };
+    let mut snap = build_snapshot(&state);
+    for id in ids {
+        snap = close_tab(app.clone(), state.clone(), id);
+    }
+    snap
+}
+
+#[tauri::command]
+fn close_tabs_to_the_right(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    tab_id: String,
+) -> BrowserSnapshot {
+    let ids = {
+        let tabs = state.tabs.lock().unwrap();
+        tab_ids_to_close(&tabs, &tab_id, false)
+    };
+    let mut snap = build_snapshot(&state);
+    for id in ids {
+        snap = close_tab(app.clone(), state.clone(), id);
+    }
+    snap
+}
+
+#[tauri::command]
+fn retry_download(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    id: String,
+) -> Result<BrowserSnapshot, String> {
+    let url = {
+        let dls = state.downloads.lock().unwrap();
+        let item = dls.iter().find(|d| d.id == id).ok_or_else(|| "Download not found.".to_string())?;
+        if item.state != "interrupted" && item.state != "cancelled" {
+            return Err("Only an interrupted or cancelled download can be retried.".to_string());
+        }
+        item.url.clone()
+    };
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("This download cannot be retried.".to_string());
+    }
+    Ok(navigate(app, state, url))
+}
+
+#[tauri::command]
 fn reopen_closed_tab(app: AppHandle, state: State<'_, Arc<SharedState>>) -> BrowserSnapshot {
     reopen_closed_tab_at(app, state, None)
 }
@@ -2891,6 +2945,45 @@ fn normalize_url_key(url: &str) -> String {
     url.trim().trim_end_matches('/').to_ascii_lowercase()
 }
 
+fn sanitize_imported_bookmark(title: &str, url: &str) -> Option<(String, String)> {
+    if url.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    let url = url.trim();
+    if url.len() > 4096 {
+        return None;
+    }
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return None;
+    }
+    let title: String = title.chars().filter(|c| !c.is_control()).take(500).collect();
+    let title = title.trim();
+    Some((
+        if title.is_empty() { url.to_string() } else { title.to_string() },
+        url.to_string(),
+    ))
+}
+
+fn tab_ids_to_close(tabs: &[TabMeta], anchor_id: &str, others: bool) -> Vec<String> {
+    let Some(anchor) = tabs.iter().position(|t| t.id == anchor_id) else {
+        return Vec::new();
+    };
+    tabs.iter()
+        .enumerate()
+        .filter(|(idx, tab)| {
+            if tab.id == anchor_id || tab.pinned || is_hub_url(&tab.url) {
+                return false;
+            }
+            if others {
+                true
+            } else {
+                *idx > anchor
+            }
+        })
+        .map(|(_, tab)| tab.id.clone())
+        .collect()
+}
+
 fn normalize_origin_key(url: &str) -> Option<String> {
     let parsed = url::Url::parse(url.trim()).ok()?;
     let host = parsed.host_str()?.to_ascii_lowercase();
@@ -3013,6 +3106,9 @@ fn merge_imported_bookmarks_with_folders(
     let mut candidates: Vec<(String, String, String)> = Vec::new();
 
     for (title, url, folder) in raw_items {
+        let Some((title, url)) = sanitize_imported_bookmark(&title, &url) else {
+            continue;
+        };
         let key = normalize_url_key(&url);
         let clean_folder = clean_folder_path(&folder);
         candidates.push((title.clone(), url.clone(), clean_folder.clone()));
@@ -7246,6 +7342,9 @@ pub fn run() {
             duplicate_tab,
             switch_tab,
             close_tab,
+            close_other_tabs,
+            close_tabs_to_the_right,
+            retry_download,
             reopen_closed_tab,
             reopen_closed_tab_at,
             list_closed_tabs,
@@ -7924,6 +8023,42 @@ mod win_lifecycle {
                 .await;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod wave9_tab_and_import_tests {
+    use super::{sanitize_imported_bookmark, tab_ids_to_close};
+    use crate::state::TabMeta;
+
+    #[test]
+    fn imported_bookmarks_reject_unsafe_urls_and_cap_titles() {
+        assert!(sanitize_imported_bookmark("x", "javascript:alert(1)").is_none());
+        assert!(sanitize_imported_bookmark("x", "https://ok.example/\n").is_none());
+        let (title, url) = sanitize_imported_bookmark(&"t".repeat(600), " https://ok.example/ ").unwrap();
+        assert_eq!(title.chars().count(), 500);
+        assert_eq!(url, "https://ok.example/");
+        let (title, _) = sanitize_imported_bookmark("  ", "https://ok.example/").unwrap();
+        assert_eq!(title, "https://ok.example/");
+    }
+
+    #[test]
+    fn close_others_and_close_to_the_right_keep_pinned_and_hub_tabs() {
+        let mut hub = TabMeta::new("moon://gaming".into(), false, false);
+        hub.id = "hub".into();
+        let mut pin = TabMeta::new("https://pin.example/".into(), false, false);
+        pin.id = "pin".into();
+        pin.pinned = true;
+        let mut a = TabMeta::new("https://a.example/".into(), false, false);
+        a.id = "a".into();
+        let mut b = TabMeta::new("https://b.example/".into(), false, false);
+        b.id = "b".into();
+        let mut c = TabMeta::new("https://c.example/".into(), false, false);
+        c.id = "c".into();
+        let tabs = vec![hub, pin, a, b, c];
+        assert_eq!(tab_ids_to_close(&tabs, "b", true), vec!["a".to_string(), "c".to_string()]);
+        assert_eq!(tab_ids_to_close(&tabs, "a", false), vec!["b".to_string(), "c".to_string()]);
+        assert!(tab_ids_to_close(&tabs, "missing", true).is_empty());
     }
 }
 

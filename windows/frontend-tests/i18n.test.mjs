@@ -110,6 +110,16 @@ test('address suggestions rank prefix matches and skip duplicate urls', async ()
   assert.match(app, /omnibox-suggest/);
 });
 
+test('tab menu can close other tabs and interrupted downloads can be retried', () => {
+  const menus = fs.readFileSync(path.join(root, 'src/menus.js'), 'utf8');
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  assert.match(menus, /Close Other Tabs/);
+  assert.match(menus, /Close Tabs to the Right/);
+  assert.match(app, /close_other_tabs/);
+  assert.match(app, /close_tabs_to_the_right/);
+  assert.match(app, /retry_download/);
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

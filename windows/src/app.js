@@ -400,6 +400,10 @@ function handleTabContextAction(tabId, action) {
   } else if (action === 'close') {
     playUiSound('close_tab');
     invoke('close_tab', { tabId }).then(applySnapshot);
+  } else if (action === 'close_others') {
+    invoke('close_other_tabs', { tabId }).then(applySnapshot);
+  } else if (action === 'close_right') {
+    invoke('close_tabs_to_the_right', { tabId }).then(applySnapshot);
   } else if (action === 'detach') {
     invoke('detach_tab', { tabId, screenX: window.screenX + 160, screenY: window.screenY + 90 })
       .then(applySnapshot).catch(e => showToast(String(e)));
@@ -1789,8 +1793,9 @@ async function renderPanel() {
         row.className = 'list-item';
         row.style.cursor = 'pointer';
         row.innerHTML = `<div class="list-item-title">${escapeHtml(ct.title || ct.url)}</div><div class="list-item-sub">${escapeHtml(ct.url)}</div>`;
-        row.addEventListener('click', () => {
-          invoke('reopen_closed_tab_at', { index: ct.index }).then(applySnapshot);
+        row.addEventListener('click', async () => {
+          applySnapshot(await invoke('reopen_closed_tab_at', { index: ct.index }));
+          if (openPanel === 'history') renderPanel();
         });
         closedWrap.appendChild(row);
       }
@@ -1934,6 +1939,9 @@ async function renderDownloadsPanel(body) {
     }
     if (d.state === 'in_progress') btn('⏸', 'Pause', () => invoke('pause_download', { id: d.id }));
     if (d.state === 'paused' || (d.can_resume && d.state !== 'completed' && d.state !== 'cancelled')) btn('▶', 'Resume', () => invoke('resume_download', { id: d.id }));
+    if (d.state === 'interrupted' || d.state === 'cancelled') {
+      btn('↻', 'Retry download', () => invoke('retry_download', { id: d.id }).then(applySnapshot).catch(err));
+    }
     if (active) btn('✕', 'Cancel download', () => invoke('cancel_download', { id: d.id }));
     btn('🔗', 'Copy download URL', () => {
       if (navigator.clipboard) navigator.clipboard.writeText(d.url || '').then(() => showToast(tr('Download URL copied'))).catch(err);

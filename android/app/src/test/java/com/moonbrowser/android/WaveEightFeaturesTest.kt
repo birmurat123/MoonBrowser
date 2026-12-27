@@ -7,6 +7,7 @@ import org.junit.Test
 
 class WaveEightFeaturesTest {
 
+
     @Test
     fun omniboxRanksPrefixBookmarkAheadOfLaterHistoryAndDedupesUrls() {
         val hits = OmniboxSuggest.rank(

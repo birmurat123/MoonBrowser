@@ -2748,7 +2748,7 @@ fn vault_export(
     path: String,
     export_password: String,
 ) -> Result<(), String> {
-    if !audit_hardening::is_safe_user_save_path(&path, &["json", "vault"]) {
+    if !audit_hardening::is_safe_user_save_path(&path, &["json", "vault", "moonvault"]) {
         return Err("Choose a vault export file.".to_string());
     }
     state
@@ -2764,7 +2764,7 @@ fn vault_import(
     path: String,
     import_password: String,
 ) -> Result<usize, String> {
-    if !audit_hardening::is_safe_user_read_path(&path, &["json", "vault"]) {
+    if !audit_hardening::is_safe_user_read_path(&path, &["json", "vault", "moonvault"]) {
         return Err("Choose a vault file.".to_string());
     }
     state
@@ -4278,7 +4278,14 @@ async fn detach_tab(
         cmd.arg("--pos")
             .arg(format!("{},{}", (screen_x - 120.0).round(), (screen_y - 18.0).round()))
             .arg(&url);
-        if let Some(handoff) = prepare_satellite_cookie_handoff(&app, incognito).await {
+        let container = state
+            .tabs
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|t| t.id == tab_id)
+            .and_then(|t| t.container_id.clone());
+        if let Some(handoff) = prepare_satellite_cookie_handoff(&app, incognito || container.is_some()).await {
             cmd.arg("--cookie-handoff").arg(handoff);
         }
         cmd.spawn().map_err(|e| e.to_string())?;
@@ -5282,7 +5289,13 @@ async fn open_url_in_new_window(
         cmd.arg("--ghost");
     } else {
         cmd.arg("--satellite");
-        if let Some(handoff) = prepare_satellite_cookie_handoff(&app, false).await {
+        let skip_handoff = {
+            let active = state.active_tab_id.lock().unwrap().clone();
+            state.tabs.lock().unwrap().iter().any(|t| {
+                active.as_deref() == Some(t.id.as_str()) && (t.incognito || t.container_id.is_some())
+            })
+        };
+        if let Some(handoff) = prepare_satellite_cookie_handoff(&app, skip_handoff).await {
             cmd.arg("--cookie-handoff").arg(handoff);
         }
     }
@@ -6895,10 +6908,11 @@ pub fn run() {
                 });
             }
             let _ = webview_mgr::init_host_from_main_window(&handle);
-            if shared.is_satellite {
+            let satellite_private = std::env::args().any(|a| a == "--private");
+            if shared.is_satellite && !satellite_private {
                 let cookies = load_cookie_handoff();
                 if !cookies.is_empty() {
-                    webview_mgr::import_cookies_cdp(&handle, cookies);
+                    webview_mgr::queue_session_cookies(cookies);
                 }
             }
             if single_instance_enabled {

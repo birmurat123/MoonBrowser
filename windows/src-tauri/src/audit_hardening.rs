@@ -446,6 +446,10 @@ mod tests {
         assert!(!is_safe_user_save_path("", &["png"]));
         assert!(is_safe_user_read_path(good, &["png"]));
         assert!(!is_safe_user_read_path("notes.json", &["json"]));
+        #[cfg(windows)]
+        assert!(is_safe_user_save_path(r"C:\Users\Public\Documents\backup.moonvault", &["moonvault"]));
+        #[cfg(not(windows))]
+        assert!(is_safe_user_save_path("/tmp/backup.moonvault", &["moonvault"]));
     }
 
     #[test]

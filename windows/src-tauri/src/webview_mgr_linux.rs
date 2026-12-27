@@ -2219,6 +2219,8 @@ pub async fn dump_session_cookies(_app: AppHandle) -> Vec<crate::importer::Impor
     Vec::new()
 }
 
+pub fn queue_session_cookies(_cookies: Vec<crate::importer::ImportedCookie>) {}
+
 
 // Linux keeps its native menus; these are no-ops so shared commands compile.
 #[allow(dead_code)]

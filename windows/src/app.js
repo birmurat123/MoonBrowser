@@ -4874,6 +4874,13 @@ function handleShortcutAction(act) {
     case 'find_in_page':
       openFindBar();
       break;
+    case 'find_next':
+    case 'find_prev': {
+      if (!findBarOpen) openFindBar();
+      const q = document.getElementById('find-input')?.value || '';
+      invoke('find_in_page', { query: q, forward: act !== 'find_prev' });
+      break;
+    }
     case 'panel_history':
       togglePanel('history');
       break;

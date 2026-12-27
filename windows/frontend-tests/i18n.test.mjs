@@ -57,6 +57,13 @@ test('wave 2 history and find strings are translated', () => {
   }
 });
 
+test('vault export accepts the .moonvault extension used by the save dialog', () => {
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  const rust = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8');
+  assert.match(app, /extensions: \['moonvault'\]/);
+  assert.match(rust, /"json", "vault", "moonvault"/);
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

@@ -2463,14 +2463,31 @@ pub fn autofill_active_tab(app: &AppHandle, username: String, password: String) 
 pub async fn dump_session_cookies(app: AppHandle) -> Vec<crate::importer::ImportedCookie> {
     let (tx, rx) = tokio::sync::oneshot::channel::<Vec<crate::importer::ImportedCookie>>();
     let scheduled = app.run_on_main_thread(move || {
+        let blocked = app.try_state::<Arc<SharedState>>().map(|st| {
+            if st.is_ghost_window {
+                return true;
+            }
+            let active = st.active_tab_id.lock().unwrap().clone();
+            st.tabs.lock().unwrap().iter().any(|t| {
+                active.as_deref() == Some(t.id.as_str()) && (t.incognito || t.container_id.is_some())
+            })
+        }).unwrap_or(true);
+        if blocked {
+            let _ = tx.send(Vec::new());
+            return;
+        }
         HOST.with(|h| {
             let host = h.borrow();
-            let target_wv = host
-                .active_tab_id
-                .as_ref()
-                .and_then(|id| host.tabs.get(id))
-                .map(|t| t.webview.clone())
-                .or_else(|| host.chrome_webview.clone());
+            // Only the ordinary browsing profile may be handed to a normal satellite.
+            let target_wv = host.active_tab_id.as_ref().and_then(|id| {
+                host.tabs.get(id).and_then(|t| {
+                    if t.incognito {
+                        None
+                    } else {
+                        Some(t.webview.clone())
+                    }
+                })
+            });
             let Some(wv) = target_wv else {
                 let _ = tx.send(Vec::new());
                 return;
@@ -2504,6 +2521,53 @@ pub async fn dump_session_cookies(app: AppHandle) -> Vec<crate::importer::Import
     rx.await.unwrap_or_default()
 }
 
+static PENDING_HANDOFF_COOKIES: std::sync::Mutex<Vec<crate::importer::ImportedCookie>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn apply_cookies_to_webview(wv: &ICoreWebView2, cookies: &[crate::importer::ImportedCookie]) {
+    for c in cookies {
+        let mut obj = serde_json::json!({
+            "name": c.name,
+            "value": c.value,
+            "domain": c.host,
+            "path": if c.path.is_empty() { "/" } else { c.path.as_str() },
+            "secure": c.is_secure,
+            "httpOnly": c.is_http_only,
+        });
+        if c.expires_utc > 0 {
+            obj["expires"] = serde_json::json!(c.expires_utc as f64);
+        }
+        if let Ok(params) = serde_json::to_string(&obj) {
+            let hparams = HSTRING::from(params.as_str());
+            let noop = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+            unsafe {
+                let _ = wv.CallDevToolsProtocolMethod(w!("Network.setCookie"), &hparams, &noop);
+            }
+        }
+    }
+}
+
+/// Hold satellite handoff cookies until a normal browsing-profile tab WebView exists.
+pub fn queue_session_cookies(cookies: Vec<crate::importer::ImportedCookie>) {
+    if cookies.is_empty() {
+        return;
+    }
+    // Applied later, when the first ordinary browsing-profile tab WebView is created.
+    *PENDING_HANDOFF_COOKIES.lock().unwrap_or_else(|e| e.into_inner()) = cookies;
+}
+
+fn apply_pending_handoff_cookies(webview: &ICoreWebView2, incognito: bool) {
+    if incognito {
+        return;
+    }
+    let mut pending = PENDING_HANDOFF_COOKIES.lock().unwrap_or_else(|e| e.into_inner());
+    if pending.is_empty() {
+        return;
+    }
+    apply_cookies_to_webview(webview, &pending);
+    pending.clear();
+}
+
 /// Apply opted-in imported cookies into WebView2's cookie jar via CDP `Network.setCookie`
 /// (only called when the user explicitly opts into Cookies on the Import screen).
 pub fn import_cookies_cdp(app: &AppHandle, cookies: Vec<crate::importer::ImportedCookie>) {
@@ -2522,26 +2586,7 @@ pub fn import_cookies_cdp(app: &AppHandle, cookies: Vec<crate::importer::Importe
             let Some(wv) = target_wv else {
                 return;
             };
-            for c in cookies {
-                let mut obj = serde_json::json!({
-                    "name": c.name,
-                    "value": c.value,
-                    "domain": c.host,
-                    "path": if c.path.is_empty() { "/" } else { c.path.as_str() },
-                    "secure": c.is_secure,
-                    "httpOnly": c.is_http_only,
-                });
-                if c.expires_utc > 0 {
-                    obj["expires"] = serde_json::json!(c.expires_utc as f64);
-                }
-                if let Ok(params) = serde_json::to_string(&obj) {
-                    let hparams = HSTRING::from(params.as_str());
-                    let noop = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
-                    unsafe {
-                        let _ = wv.CallDevToolsProtocolMethod(w!("Network.setCookie"), &hparams, &noop);
-                    }
-                }
-            }
+            apply_cookies_to_webview(&wv, &cookies);
         });
     });
 }
@@ -2912,6 +2957,15 @@ fn create_tab_controller_inner(
                 }
                 apply_bounds_to_active(&host);
             });
+            let tab_has_container = state_cb
+                .tabs
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|t| t.id == tab_id_cb && t.container_id.is_some());
+            if !incognito && !tab_has_container {
+                apply_pending_handoff_cookies(&webview, incognito);
+            }
             if !incognito {
                 ext_sync_once(&app_cb, &state_cb);
             }
@@ -3068,6 +3122,7 @@ fn attach_accelerator_shortcuts(controller: &ICoreWebView2Controller, app: AppHa
         let action: Option<&str> = match (ctrl, shift, alt, vk) {
             (true, false, false, 0x54) => Some("new_tab"),          // Ctrl+T
             (true, true, false, 0x54) => Some("reopen_closed"),     // Ctrl+Shift+T
+            (true, true, false, 0x44) => Some("duplicate_tab"),     // Ctrl+Shift+D
             (true, true, false, 0x4E) => Some("new_incognito"),     // Ctrl+Shift+N
             (true, true, false, 0x47) => Some("new_ghost"),         // Ctrl+Shift+G
             (true, false, false, 0x57) => Some("close_tab"),        // Ctrl+W
@@ -3077,6 +3132,9 @@ fn attach_accelerator_shortcuts(controller: &ICoreWebView2Controller, app: AppHa
             (true, false, false, 0x4C) => Some("focus_omnibox"),    // Ctrl+L
             (false, false, true, 0x44) => Some("focus_omnibox"),    // Alt+D
             (true, false, false, 0x46) => Some("find_in_page"),     // Ctrl+F
+            (true, false, false, 0x47) => Some("find_next"),        // Ctrl+G
+            (false, false, false, 0x72) => Some("find_next"),       // F3
+            (false, true, false, 0x72) => Some("find_prev"),        // Shift+F3
             (true, false, false, 0x48) => Some("panel_history"),    // Ctrl+H
             (true, false, false, 0x4A) => Some("panel_downloads"),  // Ctrl+J
             (true, false, false, 0x44) => Some("bookmark"),         // Ctrl+D

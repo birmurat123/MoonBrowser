@@ -188,4 +188,27 @@
     <string name="tabs_no_match">Keine passenden Tabs.</string>
     <string name="downloads_count">Downloads (%1$d)</string>
     <string name="bookmark_delete">Löschen</string>
+    <string name="tabs_title">Tabs (%1$d)</string>
+    <string name="tabs_sleep">Schlafen</string>
+    <string name="tabs_private">Privat</string>
+    <string name="tabs_new">+ Tab</string>
+    <string name="tabs_search">Tabs suchen...</string>
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_empty">Noch keine Downloads. Dateien werden im Download-Ordner gespeichert.</string>
+    <string name="downloads_folder">Ordner</string>
+    <string name="downloads_clear_completed">Abgeschlossene löschen</string>
+    <string name="downloads_open">Öffnen</string>
+    <string name="downloads_cancel">Abbrechen</string>
+    <string name="tabs_memory">Speicher: %1$d MB · Aktive Seiten: %2$d</string>
+    <string name="tabs_sleeping">Im Ruhezustand</string>
+    <string name="tabs_cluster">Gruppe:</string>
+    <string name="downloads_items">%1$d Eintrag/Einträge · %2$s</string>
+    <string name="downloads_progress">%1$d%% · %2$s von %3$s</string>
+    <string name="downloads_completed">Abgeschlossen · %1$s</string>
+    <string name="downloads_missing">Datei fehlt oder wurde verschoben</string>
+    <string name="downloads_failed">Fehlgeschlagen</string>
+    <string name="downloads_cancelled">Abgebrochen</string>
+    <string name="settings_search">Einstellungen suchen (Design, Datenschutz, Proxy, Ruhezustand…)</string>
+    <string name="settings_clear_search">Suche löschen</string>
+    <string name="settings_no_match">Keine Einstellungen passen zu "%1$s".</string>
 </resources>

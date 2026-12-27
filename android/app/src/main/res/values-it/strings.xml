@@ -188,4 +188,27 @@
     <string name="tabs_no_match">Nessuna scheda corrispondente.</string>
     <string name="downloads_count">Download (%1$d)</string>
     <string name="bookmark_delete">Elimina</string>
+    <string name="tabs_title">Schede (%1$d)</string>
+    <string name="tabs_sleep">Sospendi</string>
+    <string name="tabs_private">Privata</string>
+    <string name="tabs_new">+ Scheda</string>
+    <string name="tabs_search">Cerca schede...</string>
+    <string name="downloads_title">Download</string>
+    <string name="downloads_empty">Nessun download. I file vengono salvati nella cartella Download.</string>
+    <string name="downloads_folder">Cartella</string>
+    <string name="downloads_clear_completed">Cancella completati</string>
+    <string name="downloads_open">Apri</string>
+    <string name="downloads_cancel">Annulla</string>
+    <string name="tabs_memory">Memoria: %1$d MB · Pagine attive: %2$d</string>
+    <string name="tabs_sleeping">In sospensione</string>
+    <string name="tabs_cluster">Gruppo:</string>
+    <string name="downloads_items">%1$d elemento/i · %2$s</string>
+    <string name="downloads_progress">%1$d%% · %2$s di %3$s</string>
+    <string name="downloads_completed">Completato · %1$s</string>
+    <string name="downloads_missing">File mancante o spostato</string>
+    <string name="downloads_failed">Non riuscito</string>
+    <string name="downloads_cancelled">Annullato</string>
+    <string name="settings_search">Cerca impostazioni (tema, privacy, proxy, sospensione…)</string>
+    <string name="settings_clear_search">Cancella ricerca</string>
+    <string name="settings_no_match">Nessuna impostazione corrisponde a "%1$s".</string>
 </resources>

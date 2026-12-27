@@ -188,4 +188,27 @@
     <string name="tabs_no_match">Aucun onglet correspondant.</string>
     <string name="downloads_count">Téléchargements (%1$d)</string>
     <string name="bookmark_delete">Supprimer</string>
+    <string name="tabs_title">Onglets (%1$d)</string>
+    <string name="tabs_sleep">Veille</string>
+    <string name="tabs_private">Privé</string>
+    <string name="tabs_new">+ Onglet</string>
+    <string name="tabs_search">Rechercher des onglets...</string>
+    <string name="downloads_title">Téléchargements</string>
+    <string name="downloads_empty">Aucun téléchargement pour le moment. Les fichiers vont dans le dossier Téléchargements.</string>
+    <string name="downloads_folder">Dossier</string>
+    <string name="downloads_clear_completed">Effacer les terminés</string>
+    <string name="downloads_open">Ouvrir</string>
+    <string name="downloads_cancel">Annuler</string>
+    <string name="tabs_memory">Mémoire : %1$d Mo · Pages actives : %2$d</string>
+    <string name="tabs_sleeping">En veille</string>
+    <string name="tabs_cluster">Groupe :</string>
+    <string name="downloads_items">%1$d élément(s) · %2$s</string>
+    <string name="downloads_progress">%1$d %% · %2$s sur %3$s</string>
+    <string name="downloads_completed">Terminé · %1$s</string>
+    <string name="downloads_missing">Fichier manquant ou déplacé</string>
+    <string name="downloads_failed">Échec</string>
+    <string name="downloads_cancelled">Annulé</string>
+    <string name="settings_search">Rechercher dans les réglages (thème, confidentialité, proxy, veille…)</string>
+    <string name="settings_clear_search">Effacer la recherche</string>
+    <string name="settings_no_match">Aucun réglage ne correspond à « %1$s ».</string>
 </resources>

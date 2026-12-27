@@ -188,4 +188,27 @@
     <string name="tabs_no_match">Nenhuma guia correspondente.</string>
     <string name="downloads_count">Downloads (%1$d)</string>
     <string name="bookmark_delete">Excluir</string>
+    <string name="tabs_title">Guias (%1$d)</string>
+    <string name="tabs_sleep">Suspender</string>
+    <string name="tabs_private">Privada</string>
+    <string name="tabs_new">+ Guia</string>
+    <string name="tabs_search">Pesquisar guias...</string>
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_empty">Ainda não há downloads. Os arquivos vão para a pasta Downloads.</string>
+    <string name="downloads_folder">Pasta</string>
+    <string name="downloads_clear_completed">Limpar concluídos</string>
+    <string name="downloads_open">Abrir</string>
+    <string name="downloads_cancel">Cancelar</string>
+    <string name="tabs_memory">Memória: %1$d MB · Páginas ativas: %2$d</string>
+    <string name="tabs_sleeping">Em suspensão</string>
+    <string name="tabs_cluster">Grupo:</string>
+    <string name="downloads_items">%1$d item(ns) · %2$s</string>
+    <string name="downloads_progress">%1$d%% · %2$s de %3$s</string>
+    <string name="downloads_completed">Concluído · %1$s</string>
+    <string name="downloads_missing">Arquivo ausente ou movido</string>
+    <string name="downloads_failed">Falhou</string>
+    <string name="downloads_cancelled">Cancelado</string>
+    <string name="settings_search">Pesquisar configurações (tema, privacidade, proxy, suspensão…)</string>
+    <string name="settings_clear_search">Limpar pesquisa</string>
+    <string name="settings_no_match">Nenhuma configuração corresponde a "%1$s".</string>
 </resources>

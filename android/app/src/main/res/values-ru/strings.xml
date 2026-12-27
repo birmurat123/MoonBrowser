@@ -188,4 +188,27 @@
     <string name="tabs_no_match">Подходящих вкладок нет.</string>
     <string name="downloads_count">Загрузки (%1$d)</string>
     <string name="bookmark_delete">Удалить</string>
+    <string name="tabs_title">Вкладки (%1$d)</string>
+    <string name="tabs_sleep">Сон</string>
+    <string name="tabs_private">Приватная</string>
+    <string name="tabs_new">+ Вкладка</string>
+    <string name="tabs_search">Поиск вкладок...</string>
+    <string name="downloads_title">Загрузки</string>
+    <string name="downloads_empty">Загрузок пока нет. Файлы сохраняются в папку Загрузки.</string>
+    <string name="downloads_folder">Папка</string>
+    <string name="downloads_clear_completed">Очистить завершённые</string>
+    <string name="downloads_open">Открыть</string>
+    <string name="downloads_cancel">Отмена</string>
+    <string name="tabs_memory">Память: %1$d МБ · Открытые страницы: %2$d</string>
+    <string name="tabs_sleeping">Спит</string>
+    <string name="tabs_cluster">Группа:</string>
+    <string name="downloads_items">%1$d элемент(ов) · %2$s</string>
+    <string name="downloads_progress">%1$d%% · %2$s из %3$s</string>
+    <string name="downloads_completed">Готово · %1$s</string>
+    <string name="downloads_missing">Файл отсутствует или перемещён</string>
+    <string name="downloads_failed">Ошибка</string>
+    <string name="downloads_cancelled">Отменено</string>
+    <string name="settings_search">Поиск настроек (тема, конфиденциальность, прокси, сон…)</string>
+    <string name="settings_clear_search">Очистить поиск</string>
+    <string name="settings_no_match">Нет настроек по запросу «%1$s».</string>
 </resources>

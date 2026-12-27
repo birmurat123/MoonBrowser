@@ -188,4 +188,27 @@
     <string name="tabs_no_match">कोई मेल खाती टैब नहीं।</string>
     <string name="downloads_count">डाउनलोड (%1$d)</string>
     <string name="bookmark_delete">हटाएँ</string>
+    <string name="tabs_title">टैब (%1$d)</string>
+    <string name="tabs_sleep">सुलाएँ</string>
+    <string name="tabs_private">निजी</string>
+    <string name="tabs_new">+ टैब</string>
+    <string name="tabs_search">टैब खोजें...</string>
+    <string name="downloads_title">डाउनलोड</string>
+    <string name="downloads_empty">अभी कोई डाउनलोड नहीं। फ़ाइलें डाउनलोड फ़ोल्डर में सहेजी जाती हैं।</string>
+    <string name="downloads_folder">फ़ोल्डर</string>
+    <string name="downloads_clear_completed">पूर्ण साफ़ करें</string>
+    <string name="downloads_open">खोलें</string>
+    <string name="downloads_cancel">रद्द करें</string>
+    <string name="tabs_memory">मेमोरी: %1$d MB · खुले पेज: %2$d</string>
+    <string name="tabs_sleeping">सो रहा है</string>
+    <string name="tabs_cluster">समूह:</string>
+    <string name="downloads_items">%1$d आइटम · %2$s</string>
+    <string name="downloads_progress">%1$d%% · %2$s / %3$s</string>
+    <string name="downloads_completed">पूरा · %1$s</string>
+    <string name="downloads_missing">फ़ाइल गायब या स्थानांतरित</string>
+    <string name="downloads_failed">विफल</string>
+    <string name="downloads_cancelled">रद्द</string>
+    <string name="settings_search">सेटिंग खोजें (थीम, गोपनीयता, प्रॉक्सी, नींद…)</string>
+    <string name="settings_clear_search">खोज साफ़ करें</string>
+    <string name="settings_no_match">"%1$s" से कोई सेटिंग मेल नहीं खाती।</string>
 </resources>

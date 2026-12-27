@@ -188,4 +188,27 @@
     <string name="tabs_no_match">Eşleşen sekme yok.</string>
     <string name="downloads_count">İndirmeler (%1$d)</string>
     <string name="bookmark_delete">Sil</string>
+    <string name="tabs_title">Sekmeler (%1$d)</string>
+    <string name="tabs_sleep">Uyut</string>
+    <string name="tabs_private">Gizli</string>
+    <string name="tabs_new">+ Sekme</string>
+    <string name="tabs_search">Sekmelerde ara...</string>
+    <string name="downloads_title">İndirmeler</string>
+    <string name="downloads_empty">Henüz indirme yok. Dosyalar İndirilenler klasörüne kaydedilir.</string>
+    <string name="downloads_folder">Klasör</string>
+    <string name="downloads_clear_completed">Tamamlananları temizle</string>
+    <string name="downloads_open">Aç</string>
+    <string name="downloads_cancel">İptal</string>
+    <string name="tabs_memory">Bellek: %1$d MB · Açık sayfa: %2$d</string>
+    <string name="tabs_sleeping">Uyuyor</string>
+    <string name="tabs_cluster">Grup:</string>
+    <string name="downloads_items">%1$d öğe · %2$s</string>
+    <string name="downloads_progress">%%%1$d · %2$s / %3$s</string>
+    <string name="downloads_completed">Tamamlandı · %1$s</string>
+    <string name="downloads_missing">Dosya yok veya taşınmış</string>
+    <string name="downloads_failed">Başarısız</string>
+    <string name="downloads_cancelled">İptal edildi</string>
+    <string name="settings_search">Ayarlarda ara (tema, gizlilik, vekil, uyku…)</string>
+    <string name="settings_clear_search">Aramayı temizle</string>
+    <string name="settings_no_match">"%1$s" ile eşleşen ayar yok.</string>
 </resources>

@@ -1826,8 +1826,8 @@ private fun TabsSheet(
         // Header: title on its own line, action buttons share a full-width row below so
         // "+ Tab" is never pushed off the right edge on narrow screens or with larger fonts.
         Column {
-            Text("Tabs (${state.tabs.size})", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("JVM Heap: ${memSummary.first} MB · Live WebViews: ${memSummary.second}", color = MoonMuted, fontSize = 11.sp)
+            Text(stringResource(R.string.tabs_title, state.tabs.size), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(stringResource(R.string.tabs_memory, memSummary.first, memSummary.second), color = MoonMuted, fontSize = 11.sp)
         }
         Spacer(Modifier.height(8.dp))
         Row(
@@ -1836,17 +1836,17 @@ private fun TabsSheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val tabActionPadding = PaddingValues(horizontal = 4.dp)
-            FilledTonalButton(onClick = onSleepInactive, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("Sleep", fontSize = 11.sp, maxLines = 1) }
+            FilledTonalButton(onClick = onSleepInactive, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text(stringResource(R.string.tabs_sleep), fontSize = 11.sp, maxLines = 1) }
             FilledTonalButton(onClick = onNewGhost, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("👻 Ghost", fontSize = 11.sp, maxLines = 1) }
-            FilledTonalButton(onClick = onNewIncognito, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("Private", fontSize = 11.sp, maxLines = 1) }
-            Button(onClick = onNewTab, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("+ Tab", fontSize = 11.sp, maxLines = 1) }
+            FilledTonalButton(onClick = onNewIncognito, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text(stringResource(R.string.tabs_private), fontSize = 11.sp, maxLines = 1) }
+            Button(onClick = onNewTab, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text(stringResource(R.string.tabs_new), fontSize = 11.sp, maxLines = 1) }
         }
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                placeholder = { Text("Search tabs...") },
+                placeholder = { Text(stringResource(R.string.tabs_search)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
@@ -1913,11 +1913,13 @@ private fun TabsSheet(
                             Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(grp.colorHex)))
                             Spacer(Modifier.width(6.dp))
                         }
+                        val privateLabel = stringResource(R.string.tabs_private)
+                        val sleepingLabel = stringResource(R.string.tabs_sleeping)
                         val prefix = buildString {
                             if (tab.pinned) append("📌 ")
                             if (tab.isGhost) append("[GHOST] ")
-                            else if (tab.incognito) append("[Private] ")
-                            else if (tab.sleeping) append("[Sleeping] ")
+                            else if (tab.incognito) append("[$privateLabel] ")
+                            else if (tab.sleeping) append("[$sleepingLabel] ")
                             if (tab.muted) append("🔇 ")
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -1934,18 +1936,18 @@ private fun TabsSheet(
                             Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.tab_duplicate), tint = MoonMuted, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { onPin(tab.id) }) {
-                            Icon(Icons.Default.PushPin, contentDescription = "Pin", tint = if (tab.pinned) cs.primary else MoonMuted, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.PushPin, contentDescription = stringResource(if (tab.pinned) R.string.tab_unpin else R.string.tab_pin), tint = if (tab.pinned) cs.primary else MoonMuted, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { onMute(tab.id) }) {
-                            Icon(if (tab.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, contentDescription = "Mute", tint = if (tab.muted) MoonWarn else MoonMuted, modifier = Modifier.size(18.dp))
+                            Icon(if (tab.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, contentDescription = stringResource(if (tab.muted) R.string.tab_unmute else R.string.tab_mute), tint = if (tab.muted) MoonWarn else MoonMuted, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { onClose(tab.id) }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = MoonMuted)
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tab_close), tint = MoonMuted)
                         }
                     }
                     // Tab Cluster color pills
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Cluster:", color = MoonMuted, fontSize = 10.sp)
+                        Text(stringResource(R.string.tabs_cluster), color = MoonMuted, fontSize = 10.sp)
                         BrowserViewModel.TAB_GROUPS.forEach { g ->
                             Box(
                                 modifier = Modifier
@@ -2103,17 +2105,17 @@ private fun DownloadsSheet(
     val fmt = { n: Long -> if (n < 0) "?" else if (n < 1048576) "%.0f KB".format(n / 1024.0) else "%.1f MB".format(n / 1048576.0) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Downloads", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = onShowFolder) { Text("Folder") }
-            if (state.downloads.any { it.status != "downloading" }) TextButton(onClick = onClearCompleted) { Text("Clear completed") }
+            Text(stringResource(R.string.downloads_title), fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = onShowFolder) { Text(stringResource(R.string.downloads_folder)) }
+            if (state.downloads.any { it.status != "downloading" }) TextButton(onClick = onClearCompleted) { Text(stringResource(R.string.downloads_clear_completed)) }
         }
         if (state.downloads.isNotEmpty()) {
             val total = state.downloads.sumOf { maxOf(0L, if (it.totalBytes > 0) it.totalBytes else it.receivedBytes) }
-            Text("${state.downloads.size} item(s) · ${fmt(total)}", color = MoonMuted, fontSize = 12.sp)
+            Text(stringResource(R.string.downloads_items, state.downloads.size, fmt(total)), color = MoonMuted, fontSize = 12.sp)
         }
         Spacer(Modifier.height(8.dp))
         if (state.downloads.isEmpty()) {
-            Text("No downloads yet. Saved files go to Android Downloads.", color = MoonMuted)
+            Text(stringResource(R.string.downloads_empty), color = MoonMuted)
         } else {
             LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.downloads, key = { it.id }) { d ->
@@ -2130,14 +2132,14 @@ private fun DownloadsSheet(
                             modifier = Modifier.width(40.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(d.filename, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(d.filename, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val pct = if (d.totalBytes > 0) (d.receivedBytes * 100 / d.totalBytes).toInt() else 0
                             val label = when (d.status) {
-                                "downloading" -> "$pct% · ${fmt(d.receivedBytes)} of ${fmt(d.totalBytes)}"
-                                "completed" -> "Completed · ${fmt(d.totalBytes)}"
-                                "missing" -> "File missing or moved"
-                                "failed" -> "Failed"
-                                "cancelled" -> "Cancelled"
+                                "downloading" -> stringResource(R.string.downloads_progress, pct, fmt(d.receivedBytes), fmt(d.totalBytes))
+                                "completed" -> stringResource(R.string.downloads_completed, fmt(d.totalBytes))
+                                "missing" -> stringResource(R.string.downloads_missing)
+                                "failed" -> stringResource(R.string.downloads_failed)
+                                "cancelled" -> stringResource(R.string.downloads_cancelled)
                                 else -> d.status
                             }
                             Text(label, color = if (d.status == "failed" || d.status == "missing") MoonWarn else MoonMuted, fontSize = 11.sp)
@@ -2146,11 +2148,11 @@ private fun DownloadsSheet(
                                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                             }
                         }
-                        if (done) TextButton(onClick = { onOpen(d) }) { Text("Open") }
+                        if (done) TextButton(onClick = { onOpen(d) }) { Text(stringResource(R.string.downloads_open)) }
                         if (d.status == "failed" || d.status == "cancelled" || d.status == "missing") {
                             TextButton(onClick = { onRetry(d) }) { Text(stringResource(R.string.download_retry)) }
                         }
-                        if (active) TextButton(onClick = { onCancel(d) }) { Text("Cancel", color = MoonDanger) }
+                        if (active) TextButton(onClick = { onCancel(d) }) { Text(stringResource(R.string.downloads_cancel), color = MoonDanger) }
                         IconButton(onClick = { onCopyUrl(d) }) { Text("🔗") }
                         if (!active) IconButton(onClick = { onRemove(d) }) { Text("✕", color = MoonMuted) }
                     }
@@ -2752,12 +2754,12 @@ private fun SettingsSheet(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search settings (theme, privacy, proxy, sleep…)", fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search settings", modifier = Modifier.size(18.dp)) },
+            placeholder = { Text(stringResource(R.string.settings_search), fontSize = 13.sp) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = stringResource(R.string.settings_search), modifier = Modifier.size(18.dp)) },
             trailingIcon = if (searchQuery.isNotEmpty()) {
                 {
                     IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.settings_clear_search), modifier = Modifier.size(18.dp))
                     }
                 }
             } else null,
@@ -2767,7 +2769,7 @@ private fun SettingsSheet(
 
         if (!anyMatches) {
             Text(
-                "No settings match \"$searchQuery\".",
+                stringResource(R.string.settings_no_match, searchQuery),
                 color = MoonMuted,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(vertical = 12.dp)

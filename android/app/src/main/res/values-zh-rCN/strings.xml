@@ -188,4 +188,27 @@
     <string name="tabs_no_match">没有匹配的标签页。</string>
     <string name="downloads_count">下载 (%1$d)</string>
     <string name="bookmark_delete">删除</string>
+    <string name="tabs_title">标签页 (%1$d)</string>
+    <string name="tabs_sleep">休眠</string>
+    <string name="tabs_private">隐私</string>
+    <string name="tabs_new">+ 标签页</string>
+    <string name="tabs_search">搜索标签页...</string>
+    <string name="downloads_title">下载</string>
+    <string name="downloads_empty">还没有下载。文件会保存到下载文件夹。</string>
+    <string name="downloads_folder">文件夹</string>
+    <string name="downloads_clear_completed">清除已完成</string>
+    <string name="downloads_open">打开</string>
+    <string name="downloads_cancel">取消</string>
+    <string name="tabs_memory">内存：%1$d MB · 活动页面：%2$d</string>
+    <string name="tabs_sleeping">休眠中</string>
+    <string name="tabs_cluster">分组：</string>
+    <string name="downloads_items">%1$d 项 · %2$s</string>
+    <string name="downloads_progress">%1$d%% · %2$s / %3$s</string>
+    <string name="downloads_completed">已完成 · %1$s</string>
+    <string name="downloads_missing">文件缺失或已移动</string>
+    <string name="downloads_failed">失败</string>
+    <string name="downloads_cancelled">已取消</string>
+    <string name="settings_search">搜索设置（主题、隐私、代理、休眠…）</string>
+    <string name="settings_clear_search">清除搜索</string>
+    <string name="settings_no_match">没有与“%1$s”匹配的设置。</string>
 </resources>

@@ -188,4 +188,27 @@
     <string name="tabs_no_match">No hay pestañas coincidentes.</string>
     <string name="downloads_count">Descargas (%1$d)</string>
     <string name="bookmark_delete">Eliminar</string>
+    <string name="tabs_title">Pestañas (%1$d)</string>
+    <string name="tabs_sleep">Suspender</string>
+    <string name="tabs_private">Privada</string>
+    <string name="tabs_new">+ Pestaña</string>
+    <string name="tabs_search">Buscar pestañas...</string>
+    <string name="downloads_title">Descargas</string>
+    <string name="downloads_empty">Aún no hay descargas. Los archivos se guardan en la carpeta Descargas.</string>
+    <string name="downloads_folder">Carpeta</string>
+    <string name="downloads_clear_completed">Borrar completadas</string>
+    <string name="downloads_open">Abrir</string>
+    <string name="downloads_cancel">Cancelar</string>
+    <string name="tabs_memory">Memoria: %1$d MB · Páginas activas: %2$d</string>
+    <string name="tabs_sleeping">En reposo</string>
+    <string name="tabs_cluster">Grupo:</string>
+    <string name="downloads_items">%1$d elemento(s) · %2$s</string>
+    <string name="downloads_progress">%1$d%% · %2$s de %3$s</string>
+    <string name="downloads_completed">Completada · %1$s</string>
+    <string name="downloads_missing">Archivo ausente o movido</string>
+    <string name="downloads_failed">Error</string>
+    <string name="downloads_cancelled">Cancelada</string>
+    <string name="settings_search">Buscar ajustes (tema, privacidad, proxy, reposo…)</string>
+    <string name="settings_clear_search">Borrar búsqueda</string>
+    <string name="settings_no_match">Ningún ajuste coincide con "%1$s".</string>
 </resources>

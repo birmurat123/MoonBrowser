@@ -301,6 +301,17 @@ function moonLoadFavicon(url, containerEl, allowRetry) {
 }
 
 
+function placeChromeToast(el) {
+  if (!el) return;
+  const chrome = document.getElementById('chrome-top');
+  const bottom = chrome ? chrome.getBoundingClientRect().bottom : 72;
+  const height = el.offsetHeight || 28;
+  el.style.top = Math.max(6, Math.round(bottom - height - 6)) + 'px';
+  el.style.left = '50%';
+  el.style.right = 'auto';
+  el.style.transform = 'translateX(-50%)';
+}
+
 function showActionToast(msg, actions, ms = 9000) {
   let el = document.getElementById('action-toast');
   if (!el) {
@@ -325,6 +336,7 @@ function showActionToast(msg, actions, ms = 9000) {
   x.addEventListener('click', () => el.classList.add('hidden'));
   el.appendChild(x);
   el.classList.remove('hidden');
+  placeChromeToast(el);
   clearTimeout(el._t);
   el._t = setTimeout(() => el.classList.add('hidden'), ms);
 }

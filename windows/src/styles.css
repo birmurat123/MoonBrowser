@@ -735,7 +735,23 @@ body.high-contrast #omnibox-wrap:focus-within {
 }
 .vrail-header {
   display: flex;
-  gap: 5px;
+  gap: 4px;
+  min-width: 0;
+}
+.vrail-header .btn-sm {
+  padding: 4px 6px;
+  min-width: 0;
+}
+#btn-vrail-ws {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#btn-vrail-new,
+#btn-vrail-incog,
+#btn-vrail-search {
+  flex: 0 0 auto;
 }
 #vrail-tabs {
   flex: 1;
@@ -762,6 +778,23 @@ body.high-contrast #omnibox-wrap:focus-within {
   border-color: var(--accent);
 }
 .vtab-item.sleeping { opacity: 0.6; }
+.vtab-item.split-partner { border-color: var(--ok); }
+#vrail-tabs .group-pill {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  justify-content: flex-start;
+}
+.reaper-actions { flex-shrink: 0; }
+#ctrl-reaper-tabs .list-item-title,
+#ctrl-reaper-tabs .list-item-sub {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  overflow-wrap: anywhere;
+}
 
 /* Zero-RAM Dark New Tab Page */
 #ntp-view {
@@ -1393,12 +1426,36 @@ body.ghost-mode #chrome-top {
   border-top: 1px solid var(--border);
 }
 
+.moon-ask {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 7, 12, 0.45);
+}
+.moon-ask-card {
+  width: min(320px, calc(100% - 32px));
+  background: var(--bg-toolbar);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.moon-ask-card input { width: 100%; }
 #toast {
   position: fixed;
-  top: 41px;
+  top: 72px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 35;
+  max-width: min(420px, calc(100vw - 32px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   background: var(--bg-surface);
   color: var(--text);
   border: 1px solid var(--accent);
@@ -1764,7 +1821,7 @@ body[data-theme="forest_dusk"] {
 /* Action toast (with buttons) */
 #action-toast {
   position: fixed;
-  top: 41px;
+  top: 72px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 36;

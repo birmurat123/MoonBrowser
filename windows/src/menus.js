@@ -398,8 +398,14 @@ async function bmShowFolderMenu(f, x, y) {
 function moonOpenChoice(items, x, y, opts = {}) {
   return new Promise((resolve) => {
     let chosen = null;
-    const wrap = (list) => list.map(it => it.sep ? it : Object.assign({}, it, { run: () => { chosen = it.action; } }));
-    moonOpenMenu(wrap(items), x, y, Object.assign({}, opts, { onClose: () => resolve(chosen) }));
+    const wrap = (list) => list.map(it => {
+      if (!it || it.sep) return it;
+      const next = Object.assign({}, it, { run: () => { chosen = it.action; } });
+      if (Array.isArray(it.sub)) next.sub = wrap(it.sub);
+      return next;
+    });
+    // Menus close before the chosen row runs, so resolve after that click finishes.
+    moonOpenMenu(wrap(items), x, y, Object.assign({}, opts, { onClose: () => queueMicrotask(() => resolve(chosen)) }));
   });
 }
 

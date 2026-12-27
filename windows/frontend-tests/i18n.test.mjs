@@ -190,6 +190,41 @@ test('wave 11 browsing strings are translated in every locale', () => {
   }
 });
 
+test('collapsed groups keep the split partner visible and Moon Control stops polling when closed', () => {
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
+  assert.match(app, /t\.id !== snapshot\.secondary_tab_id/);
+  assert.match(app, /function stopControlPolling\(/);
+  assert.match(app, /if \(openPanel !== 'control'\)/);
+  assert.match(app, /tr\('Moon Control'\)/);
+  assert.match(app, /lastReaperKey/);
+  assert.match(css, /\.vtab-item\.split-partner/);
+  assert.match(css, /#vrail-tabs \.group-pill/);
+  const menus = fs.readFileSync(path.join(root, 'src/menus.js'), 'utf8');
+  assert.match(menus, /if \(Array\.isArray\(it\.sub\)\) next\.sub = wrap\(it\.sub\)/);
+  assert.match(menus, /queueMicrotask\(\(\) => resolve\(chosen\)\)/);
+  assert.match(app, /moonAskOpen/);
+  assert.match(app, /function moonAskText\(/);
+  assert.match(app, /rename_tab_group/);
+  assert.match(app, /function visibleTabCycle\(/);
+  assert.match(app, /if \(openPanel !== 'control'\) return;/);
+  assert.match(app, /placeChromeToast/);
+  const features = fs.readFileSync(path.join(root, 'src/features.js'), 'utf8');
+  assert.match(features, /function placeChromeToast\(/);
+  assert.match(css, /#action-toast \{[\s\S]*top:\s*72px/);
+});
+
+test('wave 12 control and layout strings are translated in every locale', () => {
+  const keys = ['Moon Control', 'Private RAM (MB)', 'Tab Reaper (Live Tabs)', 'No active web tabs running.', 'Sleep All Inactive Tabs Now', 'Rename tab group', 'Rename tab group:', 'Expand tab group', 'Collapse tab group'];
+  for (const lang of langs) {
+    const dict = loadDict(lang);
+    for (const key of keys) {
+      assert.ok(dict[key] && dict[key].trim(), `${lang} missing ${key}`);
+      assert.notEqual(dict[key], key, `${lang} left ${key} in English`);
+    }
+  }
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

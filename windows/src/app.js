@@ -115,10 +115,53 @@ function playUiSound(kind) {
 
 // --- Helpers ---
 
+let moonAskOpen = false;
+
+function moonAskText(title, initial) {
+  return new Promise((resolve) => {
+    const existing = document.getElementById('moon-ask');
+    if (existing) existing.remove();
+    moonAskOpen = true;
+    syncLayoutInsets(true);
+    const box = document.createElement('div');
+    box.id = 'moon-ask';
+    box.className = 'moon-ask';
+    box.innerHTML = `
+      <div class="moon-ask-card">
+        <strong></strong>
+        <input type="text" maxlength="28" />
+        <div class="row">
+          <button type="button" class="btn-primary btn-sm" data-ok>${escapeHtml(tr('Save'))}</button>
+          <button type="button" class="btn-ghost btn-sm" data-cancel>${escapeHtml(tr('Cancel'))}</button>
+        </div>
+      </div>`;
+    box.querySelector('strong').textContent = title;
+    const input = box.querySelector('input');
+    input.value = initial || '';
+    const finish = (value) => {
+      box.remove();
+      moonAskOpen = false;
+      syncLayoutInsets(true);
+      resolve(value);
+    };
+    box.querySelector('[data-ok]').addEventListener('click', () => finish(input.value));
+    box.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
+    box.addEventListener('click', (e) => { if (e.target === box) finish(null); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(input.value); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
+    });
+    document.body.appendChild(box);
+    input.focus();
+    input.select();
+  });
+}
+
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = typeof tr === 'function' ? tr(msg) : msg;
   el.classList.remove('hidden');
+  if (typeof placeChromeToast === 'function') placeChromeToast(el);
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
@@ -225,7 +268,7 @@ function syncLayoutInsets(force = false) {
   const ghostSt = ghostTorStatus || (snapshot && snapshot.ghost_tor_status);
   const actTab = activeTab();
   const ghostBlocking = isGhost && (!ghostSt || !ghostSt.ready) && actTab && actTab.url && actTab.url !== 'moon://newtab';
-  const overlayOpen = Boolean(pendingUpdatePrompt || pendingHttpsWarning || pendingSafeGuardWarning || pendingDangerDownload || pendingTabHang || paletteOpen || ghostBlocking || onboardingOpen);
+  const overlayOpen = Boolean(pendingUpdatePrompt || pendingHttpsWarning || pendingSafeGuardWarning || pendingDangerDownload || pendingTabHang || paletteOpen || ghostBlocking || onboardingOpen || moonAskOpen);
 
   const sidePanel = document.getElementById('side-panel');
   const httpsOverlay = document.getElementById('https-overlay');
@@ -452,12 +495,12 @@ function handleTabContextAction(tabId, action) {
     const groupId = action.slice(9);
     invoke('assign_tab_to_group_id', { tabId, groupId }).then(applySnapshot);
   } else if (action === 'group_new') {
-    const name = window.prompt(tr('New tab group name:'), 'Research');
-    if (name && name.trim()) {
+    moonAskText(tr('New tab group name:'), 'Research').then((name) => {
+      if (!name || !name.trim()) return;
       const colors = ['#7c8cff', '#fa1e4e', '#00e5c0', '#f5b942', '#a855f7', '#3b82f6'];
       const color = colors[(snapshot?.tab_groups?.length || 0) % colors.length];
       invoke('create_custom_tab_group', { tabId, name: name.trim(), color }).then(applySnapshot);
-    }
+    });
   } else if (action.startsWith('ws:')) {
     const workspaceId = action.slice(3);
     invoke('move_tab_to_workspace', { tabId, workspaceId }).then(applySnapshot);
@@ -763,13 +806,30 @@ function renderTabsInto(container, isVertical) {
       const chev = grp.collapsed ? '▸' : '▾';
       pill.textContent = chev + ' ' + grp.name + ' (' + count + ')';
       pill.title = tr('Click to collapse or expand tab group');
+      pill.setAttribute('aria-label', grp.name);
       pill.addEventListener('click', () => {
         invoke('toggle_tab_group_collapse', { groupId: grp.id }).then(applySnapshot);
+      });
+      pill.addEventListener('contextmenu', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof moonOpenChoice !== 'function') return;
+        const act = await moonOpenChoice([
+          { label: tr('Rename tab group'), action: 'rename' },
+          { label: grp.collapsed ? tr('Expand tab group') : tr('Collapse tab group'), action: 'toggle' },
+        ], e.clientX, e.clientY);
+        if (act === 'toggle') {
+          invoke('toggle_tab_group_collapse', { groupId: grp.id }).then(applySnapshot);
+        } else if (act === 'rename') {
+          const name = await moonAskText(tr('Rename tab group:'), grp.name);
+          if (!name || !name.trim()) return;
+          invoke('rename_tab_group', { groupId: grp.id, name: name.trim(), color: null }).then(applySnapshot);
+        }
       });
       container.appendChild(pill);
     }
     // Hide non-active tabs inside collapsed groups
-    if (grp && grp.collapsed && t.id !== snapshot.active_tab_id) {
+    if (grp && grp.collapsed && t.id !== snapshot.active_tab_id && t.id !== snapshot.secondary_tab_id) {
       continue;
     }
     container.appendChild(buildTabElement(t, groupMap, isVertical));
@@ -1694,14 +1754,19 @@ function updateGhostBannerUi(st) {
   }
 }
 
+let lastReaperKey = '';
 function renderReaperTabs() {
   const box = document.getElementById('ctrl-reaper-tabs');
   if (!box || !snapshot) return;
   const liveTabs = snapshot.tabs
     .filter(t => t.url && t.url !== 'moon://newtab' && (!t.sleeping || t.id === snapshot.active_tab_id))
     .sort((a, b) => (b.blocked_count || 0) - (a.blocked_count || 0));
+  const reaperKey = liveTabs.map(t => [t.id, t.title || '', t.url || '', t.playing_audio ? 1 : 0, t.id === snapshot.active_tab_id ? 1 : 0].join('\t')).join('\n')
+    + '|' + (typeof uiLang === 'function' ? uiLang() : 'en');
+  if (reaperKey === lastReaperKey && box.childElementCount > 0) return;
+  lastReaperKey = reaperKey;
   if (liveTabs.length === 0) {
-    box.innerHTML = '<p class="muted">No active web tabs running.</p>';
+    box.innerHTML = `<p class="muted">${escapeHtml(tr('No active web tabs running.'))}</p>`;
     return;
   }
   box.innerHTML = '';
@@ -1713,11 +1778,11 @@ function renderReaperTabs() {
       <div class="row-between">
         <div style="min-width:0;flex:1;">
           <div class="list-item-title">${isAct ? '● ' : ''}${escapeHtml(t.title || t.url)}</div>
-          <div class="list-item-sub">${t.playing_audio ? '🔊 Audio · ' : ''}${escapeHtml(t.url)}</div>
+          <div class="list-item-sub">${t.playing_audio ? '🔊 ' : ''}${escapeHtml(t.url)}</div>
         </div>
-        <div class="row">
-          ${!isAct ? '<button class="btn-secondary btn-sm ht-sleep">Sleep</button>' : ''}
-          <button class="btn-danger btn-sm ht-kill">Close</button>
+        <div class="row reaper-actions">
+          ${!isAct ? `<button class="btn-secondary btn-sm ht-sleep">${escapeHtml(tr('Sleep'))}</button>` : ''}
+          <button class="btn-danger btn-sm ht-kill">${escapeHtml(tr('Close'))}</button>
         </div>
       </div>
     `;
@@ -1792,6 +1857,7 @@ function scheduleSnapshotRefresh() {
 // --- Panels ---
 
 function stopControlPolling() {
+  lastReaperKey = '';
   if (controlPollTimer) {
     clearInterval(controlPollTimer);
     controlPollTimer = null;
@@ -2175,7 +2241,8 @@ function renderShieldsPanel(titleEl, body) {
 // --- Moon Control Panel (Live RAM / CPU, Background-Only RAM Cap, Tab Reaper) ---
 
 async function renderMoonControlPanel(titleEl, body) {
-  titleEl.textContent = 'Moon Control';
+  titleEl.textContent = tr('Moon Control');
+  lastReaperKey = '';
   try {
     snapshot = await invoke('get_snapshot');
   } catch (_) {}
@@ -2184,25 +2251,25 @@ async function renderMoonControlPanel(titleEl, body) {
     <div class="stat-grid">
       <div class="stat-box">
         <span class="stat-val" id="ctrl-priv-ram">...</span>
-        <span class="stat-label">Private RAM (MB)</span>
+        <span class="stat-label">${escapeHtml(tr('Private RAM (MB)'))}</span>
       </div>
       <div class="stat-box">
         <span class="stat-val" id="ctrl-cpu">...</span>
-        <span class="stat-label">MoonBrowser CPU</span>
+        <span class="stat-label">${escapeHtml(tr('MoonBrowser CPU'))}</span>
       </div>
       <div class="stat-box">
         <span class="stat-val" id="ctrl-ws-ram">...</span>
-        <span class="stat-label">Working Set (MB)</span>
+        <span class="stat-label">${escapeHtml(tr('Working Set (MB)'))}</span>
       </div>
       <div class="stat-box">
         <span class="stat-val" id="ctrl-procs">...</span>
-        <span class="stat-label">Processes</span>
+        <span class="stat-label">${escapeHtml(tr('Processes'))}</span>
       </div>
     </div>
 
     <div class="card">
-      <strong>Soft RAM Cap (Background Tabs Only)</strong>
-      <p class="muted">When Private RAM exceeds this cap, MoonBrowser sleeps your oldest inactive background tab. Never freezes the active tab or throttles games.</p>
+      <strong>${escapeHtml(tr('Soft RAM Cap (Background Tabs Only)'))}</strong>
+      <p class="muted">${escapeHtml(tr('When Private RAM exceeds this cap, MoonBrowser sleeps your oldest inactive background tab. Never freezes the active tab or throttles games.'))}</p>
       <select id="ctrl-ram-cap">
         <option value="0" ${s.ram_limit_mb === 0 ? 'selected' : ''}>${escapeHtml(tr('Off (Manual / Timer Only)'))}</option>
         <option value="600" ${s.ram_limit_mb === 600 ? 'selected' : ''}>${escapeHtml(tr('600 MB (Ultra Light)'))}</option>
@@ -2211,11 +2278,11 @@ async function renderMoonControlPanel(titleEl, body) {
         <option value="1536" ${s.ram_limit_mb === 1536 ? 'selected' : ''}>${escapeHtml(tr('1536 MB (1.5 GB)'))}</option>
         <option value="2048" ${s.ram_limit_mb === 2048 ? 'selected' : ''}>${escapeHtml(tr('2048 MB (2 GB)'))}</option>
       </select>
-      <button id="btn-ctrl-sleep-all" class="btn-primary btn-sm">Sleep All Inactive Tabs Now</button>
+      <button id="btn-ctrl-sleep-all" class="btn-primary btn-sm">${escapeHtml(tr('Sleep All Inactive Tabs Now'))}</button>
     </div>
 
     <div class="card">
-      <strong>Tab Reaper (Live Tabs)</strong>
+      <strong>${escapeHtml(tr('Tab Reaper (Live Tabs)'))}</strong>
       <div id="ctrl-reaper-tabs" style="display:flex;flex-direction:column;gap:6px;"></div>
     </div>
   `;
@@ -2225,12 +2292,12 @@ async function renderMoonControlPanel(titleEl, body) {
     const next = { ...snapshot.settings, ram_limit_mb: cap };
     const snap = await invoke('update_settings', { settings: next });
     applySnapshot(snap);
-    showToast(cap > 0 ? `Background RAM cap set to ${cap} MB` : 'RAM cap turned off');
+    showToast(cap > 0 ? tr('Background RAM cap set to {n} MB').replace('{n}', String(cap)) : tr('RAM cap turned off'));
   });
 
   document.getElementById('btn-ctrl-sleep-all').addEventListener('click', async () => {
     const count = await invoke('sleep_inactive_tabs_now');
-    showToast(count > 0 ? `Slept ${count} inactive tab(s)` : 'No inactive tabs to sleep');
+    showToast(count > 0 ? tr('Slept {n} inactive tab(s)').replace('{n}', String(count)) : tr('No inactive tabs to sleep'));
     await refreshSnapshot();
     renderReaperTabs();
   });
@@ -2254,6 +2321,7 @@ async function renderMoonControlPanel(titleEl, body) {
 
   renderReaperTabs();
   await refreshStats();
+  if (openPanel !== 'control') return;
   stopControlPolling();
   controlPollTimer = setInterval(refreshStats, 2000);
 }
@@ -5048,11 +5116,26 @@ function closeFindBar() {
   syncLayoutInsets(true);
 }
 
+function visibleTabCycle() {
+  if (!snapshot) return [];
+  const activeWs = snapshot.active_workspace_id || 'general';
+  const groupMap = new Map((snapshot.tab_groups || []).map(g => [g.id, g]));
+  const tabs = snapshot.is_ghost_window
+    ? snapshot.tabs
+    : snapshot.tabs.filter(t => (t.workspace_id || 'general') === activeWs);
+  return tabs.filter(t => {
+    const grp = t.group_id ? groupMap.get(t.group_id) : null;
+    if (grp && grp.collapsed && t.id !== snapshot.active_tab_id && t.id !== snapshot.secondary_tab_id) return false;
+    return true;
+  });
+}
+
 function switchTabByOffset(delta) {
-  if (!snapshot || snapshot.tabs.length < 2) return;
-  const idx = snapshot.tabs.findIndex(t => t.id === snapshot.active_tab_id);
-  const nextIdx = (idx + delta + snapshot.tabs.length) % snapshot.tabs.length;
-  invoke('switch_tab', { tabId: snapshot.tabs[nextIdx].id }).then(applySnapshot);
+  const tabs = visibleTabCycle();
+  if (tabs.length < 2) return;
+  const idx = tabs.findIndex(t => t.id === snapshot.active_tab_id);
+  const nextIdx = (idx + delta + tabs.length) % tabs.length;
+  invoke('switch_tab', { tabId: tabs[nextIdx].id }).then(applySnapshot);
 }
 
 function switchTabByNumber(n) {
@@ -5256,7 +5339,7 @@ function bindToolbarEvents() {
     else if (action === 'print_pdf') invoke('print_page');
     else if (action === 'sleep_tabs') {
       const count = await invoke('sleep_inactive_tabs_now');
-      showToast(count > 0 ? `Put ${count} inactive tab(s) to sleep` : 'No inactive tabs to sleep');
+      showToast(count > 0 ? tr('Slept {n} inactive tab(s)').replace('{n}', String(count)) : tr('No inactive tabs to sleep'));
       refreshSnapshot();
     } else if (action === 'exit') invoke('win_close');
     else if (action === 'extensions') togglePanel('extensions');
@@ -5407,7 +5490,7 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
   document.getElementById('btn-panel-control').addEventListener('click', () => togglePanel('control'));
   document.getElementById('btn-sleep-now').addEventListener('click', async () => {
     const count = await invoke('sleep_inactive_tabs_now');
-    showToast(count > 0 ? `Put ${count} inactive tab(s) to sleep` : 'No inactive tabs to sleep');
+    showToast(count > 0 ? tr('Slept {n} inactive tab(s)').replace('{n}', String(count)) : tr('No inactive tabs to sleep'));
     refreshSnapshot();
   });
   document.getElementById('btn-panel-bookmarks').addEventListener('click', () => togglePanel('bookmarks'));

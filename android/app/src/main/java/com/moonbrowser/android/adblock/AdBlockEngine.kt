@@ -310,11 +310,26 @@ class AdBlockEngine(
         private val PURE_DOMAIN_RULE = Regex("^\\|\\|([a-z0-9.-]+)\\^?$")
 
         fun extractHost(url: String): String {
+            extractHostFast(url)?.let { return it }
             return try {
                 URI(url).host?.lowercase()?.removePrefix("www.") ?: ""
             } catch (_: Exception) {
                 ""
             }
+        }
+
+        private fun extractHostFast(url: String): String? {
+            val lower = url
+            val rest = when {
+                lower.startsWith("https://", ignoreCase = true) -> lower.substring(8)
+                lower.startsWith("http://", ignoreCase = true) -> lower.substring(7)
+                else -> return null
+            }
+            val authority = rest.substringBefore('/').substringBefore('?').substringBefore('#')
+            if (authority.isEmpty() || authority.contains('@') || authority.startsWith("[")) return null
+            val host = authority.substringBefore(':')
+            if (host.isEmpty() || host.any { !(it.isLetterOrDigit() || it == '.' || it == '-') }) return null
+            return host.lowercase().removePrefix("www.")
         }
     }
 
@@ -508,7 +523,7 @@ class AdBlockEngine(
                     if (resp.isSuccessful) {
                         val body = resp.body?.string()
                         if (body != null && body.length > 200) {
-                            File(dir, src.filename).writeText(body)
+                            com.moonbrowser.android.storage.AtomicFiles.writeText(File(dir, src.filename), body)
                             anyOk = true
                         }
                     }

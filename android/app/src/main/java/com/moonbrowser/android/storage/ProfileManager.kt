@@ -46,13 +46,7 @@ class ProfileManager(private val filesDir: File) {
     private fun saveRegistry() {
         try {
             if (!filesDir.exists()) filesDir.mkdirs()
-            val tmp = File(filesDir, "profiles_index.json.tmp")
-            tmp.writeText(gson.toJson(state))
-            java.nio.file.Files.move(
-                tmp.toPath(),
-                registryFile.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING
-            )
+            AtomicFiles.writeText(registryFile, gson.toJson(state))
         } catch (_: Exception) {
             // ignore disk errors
         }

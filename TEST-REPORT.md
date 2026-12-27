@@ -13,15 +13,16 @@ This section describes the current desktop + Android architecture and the automa
 - Android is a native Kotlin app with a pooled WebView, Moon Shield, optional LAN Sync, and a local vault. Background WebViews pause on tab switch; session writes for tab switches are coalesced.
 - Download progress polling on Windows runs only while a download is active. Shield counter UI updates are coalesced.
 - The Windows download poller parks while idle instead of waking every 2 seconds. Working-set trims run after startup, tab suspend/close, and minimize, not on a 30-second timer while the user is browsing. The tab strip is rebuilt only when the visible tab signature changes. Android auto-sleep leaves pinned tabs awake.
+- Critical desktop and Android files (session, bookmarks, history, settings, downloads, vault, filter lists) are written to a temp file, flushed, then renamed. Plain http(s) host extraction uses a fast path and falls back to the full URL parser. Android downloads that would overwrite an existing file get a ` (n)` suffix.
 - Navigation scheme checks ignore embedded control characters and block SVG data URLs. New Tab background and extension install IPC require an absolute user-chosen path. Android cancels unknown app schemes, and phone/mail/map links open another app only after a user gesture. Session state is written as compact JSON.
 - Task Manager grouping of MoonBrowser and its WebView2 processes is decided by Windows and the WebView2 runtime. The Processes tab groups those processes when WebView2 publishes this app as the work-unit owner. The Details tab always lists `msedgewebview2.exe` separately. AppUserModelID affects the taskbar, not Task Manager. A job object does not create that grouping and can interfere with the WebView2 sandbox, so none was added. Detached windows keep their own engine folder, so they can appear as a separate WebView2 group.
 
 | Check | Details | Result |
 |-------|---------|--------|
-| **Rust tests (Linux)** | `cargo test --locked` in `windows/src-tauri` | **133 PASS / 0 FAIL** *(1 ignored)* |
+| **Rust tests (Linux)** | `cargo test --locked` in `windows/src-tauri` | **135 PASS / 0 FAIL** *(1 ignored)* |
 | **Frontend i18n tests** | `node --test windows/frontend-tests/i18n.test.mjs` | **5 / 5 PASS** |
 | **JavaScript syntax** | `node --check` on `windows/src/*.js` and all 11 locale files | **PASS** |
-| **Android unit tests** | `./gradlew testDebugUnitTest` | **90 run, 89 passed, 0 failed, 1 skipped** |
+| **Android unit tests** | `./gradlew testDebugUnitTest` | **92 run, 91 passed, 0 failed, 1 skipped** |
 | **Settings translations** | 18 previously missing settings strings present in all 11 locale files; locale key sets match | **PASS** |
 | **Save-path checks** | Screenshot, PDF, PNG, bookmarks, settings, and vault export/import IPC reject relative / unexpected paths; vault files use `.moonvault` | **PASS** (unit tests) |
 

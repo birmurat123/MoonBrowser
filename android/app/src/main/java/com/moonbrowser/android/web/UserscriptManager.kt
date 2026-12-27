@@ -81,7 +81,7 @@ class UserscriptManager(private val baseDir: File) {
     private fun saveIndex() {
         try {
             if (!baseDir.exists()) baseDir.mkdirs()
-            indexFile.writeText(gson.toJson(scripts))
+            com.moonbrowser.android.storage.AtomicFiles.writeText(indexFile, gson.toJson(scripts))
         } catch (_: Exception) {}
     }
 

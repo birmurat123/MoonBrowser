@@ -594,7 +594,8 @@ impl AdBlockManager {
         let dir = lists_dir();
         let _ = fs::create_dir_all(&dir);
         let fname = custom_list_filename(&url);
-        fs::write(dir.join(fname), text).map_err(|e| format!("Could not save filter list: {e}"))?;
+        crate::state::write_atomic(&dir.join(fname), text.as_bytes())
+            .map_err(|e| format!("Could not save filter list: {e}"))?;
         Ok(url)
     }
 
@@ -843,7 +844,7 @@ impl AdBlockManager {
                 if resp.status().is_success() {
                     if let Ok(text) = resp.text().await {
                         if text.len() > 200 {
-                            let _ = fs::write(dir.join(filename), text);
+                            let _ = crate::state::write_atomic(&dir.join(filename), text.as_bytes());
                             downloaded_any = true;
                         }
                     }

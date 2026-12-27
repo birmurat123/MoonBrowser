@@ -896,13 +896,35 @@ pub fn load_persisted_state() -> PersistedState {
     PersistedState::default()
 }
 
+/// Write `bytes` to a sibling temp file, flush it to disk, then rename over `path`.
+/// A crash mid-write leaves the previous file intact.
+pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut tmp_os = path.as_os_str().to_os_string();
+    tmp_os.push(".tmp");
+    let tmp = PathBuf::from(tmp_os);
+    {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+    }
+    fs::rename(&tmp, path)?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+    Ok(())
+}
+
 pub fn save_persisted_state(state: &PersistedState) {
     let path = state_file_path();
     if let Ok(json) = serde_json::to_string(state) {
-        let tmp = path.with_extension("json.tmp");
-        if fs::write(&tmp, json).is_ok() {
-            let _ = fs::rename(&tmp, &path);
-        }
+        let _ = write_atomic(&path, json.as_bytes());
     }
 }
 
@@ -964,9 +986,30 @@ pub fn resolve_input_to_url(input: &str, settings: &BrowserSettings) -> String {
 }
 
 pub fn extract_host(url_str: &str) -> Option<String> {
+    if let Some(host) = extract_http_host_fast(url_str) {
+        return Some(host);
+    }
     url::Url::parse(url_str)
         .ok()
         .and_then(|u| u.host_str().map(|h| h.to_lowercase()))
+}
+
+/// Fast host parse for ordinary http(s) URLs. Returns None when the URL needs the full parser.
+fn extract_http_host_fast(url_str: &str) -> Option<String> {
+    let rest = url_str
+        .strip_prefix("https://")
+        .or_else(|| url_str.strip_prefix("http://"))
+        .or_else(|| url_str.strip_prefix("HTTPS://"))
+        .or_else(|| url_str.strip_prefix("HTTP://"))?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') || authority.starts_with('[') {
+        return None;
+    }
+    let host = authority.split(':').next().unwrap_or("");
+    if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return None;
+    }
+    Some(host.to_ascii_lowercase())
 }
 
 // --- Recent downloads history (capped, local only, never written by a Ghost Window) ---
@@ -997,8 +1040,7 @@ pub fn save_download_history_to(path: &std::path::Path, items: &[DownloadItem], 
         return false;
     }
     let data = serde_json::to_string(&prepare_download_history(items)).unwrap_or_else(|_| "[]".into());
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, data).is_ok() && fs::rename(&tmp, path).is_ok()
+    write_atomic(path, data.as_bytes()).is_ok()
 }
 
 pub fn load_download_history_from(path: &std::path::Path) -> Vec<DownloadItem> {
@@ -1202,5 +1244,40 @@ mod phase2_state_tests {
         assert!(cs.iter().any(|c| c.id == "work"));
         assert!(cs.iter().any(|c| c.id == "shopping"));
         assert!(cs.iter().any(|c| c.id == "banking"));
+    }
+}
+
+#[cfg(test)]
+mod wave5_persist_and_host_tests {
+    use super::*;
+
+    #[test]
+    fn atomic_write_replaces_previous_contents() {
+        let dir = std::env::temp_dir().join(format!("mb_atomic_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("state.json");
+        write_atomic(&path, b"{\"v\":1}").unwrap();
+        write_atomic(&path, b"{\"v\":2}").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"v\":2}");
+        assert!(!dir.join("state.json.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fast_host_extract_matches_url_parser_for_plain_http_urls() {
+        for url in [
+            "https://Example.COM/path?q=1",
+            "http://cdn.example.com:8080/a.js",
+            "https://sub.example.co.uk/",
+        ] {
+            let parsed = url::Url::parse(url).unwrap().host_str().unwrap().to_lowercase();
+            assert_eq!(extract_host(url).as_deref(), Some(parsed.as_str()), "{url}");
+        }
+        assert_eq!(extract_host("https://user@example.com/"), Some("example.com".into()));
+        assert_eq!(
+            extract_host("https://[::1]/"),
+            url::Url::parse("https://[::1]/").ok().and_then(|u| u.host_str().map(|h| h.to_lowercase()))
+        );
+        assert!(extract_host("not a url").is_none());
     }
 }

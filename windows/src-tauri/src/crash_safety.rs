@@ -75,11 +75,8 @@ pub fn write_autosave_atomic(
         tab_groups,
     };
     let path = autosave_path();
-    let tmp = path.with_extension("json.tmp");
     let json = serde_json::to_string(&payload).map_err(|e| e.to_string())?;
-    fs::write(&tmp, json).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
-    Ok(())
+    crate::state::write_atomic(&path, json.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Check on startup whether the previous normal session exited uncleanly.

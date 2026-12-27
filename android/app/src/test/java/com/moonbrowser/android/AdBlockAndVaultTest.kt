@@ -350,4 +350,29 @@ class AdBlockAndVaultTest {
         val deepParsed = com.moonbrowser.android.storage.DataImporter.parseBookmarks(deep)
         assertTrue(deepParsed.isEmpty())
     }
+
+    @Test
+    fun fastHostExtractKeepsWwwStripAndFallsBackForUserinfo() {
+        assertEquals("example.com", AdBlockEngine.extractHost("https://WWW.Example.com/path"))
+        assertEquals("cdn.example.com", AdBlockEngine.extractHost("http://cdn.example.com:8080/a.js"))
+        assertEquals("example.com", AdBlockEngine.extractHost("https://user@example.com/"))
+        assertEquals("", AdBlockEngine.extractHost("not a url"))
+    }
+
+    @Test
+    fun atomicWriteAndUniqueDownloadNames() {
+        val dir = Files.createTempDirectory("mb-atomic").toFile()
+        try {
+            val target = File(dir, "browser_state.json")
+            com.moonbrowser.android.storage.AtomicFiles.writeText(target, "{\"v\":1}")
+            com.moonbrowser.android.storage.AtomicFiles.writeText(target, "{\"v\":2}")
+            assertEquals("{\"v\":2}", target.readText())
+            assertFalse(File(dir, "browser_state.json.tmp").exists())
+            File(dir, "report.pdf").writeText("old")
+            assertEquals("report (1).pdf", com.moonbrowser.android.storage.AtomicFiles.uniqueName(dir, "report.pdf"))
+            assertEquals("fresh.txt", com.moonbrowser.android.storage.AtomicFiles.uniqueName(dir, "fresh.txt"))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

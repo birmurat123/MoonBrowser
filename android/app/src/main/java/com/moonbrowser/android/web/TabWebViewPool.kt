@@ -833,7 +833,11 @@ class TabWebViewPool(
                     return@setDownloadListener
                 }
                 val rawName = URLUtil.guessFileName(dlUrl, contentDisposition, mimetype)
-                val filename = sanitizeDownloadFilename(rawName)
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val filename = com.moonbrowser.android.storage.AtomicFiles.uniqueName(
+                    downloadsDir,
+                    sanitizeDownloadFilename(rawName)
+                )
                 val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                 val req = DownloadManager.Request(Uri.parse(dlUrl)).apply {
                     setMimeType(mimetype)

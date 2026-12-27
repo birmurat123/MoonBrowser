@@ -840,8 +840,9 @@ pub fn satellite_handoff_dir() -> PathBuf {
     dir
 }
 
-/// Remove leftover atomic-save temp files and stale cookie handoff files.
-/// Safe at startup: no save is in flight yet. Live satellite engine folders are left alone.
+/// Remove leftover atomic-save temp files, stale cookie handoff files, dead satellite
+/// engine folders, and stale Ghost Window session folders. Safe at startup: no save is
+/// in flight yet. Live satellite and Ghost Window folders are left alone.
 pub fn cleanup_stale_temp_files() -> usize {
     let mut removed = 0usize;
     let root = data_dir();
@@ -878,6 +879,7 @@ pub fn cleanup_stale_temp_files() -> usize {
             }
         }
     }
+    removed += crate::tor_mgr::sweep_stale_ghost_session_dirs();
     removed
 }
 
@@ -895,7 +897,7 @@ fn remove_tmp_files(dir: &std::path::Path) -> usize {
     removed
 }
 
-fn pid_is_alive(pid: u32) -> bool {
+pub(crate) fn pid_is_alive(pid: u32) -> bool {
     if pid == 0 {
         return false;
     }

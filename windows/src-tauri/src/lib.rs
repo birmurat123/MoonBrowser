@@ -6786,6 +6786,9 @@ pub fn handle_second_instance_argv(
 pub fn run() {
     let process_start = std::time::Instant::now();
     let argv: Vec<String> = std::env::args().collect();
+    if tor_mgr::run_ghost_cleanup_helper(&argv) {
+        return;
+    }
     let is_ghost_window = argv.iter().any(|a| a == "--ghost");
     #[cfg(target_os = "linux")]
     {
@@ -6889,6 +6892,7 @@ pub fn run() {
                 .unwrap_or_else(|| {
                     let p = std::env::temp_dir().join(format!("MoonGhostFailClosed-{}", Uuid::new_v4()));
                     let _ = std::fs::create_dir_all(&p);
+                    tor_mgr::prepare_ghost_session_dir(&p);
                     p
                 }),
         )
@@ -7536,9 +7540,13 @@ pub fn run() {
 
     if let Some(tor) = tor_for_exit {
         tor.shutdown();
+        if let Some(session_dir) = tor.profile_dir.parent() {
+            let _ = tor_mgr::remove_ghost_session_dir(session_dir);
+        }
     }
     if let Some(dir) = ghost_fail_closed_dir {
-        let _ = std::fs::remove_dir_all(dir);
+        tor_mgr::schedule_ghost_session_cleanup(&dir);
+        let _ = tor_mgr::remove_ghost_session_dir(&dir);
     }
 }
 

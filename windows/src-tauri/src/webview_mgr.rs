@@ -2462,7 +2462,7 @@ pub fn autofill_active_tab(app: &AppHandle, username: String, password: String) 
 /// same signed-in session after it starts in its own engine folder.
 pub async fn dump_session_cookies(app: AppHandle) -> Vec<crate::importer::ImportedCookie> {
     let (tx, rx) = tokio::sync::oneshot::channel::<Vec<crate::importer::ImportedCookie>>();
-    let scheduled = app.run_on_main_thread(move || {
+    let scheduled = app.clone().run_on_main_thread(move || {
         let blocked = app.try_state::<Arc<SharedState>>().map(|st| {
             if st.is_ghost_window {
                 return true;

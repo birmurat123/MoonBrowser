@@ -208,6 +208,8 @@ struct LinuxHost {
     secondary_tab_id: Option<String>,
     active_is_ntp: bool,
     insets: LayoutInsets,
+    /// While an HTML menu is open, the page starts below the menu so the menu stays visible.
+    menu_hole_bottom: f64,
     devtools_open: bool,
     devtools_width_px: u32,
     html_fullscreen_tab_id: Option<String>,
@@ -243,7 +245,10 @@ fn compute_viewport(host: &LinuxHost) -> (i32, i32, i32, i32) {
         return (0, 0, win_w.max(1), win_h.max(1));
     }
     let left = host.insets.left.round().max(0.0) as i32;
-    let top = host.insets.top.round().max(0.0) as i32;
+    let mut top = host.insets.top.round().max(0.0) as i32;
+    if host.menu_hole_bottom > 0.0 {
+        top = top.max(host.menu_hole_bottom.round() as i32);
+    }
     let dt_right = if host.devtools_open { host.devtools_width_px as i32 } else { 0 };
     let right = host.insets.right.round().max(0.0) as i32 + dt_right;
     let w = (win_w - left - right).max(1);
@@ -2446,15 +2451,78 @@ pub struct MenuHoleRect {
     pub radius: f64,
 }
 
+fn apply_gdk_menu_hole(win: &gtk::gdk::Window, region: Option<&gtk::cairo::Region>) {
+    win.shape_combine_region(region, 0, 0);
+    if let Some(region) = region {
+        win.input_shape_combine_region(region, 0, 0);
+    }
+    for child in win.children() {
+        apply_gdk_menu_hole(&child, region);
+    }
+}
+
 pub fn set_menu_hole(
-    _app: &AppHandle,
-    _x: f64,
-    _y: f64,
-    _w: f64,
-    _h: f64,
-    _clear: bool,
-    _holes: Vec<MenuHoleRect>,
+    app: &AppHandle,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    clear: bool,
+    holes: Vec<MenuHoleRect>,
 ) {
+    let mut rects = holes;
+    if rects.is_empty() && w > 0.0 && h > 0.0 {
+        rects.push(MenuHoleRect { x, y, w, h, radius: 0.0 });
+    }
+    let _ = app.run_on_main_thread(move || {
+        HOST.with(|host_cell| {
+            let mut host = host_cell.borrow_mut();
+            host.menu_hole_bottom = if clear || rects.is_empty() {
+                0.0
+            } else {
+                rects.iter().map(|hole| hole.y + hole.h).fold(0.0, f64::max)
+            };
+            for tab in host.tabs.values() {
+                let widget = tab.webview.upcast_ref::<gtk::Widget>();
+                let gdk_window = widget.window();
+                if clear || rects.is_empty() {
+                    widget.shape_combine_region(None);
+                    widget.input_shape_combine_region(None);
+                    if let Some(win) = gdk_window {
+                        apply_gdk_menu_hole(&win, None);
+                    }
+                    continue;
+                }
+                let alloc = widget.allocation();
+                if alloc.width() <= 0 || alloc.height() <= 0 {
+                    continue;
+                }
+                let scale = widget.scale_factor().max(1) as f64;
+                let region = gtk::cairo::Region::create_rectangle(&gtk::cairo::RectangleInt::new(
+                    0,
+                    0,
+                    alloc.width(),
+                    alloc.height(),
+                ));
+                for hole in &rects {
+                    if hole.w <= 0.0 || hole.h <= 0.0 {
+                        continue;
+                    }
+                    let hx = (hole.x * scale).round() as i32 - alloc.x();
+                    let hy = (hole.y * scale).round() as i32 - alloc.y();
+                    let hw = (hole.w * scale).round() as i32;
+                    let hh = (hole.h * scale).round() as i32;
+                    let _ = region.subtract_rectangle(&gtk::cairo::RectangleInt::new(hx, hy, hw, hh));
+                }
+                widget.shape_combine_region(Some(&region));
+                widget.input_shape_combine_region(Some(&region));
+                if let Some(win) = gdk_window {
+                    apply_gdk_menu_hole(&win, Some(&region));
+                }
+            }
+        });
+        apply_bounds_on_main_thread();
+    });
 }
 
 pub fn page_menu_action(app: &AppHandle, state: Arc<SharedState>, tab_id: String, action: String, payload: String) {

@@ -35,6 +35,21 @@ class WaveNineFeaturesTest {
     }
 
     @Test
+    fun waveTenStringsExistInEnglishAndTurkish() {
+        val root = java.io.File("src/main/res")
+        val keys = listOf("tab_close_others", "tab_close_right", "download_retry", "download_retrying", "download_retry_failed")
+        for (dir in listOf("values", "values-tr", "values-de", "values-ja")) {
+            val text = java.io.File(root, "$dir/strings.xml").readText()
+            for (key in keys) {
+                assertTrue("$dir missing $key", text.contains("name=\"$key\""))
+            }
+        }
+        val tr = java.io.File(root, "values-tr/strings.xml").readText()
+        assertTrue(tr.contains("Diğer sekmeleri kapat"))
+        assertFalse(tr.contains(">Close other tabs<"))
+    }
+
+    @Test
     fun bookmarkHtmlDecodeDoesNotTurnEscapedLtIntoATag() {
         assertEquals("A &lt; B", DataImporter.decodeHtml("A &amp;lt; B"))
         assertEquals("https://example.com/?a=1&b=2", DataImporter.decodeHtml("https://example.com/?a=1&amp;b=2"))

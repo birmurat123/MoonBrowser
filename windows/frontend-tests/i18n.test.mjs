@@ -120,6 +120,30 @@ test('tab menu can close other tabs and interrupted downloads can be retried', (
   assert.match(app, /retry_download/);
 });
 
+test('wave 9 tab and download strings are translated in every locale', () => {
+  const keys = ['Close Other Tabs', 'Close Tabs to the Right', 'Retry download', 'Address suggestions', 'Open or Search', 'Navigate in active tab'];
+  for (const lang of langs) {
+    const dict = loadDict(lang);
+    for (const key of keys) {
+      assert.ok(dict[key] && dict[key].trim(), `${lang} missing ${key}`);
+      assert.notEqual(dict[key], key, `${lang} left ${key} in English`);
+    }
+  }
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  assert.match(app, /tr\('Retry download'\)/);
+  assert.match(app, /tr\('Open or Search'\)/);
+});
+
+test('settings selects stay readable and blocked HTTP back returns to a real page', () => {
+  const css = fs.readFileSync(path.join(root, 'src/styles.css'), 'utf8');
+  const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
+  assert.match(css, /color-scheme:\s*dark/);
+  assert.match(css, /select option/);
+  assert.match(app, /lastUpdateCheck && lastUpdateCheck\.asset_url/);
+  assert.match(app, /cur && cur\.can_go_back/);
+  assert.match(app, /navigate', \{ input: 'moon:\/\/newtab' \}/);
+});
+
 test('settings switches call tr() for labels that used to fall back to English', () => {
   const app = fs.readFileSync(path.join(root, 'src/app.js'), 'utf8');
   assert.match(app, /sw\('set-easyprivacy', 'EasyPrivacy'/);

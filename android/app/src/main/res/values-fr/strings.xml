@@ -169,4 +169,9 @@
     <string name="tab_duplicate">Dupliquer l\'onglet</string>
     <string name="tab_reopen_closed">Rouvrir</string>
     <string name="tab_recently_closed">Fermés récemment</string>
+    <string name="tab_close_others">Fermer les autres onglets</string>
+    <string name="tab_close_right">Fermer les onglets à droite</string>
+    <string name="download_retry">Réessayer</string>
+    <string name="download_retrying">Nouvelle tentative de %1$s</string>
+    <string name="download_retry_failed">Impossible de réessayer ce téléchargement.</string>
 </resources>

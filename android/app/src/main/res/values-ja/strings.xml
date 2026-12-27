@@ -169,4 +169,9 @@
     <string name="tab_duplicate">タブを複製</string>
     <string name="tab_reopen_closed">再度開く</string>
     <string name="tab_recently_closed">最近閉じたタブ</string>
+    <string name="tab_close_others">他のタブを閉じる</string>
+    <string name="tab_close_right">右側のタブを閉じる</string>
+    <string name="download_retry">再試行</string>
+    <string name="download_retrying">%1$s を再試行しています</string>
+    <string name="download_retry_failed">このダウンロードを再試行できませんでした。</string>
 </resources>

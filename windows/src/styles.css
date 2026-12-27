@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-base: #0b0d14;
   --bg-toolbar: #131726;
   --bg-surface: #191f33;
@@ -178,10 +179,20 @@ input, textarea, select {
   font-size: 13px;
   color: var(--text);
   background: var(--bg-input);
+  background-color: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 9px;
   outline: none;
+}
+select, select option {
+  color: var(--text);
+  background-color: var(--bg-input);
+}
+body[data-theme="daylight"] select,
+body[data-theme="daylight"] select option {
+  color: #1b1f2e;
+  background-color: #ffffff;
 }
 input:focus, textarea:focus, select:focus {
   border-color: var(--accent);
@@ -1044,7 +1055,7 @@ body.high-contrast #omnibox-wrap:focus-within {
   border-radius: 6px;
 }
 .btn-ghost:hover { background: var(--bg-surface); color: var(--text); }
-.btn-sm { padding: 4px 8px; font-size: 12px; }
+.btn-sm { padding: 5px 12px; font-size: 12px; white-space: nowrap; }
 
 .card {
   background: var(--bg-surface);
@@ -1514,13 +1525,14 @@ body.browser-fullscreen #ntp-view {
 
 /* Quick-access downloads panel */
 .dl-head { margin-bottom: 8px; font-size: 12px; }
-.dl-item { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 8px; border: 1px solid transparent; }
+.dl-item { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px; border-radius: 8px; border: 1px solid transparent; }
+.dl-actions { flex: 0 0 auto; }
 .dl-item + .dl-item { margin-top: 4px; }
 .dl-item:hover { background: var(--bg-input); border-color: var(--border); }
 .dl-openable { cursor: pointer; }
 .dl-icon { flex: 0 0 36px; height: 36px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; letter-spacing: .3px; background: rgba(124, 140, 255, 0.14); color: var(--accent, #7c8cff); }
 .dl-main { flex: 1; min-width: 0; }
-.dl-name { font-size: 13px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dl-name { font-size: 13px; color: var(--text); white-space: normal; overflow-wrap: anywhere; }
 .dl-sub { font-size: 11px; color: var(--text-muted, #9aa3b8); margin-top: 2px; }
 .dl-interrupted .dl-sub, .dl-missing .dl-sub { color: var(--danger, #ff6b7a); }
 .dl-cancelled .dl-name, .dl-missing .dl-name { opacity: .6; }

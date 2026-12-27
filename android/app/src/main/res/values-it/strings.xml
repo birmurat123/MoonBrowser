@@ -169,4 +169,9 @@
     <string name="tab_duplicate">Duplica scheda</string>
     <string name="tab_reopen_closed">Riapri</string>
     <string name="tab_recently_closed">Chiuse di recente</string>
+    <string name="tab_close_others">Chiudi le altre schede</string>
+    <string name="tab_close_right">Chiudi le schede a destra</string>
+    <string name="download_retry">Riprova</string>
+    <string name="download_retrying">Nuovo tentativo di %1$s</string>
+    <string name="download_retry_failed">Impossibile riprovare questo download.</string>
 </resources>

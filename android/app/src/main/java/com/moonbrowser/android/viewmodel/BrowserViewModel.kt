@@ -1301,13 +1301,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update { st ->
                 st.copy(
                     downloads = listOf(next) + st.downloads.filterNot { it.id == entry.id },
-                    statusMessage = "Retrying ${filename}"
+                    statusMessage = appString(R.string.download_retrying, filename)
                 )
             }
             startDownloadObserver()
             persist()
         } catch (_: Exception) {
-            _uiState.update { it.copy(statusMessage = "Could not retry this download.") }
+            _uiState.update { it.copy(statusMessage = appString(R.string.download_retry_failed)) }
         }
     }
 
@@ -2599,17 +2599,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private val persistLock = Any()
+    private var persistGeneration = 0
+
     private fun persist() {
         persistSoonJob?.cancel()
         persistSoonJob = null
-        val saved = persistedSnapshot()
-        viewModelScope.launch(Dispatchers.IO) { store.save(saved) }
+        val token: Int
+        val saved: PersistedBrowserState
+        synchronized(persistLock) {
+            persistGeneration += 1
+            token = persistGeneration
+            saved = persistedSnapshot()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            synchronized(persistLock) {
+                if (token == persistGeneration) store.save(saved)
+            }
+        }
     }
 
     private fun persistBlocking() {
         persistSoonJob?.cancel()
         persistSoonJob = null
-        store.save(persistedSnapshot())
+        synchronized(persistLock) {
+            persistGeneration += 1
+            store.save(persistedSnapshot())
+        }
     }
 
     private fun persistedSnapshot(): PersistedBrowserState {

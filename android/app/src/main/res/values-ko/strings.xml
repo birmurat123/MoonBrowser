@@ -169,4 +169,9 @@
     <string name="tab_duplicate">탭 복제</string>
     <string name="tab_reopen_closed">다시 열기</string>
     <string name="tab_recently_closed">최근 닫은 탭</string>
+    <string name="tab_close_others">다른 탭 닫기</string>
+    <string name="tab_close_right">오른쪽 탭 닫기</string>
+    <string name="download_retry">다시 시도</string>
+    <string name="download_retrying">%1$s 다시 시도 중</string>
+    <string name="download_retry_failed">이 다운로드를 다시 시도하지 못했습니다.</string>
 </resources>

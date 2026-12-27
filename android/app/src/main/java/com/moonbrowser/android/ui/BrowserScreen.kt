@@ -2096,7 +2096,7 @@ private fun DownloadsSheet(
                         }
                         if (done) TextButton(onClick = { onOpen(d) }) { Text("Open") }
                         if (d.status == "failed" || d.status == "cancelled" || d.status == "missing") {
-                            TextButton(onClick = { onRetry(d) }) { Text("Retry") }
+                            TextButton(onClick = { onRetry(d) }) { Text(stringResource(R.string.download_retry)) }
                         }
                         if (active) TextButton(onClick = { onCancel(d) }) { Text("Cancel", color = MoonDanger) }
                         IconButton(onClick = { onCopyUrl(d) }) { Text("🔗") }

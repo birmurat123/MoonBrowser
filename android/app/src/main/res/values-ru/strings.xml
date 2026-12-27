@@ -169,4 +169,9 @@
     <string name="tab_duplicate">Дублировать вкладку</string>
     <string name="tab_reopen_closed">Открыть снова</string>
     <string name="tab_recently_closed">Недавно закрытые</string>
+    <string name="tab_close_others">Закрыть другие вкладки</string>
+    <string name="tab_close_right">Закрыть вкладки справа</string>
+    <string name="download_retry">Повторить</string>
+    <string name="download_retrying">Повторная загрузка %1$s</string>
+    <string name="download_retry_failed">Не удалось повторить эту загрузку.</string>
 </resources>

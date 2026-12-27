@@ -84,6 +84,7 @@ let omniboxSuggestOpen = false;
 let omniboxSuggestItems = [];
 let omniboxSuggestIdx = -1;
 let omniboxSuggestTimer = null;
+let tabContextMenuOpen = false;
 
 // --- Subtle Optional UI Sounds (strictly OFF by default, lazy AudioContext) ---
 let uiAudioCtx = null;
@@ -448,9 +449,8 @@ function buildTabElement(t, groupMap, isVertical) {
   div.setAttribute('tabindex', isActive ? '0' : '-1');
   div.setAttribute('aria-selected', isActive ? 'true' : 'false');
   div.setAttribute('aria-label', `${t.title || t.url || 'New Tab'}${isHub ? ', locked page' : ''}${t.sleeping ? ', sleeping' : ''}${t.muted ? ', muted' : ''}`);
-  div.title = isHub
-    ? `${t.title || t.url} — ${tr('Locked page (manage in Settings)')}`
-    : (t.pinned ? '[Pinned] ' : '') + (t.sleeping ? '[Sleeping] ' : '') + (t.title || t.url);
+  // The tab label is already visible. A native title tooltip opens over the tab menu.
+  div.removeAttribute('title');
 
   let badge = '';
   const isGhost = Boolean(snapshot && snapshot.is_ghost_window);
@@ -541,9 +541,23 @@ function buildTabElement(t, groupMap, isVertical) {
 
   div.addEventListener('contextmenu', async (e) => {
     e.preventDefault();
-    if (typeof moonShowTabMenu === 'function') { await moonShowTabMenu(t, e.clientX, e.clientY); return; }
-    const act = await invoke('show_tab_context_menu', { tabId: t.id, x: e.clientX, y: e.clientY });
-    handleTabContextAction(t.id, act);
+    tabContextMenuOpen = true;
+    document.querySelectorAll('.tab-item, .vtab-item').forEach((el) => {
+      el.removeAttribute('title');
+      el.removeAttribute('aria-label');
+    });
+    try {
+      if (typeof moonShowTabMenu === 'function') {
+        await moonShowTabMenu(t, e.clientX, e.clientY + 16);
+        return;
+      }
+      const act = await invoke('show_tab_context_menu', { tabId: t.id, x: e.clientX, y: e.clientY + 16 });
+      handleTabContextAction(t.id, act);
+    } finally {
+      tabContextMenuOpen = false;
+      lastTabStripKey = '';
+      if (snapshot) renderChrome();
+    }
   });
 
   if (snapshot.settings && snapshot.settings.tab_hover_previews) {
@@ -1940,7 +1954,7 @@ async function renderDownloadsPanel(body) {
     if (d.state === 'in_progress') btn('⏸', 'Pause', () => invoke('pause_download', { id: d.id }));
     if (d.state === 'paused' || (d.can_resume && d.state !== 'completed' && d.state !== 'cancelled')) btn('▶', 'Resume', () => invoke('resume_download', { id: d.id }));
     if (d.state === 'interrupted' || d.state === 'cancelled') {
-      btn('↻', 'Retry download', () => invoke('retry_download', { id: d.id }).then(applySnapshot).catch(err));
+      btn(tr('Retry download'), 'Retry download', () => invoke('retry_download', { id: d.id }).then(applySnapshot).catch(err), 'btn-secondary btn-sm');
     }
     if (active) btn('✕', 'Cancel download', () => invoke('cancel_download', { id: d.id }));
     btn('🔗', 'Copy download URL', () => {
@@ -4436,7 +4450,7 @@ function renderAboutUpdate(view) {
   const btn = view.querySelector('#btn-upd-restart');
   if (btn) {
     btn.textContent = tr('Update & Restart (v{v})').replace('{v}', ver);
-    btn.disabled = aboutUpdateBusy || !lastUpdateCheck.asset_url;
+    btn.disabled = aboutUpdateBusy || !(lastUpdateCheck && lastUpdateCheck.asset_url);
   }
   progress.classList.toggle('hidden', !aboutUpdateBusy);
   if (aboutUpdateBusy) view.querySelector('#upd-inline-stage').textContent = aboutStageLabel(aboutUpdateStage, ver, 0);
@@ -4695,7 +4709,7 @@ async function renderOmniboxSuggest() {
         <div class="omnibox-hit-title">${escapeHtml(hit.title)}</div>
         <div class="omnibox-hit-url">${escapeHtml(hit.url)}</div>
       </div>
-      <span class="omnibox-hit-kind">${escapeHtml(hit.kind)}</span>
+      <span class="omnibox-hit-kind">${escapeHtml(tr(hit.kind === 'tab' ? 'Tab' : hit.kind === 'bookmark' ? 'Bookmark' : 'History'))}</span>
     `;
     row.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -4752,8 +4766,9 @@ function renderPaletteResults(query) {
 
   if (!paletteTabOnly) {
     for (const c of PALETTE_COMMANDS) {
-      if (!q || c.title.toLowerCase().includes(q) || c.sub.toLowerCase().includes(q)) {
-        items.push({ tag: 'Command', title: c.title, sub: c.sub, run: c.run });
+      const title = tr(c.title);
+      if (!q || title.toLowerCase().includes(q) || c.title.toLowerCase().includes(q) || c.sub.toLowerCase().includes(q)) {
+        items.push({ tag: 'Command', title, sub: c.sub, run: c.run });
       }
     }
     if (snapshot && !snapshot.is_ghost_window) {
@@ -4824,8 +4839,8 @@ function renderPaletteResults(query) {
 
   const searchItem = (q && !paletteTabOnly) ? {
     tag: 'Web',
-    title: `Open or Search "${query.trim()}"`,
-    sub: 'Navigate in active tab',
+    title: `${tr('Open or Search')} "${query.trim()}"`,
+    sub: tr('Navigate in active tab'),
     run: () => invoke('navigate', { input: query.trim() }).then(applySnapshot),
   } : null;
   paletteItems = items.slice(0, searchItem ? 15 : 16);
@@ -5227,9 +5242,12 @@ function bindToolbarEvents() {
       moveOmniboxSuggest(e.key === 'ArrowDown' ? 1 : -1);
       return;
     }
-    if (e.key === 'Escape' && omniboxSuggestOpen) {
+    if (e.key === 'Escape') {
       e.preventDefault();
       hideOmniboxSuggest();
+      const tab = activeTab();
+      omnibox.value = !tab || tab.url === 'moon://newtab' ? '' : (tab.url || '');
+      omnibox.blur();
       return;
     }
     if (e.key === 'Enter') {
@@ -5476,7 +5494,9 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
     pendingHttpsWarning = null;
     document.getElementById('https-overlay').classList.add('hidden');
     syncLayoutInsets();
-    invoke('nav_back');
+    const cur = activeTab();
+    if (cur && cur.can_go_back) invoke('nav_back');
+    else invoke('navigate', { input: 'moon://newtab' }).then(applySnapshot);
   });
 
   // Moon SafeGuard interstitial actions
@@ -5730,7 +5750,7 @@ async function init() {
     const el = document.getElementById('find-count');
     if (el && event.payload) {
       const total = event.payload.total || 0;
-      el.textContent = event.payload.query ? `${total} ${total === 1 ? 'match' : 'matches'}` : '0 matches';
+      el.textContent = event.payload.query ? `${total} ${total === 1 ? tr('match') : tr('matches')}` : tr('0 matches');
     }
   });
 

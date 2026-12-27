@@ -169,4 +169,9 @@
     <string name="tab_duplicate">Sekmeyi çoğalt</string>
     <string name="tab_reopen_closed">Yeniden aç</string>
     <string name="tab_recently_closed">Son kapatılanlar</string>
+    <string name="tab_close_others">Diğer sekmeleri kapat</string>
+    <string name="tab_close_right">Sağdaki sekmeleri kapat</string>
+    <string name="download_retry">Yeniden dene</string>
+    <string name="download_retrying">%1$s yeniden deneniyor</string>
+    <string name="download_retry_failed">Bu indirme yeniden denenemedi.</string>
 </resources>

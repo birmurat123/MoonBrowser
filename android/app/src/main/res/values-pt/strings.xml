@@ -169,4 +169,9 @@
     <string name="tab_duplicate">Duplicar guia</string>
     <string name="tab_reopen_closed">Reabrir</string>
     <string name="tab_recently_closed">Fechadas recentemente</string>
+    <string name="tab_close_others">Fechar as outras guias</string>
+    <string name="tab_close_right">Fechar guias à direita</string>
+    <string name="download_retry">Tentar novamente</string>
+    <string name="download_retrying">Tentando novamente %1$s</string>
+    <string name="download_retry_failed">Não foi possível tentar este download novamente.</string>
 </resources>

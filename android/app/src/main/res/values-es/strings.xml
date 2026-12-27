@@ -169,4 +169,9 @@
     <string name="tab_duplicate">Duplicar pestaña</string>
     <string name="tab_reopen_closed">Reabrir</string>
     <string name="tab_recently_closed">Cerradas recientemente</string>
+    <string name="tab_close_others">Cerrar las demás pestañas</string>
+    <string name="tab_close_right">Cerrar pestañas a la derecha</string>
+    <string name="download_retry">Reintentar</string>
+    <string name="download_retrying">Reintentando %1$s</string>
+    <string name="download_retry_failed">No se pudo reintentar esta descarga.</string>
 </resources>

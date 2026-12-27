@@ -169,4 +169,9 @@
     <string name="tab_duplicate">Duplicate tab</string>
     <string name="tab_reopen_closed">Reopen</string>
     <string name="tab_recently_closed">Recently closed</string>
+    <string name="tab_close_others">Close other tabs</string>
+    <string name="tab_close_right">Close tabs to the right</string>
+    <string name="download_retry">Retry</string>
+    <string name="download_retrying">Retrying %1$s</string>
+    <string name="download_retry_failed">Could not retry this download.</string>
 </resources>

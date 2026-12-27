@@ -169,4 +169,9 @@
     <string name="tab_duplicate">复制标签页</string>
     <string name="tab_reopen_closed">重新打开</string>
     <string name="tab_recently_closed">最近关闭</string>
+    <string name="tab_close_others">关闭其他标签页</string>
+    <string name="tab_close_right">关闭右侧标签页</string>
+    <string name="download_retry">重试</string>
+    <string name="download_retrying">正在重试 %1$s</string>
+    <string name="download_retry_failed">无法重试此下载。</string>
 </resources>

@@ -169,4 +169,9 @@
     <string name="tab_duplicate">टैब डुप्लिकेट करें</string>
     <string name="tab_reopen_closed">फिर खोलें</string>
     <string name="tab_recently_closed">हाल ही में बंद</string>
+    <string name="tab_close_others">अन्य टैब बंद करें</string>
+    <string name="tab_close_right">दाईं ओर के टैब बंद करें</string>
+    <string name="download_retry">फिर से आज़माएँ</string>
+    <string name="download_retrying">%1$s फिर से आज़माया जा रहा है</string>
+    <string name="download_retry_failed">यह डाउनलोड फिर से नहीं चल सका।</string>
 </resources>

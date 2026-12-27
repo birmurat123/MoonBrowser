@@ -314,11 +314,11 @@ private fun OrganizedTabRow(
                         onClick = { menu = false; actions.onMute(tab.id) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Close other tabs") },
+                        text = { Text(stringResource(R.string.tab_close_others)) },
                         onClick = { menu = false; actions.onCloseOthers(tab.id) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Close tabs to the right") },
+                        text = { Text(stringResource(R.string.tab_close_right)) },
                         onClick = { menu = false; actions.onCloseRight(tab.id) }
                     )
                     if (!tab.pinned) {

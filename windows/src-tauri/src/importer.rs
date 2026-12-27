@@ -129,6 +129,40 @@ pub struct ImportedCookie {
     pub is_http_only: bool,
 }
 
+/// Parse a CDP `Network.getAllCookies` payload into bounded cookie records.
+pub fn parse_cdp_cookies(json: &str) -> Vec<ImportedCookie> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.get("cookies").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for c in arr.iter().take(4000) {
+        let name = c.get("name").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let value = c.get("value").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let host = c
+            .get("domain")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim_start_matches('.')
+            .to_string();
+        if name.is_empty() || host.is_empty() || name.len() > 256 || host.len() > 253 || value.len() > 4096 {
+            continue;
+        }
+        out.push(ImportedCookie {
+            host,
+            name,
+            value,
+            path: c.get("path").and_then(|v| v.as_str()).unwrap_or("/").to_string(),
+            expires_utc: c.get("expires").and_then(|v| v.as_f64()).unwrap_or(0.0) as i64,
+            is_secure: c.get("secure").and_then(|v| v.as_bool()).unwrap_or(false),
+            is_http_only: c.get("httpOnly").and_then(|v| v.as_bool()).unwrap_or(false),
+        });
+    }
+    out
+}
+
 #[derive(Debug, Default)]
 pub struct ExtractedBrowserData {
     pub bookmarks: Vec<ImportedBookmark>,
@@ -1121,6 +1155,11 @@ fn extract_chromium_session_tabs(profile_dir: &Path) -> Vec<ImportedTab> {
     tabs
 }
 
+fn read_i32_le(buf: &[u8], off: usize) -> Option<i32> {
+    let bytes: [u8; 4] = buf.get(off..off + 4)?.try_into().ok()?;
+    Some(i32::from_le_bytes(bytes))
+}
+
 fn read_pickle_string(buf: &[u8], off: &mut usize) -> Option<String> {
     if *off + 4 > buf.len() {
         return None;
@@ -1178,7 +1217,7 @@ fn parse_snss_tabs(bytes: &[u8]) -> Vec<ImportedTab> {
             // Pickle payload starts with 4-byte payload_size, then tab_id (i32), index (i32), url (String), title (String16)
             let mut off = 4usize;
             if off + 8 <= payload.len() {
-                let tab_id = i32::from_le_bytes(payload[off..off + 4].try_into().unwrap());
+                let Some(tab_id) = read_i32_le(payload, off) else { continue; };
                 off += 8; // skip tab_id + nav_index
                 if let Some(url) = read_pickle_string(payload, &mut off) {
                     if url.starts_with("http://") || url.starts_with("https://") {
@@ -1193,7 +1232,7 @@ fn parse_snss_tabs(bytes: &[u8]) -> Vec<ImportedTab> {
             }
         } else if cmd_id == 12 && payload.len() >= 5 {
             // kCommandSetPinnedState: tab_id (i32) + pinned (u8)
-            let tab_id = i32::from_le_bytes(payload[0..4].try_into().unwrap());
+            let Some(tab_id) = read_i32_le(payload, 0) else { continue; };
             if payload[4] != 0 {
                 pinned_tabs.insert(tab_id);
             } else {
@@ -1201,7 +1240,7 @@ fn parse_snss_tabs(bytes: &[u8]) -> Vec<ImportedTab> {
             }
         } else if cmd_id == 16 && payload.len() >= 4 {
             // kCommandTabClosed: tab_id (i32)
-            let tab_id = i32::from_le_bytes(payload[0..4].try_into().unwrap());
+            let Some(tab_id) = read_i32_le(payload, 0) else { continue; };
             closed_tabs.insert(tab_id);
         }
     }
@@ -2036,12 +2075,12 @@ pub fn parse_netscape_html_bookmarks(html: &str) -> Vec<(String, String)> {
 }
 
 fn decode_html_entities(s: &str) -> String {
-    s.replace("&amp;", "&")
-        .replace("&lt;", "<")
+    s.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 pub fn parse_passwords_csv_file(path: &Path) -> Result<Vec<ImportedPassword>, String> {
@@ -2187,6 +2226,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parse_cdp_cookies_keeps_valid_records_only() {
+        let parsed = parse_cdp_cookies(
+            r#"{"cookies":[{"name":"sid","value":"abc","domain":".example.com","path":"/","expires":0,"secure":true,"httpOnly":true},{"name":"","value":"x","domain":"bad.example"}]}"#,
+        );
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].host, "example.com");
+        assert_eq!(parsed[0].name, "sid");
+        assert!(parsed[0].is_secure && parsed[0].is_http_only);
+        assert!(parse_cdp_cookies("not-json").is_empty());
+    }
+
+    #[test]
+    fn truncated_session_commands_do_not_panic() {
+        assert!(read_i32_le(&[1, 2, 3], 0).is_none());
+        assert_eq!(read_i32_le(&[1, 0, 0, 0], 0), Some(1));
+        let mut short = b"SNSS".to_vec();
+        short.extend_from_slice(&[1, 0, 0, 0]);
+        short.extend_from_slice(&[4, 0, 16, 1, 2]); // cmd 16 with a short payload
+        assert!(parse_snss_tabs(&short).is_empty());
+    }
+
+    #[test]
     fn parses_chromium_json_bookmarks_with_folders() {
         let json = r#"{
             "roots": {
@@ -2248,6 +2309,11 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].0, "Example & Docs");
         assert_eq!(items[0].1, "https://example.com/?a=1&b=2");
+        let encoded = parse_netscape_html_bookmarks(
+            r#"<A HREF="https://example.com/a&amp;lt;b">A &amp;lt; B</A>"#,
+        );
+        assert_eq!(encoded[0].0, "A &lt; B");
+        assert_eq!(encoded[0].1, "https://example.com/a&lt;b");
     }
 
     #[test]

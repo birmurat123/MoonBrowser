@@ -16,6 +16,45 @@ pub fn is_safe_locale_segment(loc: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// Absolute user-chosen path with no UNC, NUL, or `..` traversal.
+pub fn is_safe_user_abs_path(path: &str) -> bool {
+    let t = path.trim();
+    if t.is_empty() || t.len() > 4096 || t.contains('\0') || t.starts_with("\\\\") {
+        return false;
+    }
+    if t.contains("..") {
+        return false;
+    }
+    std::path::Path::new(t).is_absolute()
+}
+
+/// User-chosen save/export paths from the native file dialog. Rejects empty, UNC, NUL,
+/// relative traversal, and unexpected extensions so IPC cannot write arbitrary files.
+pub fn is_safe_user_save_path(path: &str, allowed_exts: &[&str]) -> bool {
+    let t = path.trim();
+    if t.is_empty() || t.len() > 4096 || t.contains('\0') || t.starts_with("\\\\") {
+        return false;
+    }
+    if t.contains("..") {
+        return false;
+    }
+    let p = std::path::Path::new(t);
+    if !p.is_absolute() {
+        return false;
+    }
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    allowed_exts.iter().any(|a| ext == a.to_ascii_lowercase())
+}
+
+/// User-chosen import/open paths. Same absolute-path and extension rules as save paths.
+pub fn is_safe_user_read_path(path: &str, allowed_exts: &[&str]) -> bool {
+    is_safe_user_save_path(path, allowed_exts)
+}
+
 /// Returns `true` if `raw` is a safe relative extension page path (for popup/options pages).
 pub fn is_safe_extension_page_path(raw: &str) -> bool {
     if raw.chars().any(|c| c.is_control()) {
@@ -160,7 +199,7 @@ pub fn sanitize_download_filename_strict(raw: &str) -> String {
         .trim()
         .to_ascii_uppercase();
     const RESERVED: &[&str] = &[
-        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
         "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     ];
@@ -399,6 +438,44 @@ mod tests {
     }
 
     #[test]
+    fn user_save_path_requires_absolute_allowed_extension() {
+        #[cfg(windows)]
+        let good = r"C:\Users\Public\Documents\shot.png";
+        #[cfg(not(windows))]
+        let good = "/tmp/shot.png";
+        assert!(is_safe_user_save_path(good, &["png"]));
+        assert!(!is_safe_user_save_path("shot.png", &["png"]));
+        assert!(!is_safe_user_save_path(good, &["pdf"]));
+        #[cfg(windows)]
+        {
+            assert!(!is_safe_user_save_path(r"C:\Users\Public\..\Windows\shot.png", &["png"]));
+            assert!(!is_safe_user_save_path(r"\\server\share\shot.png", &["png"]));
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(!is_safe_user_save_path("/tmp/../etc/shot.png", &["png"]));
+        }
+        assert!(!is_safe_user_save_path("", &["png"]));
+        assert!(is_safe_user_read_path(good, &["png"]));
+        assert!(!is_safe_user_read_path("notes.json", &["json"]));
+        #[cfg(windows)]
+        {
+            assert!(is_safe_user_abs_path(r"C:\Users\Public\Documents\ext"));
+            assert!(!is_safe_user_abs_path(r"C:\Users\Public\..\Windows\ext"));
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(is_safe_user_abs_path("/tmp/ext"));
+            assert!(!is_safe_user_abs_path("/tmp/../etc/ext"));
+            assert!(!is_safe_user_abs_path("relative/ext"));
+        }
+        #[cfg(windows)]
+        assert!(is_safe_user_save_path(r"C:\Users\Public\Documents\backup.moonvault", &["moonvault"]));
+        #[cfg(not(windows))]
+        assert!(is_safe_user_save_path("/tmp/backup.moonvault", &["moonvault"]));
+    }
+
+    #[test]
     fn extension_page_path_blocks_traversal_and_schemes() {
         assert!(is_safe_extension_page_path("popup.html"));
         assert!(is_safe_extension_page_path("ui/options.html?tab=1"));
@@ -479,6 +556,8 @@ mod tests {
         assert_eq!(sanitize_download_filename_strict("CON"), "_CON");
         assert_eq!(sanitize_download_filename_strict("CON .txt"), "_CON .txt");
         assert_eq!(sanitize_download_filename_strict("nul.pdf"), "_nul.pdf");
+        assert_eq!(sanitize_download_filename_strict("CLOCK$"), "_CLOCK$");
+        assert_eq!(sanitize_download_filename_strict("com1.log"), "_com1.log");
         assert_eq!(sanitize_download_filename_strict("report . .  "), "report");
         assert_eq!(sanitize_download_filename_strict("..."), "download");
         assert_eq!(sanitize_download_filename_strict("invoice\u{202E}fdp.exe"), "invoicefdp.exe");

@@ -246,6 +246,7 @@ fn register_webview2_download(
     HOST.with(|h| {
         h.borrow_mut().downloads.insert(dl_id.clone(), op.clone());
     });
+    note_download_started();
 
     let item = DownloadItem {
         id: dl_id.clone(),
@@ -350,6 +351,23 @@ fn register_webview2_download(
 /// How often active downloads are re-read from their WebView2 operation.
 const DOWNLOAD_POLL_MS: u64 = 500;
 
+static DOWNLOADS_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DOWNLOAD_PARK: (std::sync::Mutex<()>, std::sync::Condvar) =
+    (std::sync::Mutex::new(()), std::sync::Condvar::new());
+
+fn note_download_started() {
+    let _guard = DOWNLOAD_PARK.0.lock().unwrap_or_else(|e| e.into_inner());
+    DOWNLOADS_ACTIVE.store(true, std::sync::atomic::Ordering::SeqCst);
+    DOWNLOAD_PARK.1.notify_one();
+}
+
+fn park_download_poller_while_idle() {
+    let mut guard = DOWNLOAD_PARK.0.lock().unwrap_or_else(|e| e.into_inner());
+    while crate::download_poll_wait_ms(DOWNLOADS_ACTIVE.load(std::sync::atomic::Ordering::SeqCst)).is_none() {
+        guard = DOWNLOAD_PARK.1.wait(guard).unwrap_or_else(|e| e.into_inner());
+    }
+}
+
 /// Starts (once per process) a UI-thread timer that syncs active download progress and state.
 fn start_download_progress_poller(app: &AppHandle, state: &Arc<SharedState>) {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -360,7 +378,14 @@ fn start_download_progress_poller(app: &AppHandle, state: &Arc<SharedState>) {
     let app = app.clone();
     let state = state.clone();
     std::thread::spawn(move || loop {
+        if crate::download_poll_wait_ms(DOWNLOADS_ACTIVE.load(Ordering::SeqCst)).is_none() {
+            park_download_poller_while_idle();
+            continue;
+        }
         std::thread::sleep(std::time::Duration::from_millis(DOWNLOAD_POLL_MS));
+        if crate::download_poll_wait_ms(DOWNLOADS_ACTIVE.load(Ordering::SeqCst)).is_none() {
+            continue;
+        }
         let app_cb = app.clone();
         let state_cb = state.clone();
         if app
@@ -463,6 +488,20 @@ fn poll_download_progress(app: &AppHandle, state: &Arc<SharedState>) {
     }
     if changed {
         let _ = app.emit("downloads-changed", ());
+    }
+    let still_active = HOST.with(|h| !h.borrow().downloads.is_empty());
+    DOWNLOADS_ACTIVE.store(still_active, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn emit_tabs_changed_throttled(app: &AppHandle) {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let now = Instant::now();
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.map(|t| now.duration_since(t) >= Duration::from_millis(300)).unwrap_or(true) {
+        *last = Some(now);
+        let _ = app.emit("tabs-changed", ());
     }
 }
 
@@ -2407,8 +2446,8 @@ pub fn eval_in_active_tab(app: &AppHandle, script: String) {
     });
 }
 
-pub fn toggle_reader_mode(app: &AppHandle, accent: &str, font_size: u32, width: &str, font: &str) {
-    eval_in_active_tab(app, build_reader_mode_js(accent, font_size, width, font));
+pub fn toggle_reader_mode(app: &AppHandle, accent: &str, font_size: u32, width: &str, font: &str, theme: &str, spacing: &str) {
+    eval_in_active_tab(app, build_reader_mode_js(accent, font_size, width, font, theme, spacing));
 }
 
 pub fn trigger_pip_active_tab(app: &AppHandle) {
@@ -2431,6 +2470,116 @@ pub fn autofill_active_tab(app: &AppHandle, username: String, password: String) 
     eval_in_active_tab(app, build_autofill_js(&username, &password));
 }
 
+/// Snapshot cookies from the current browsing profile so a detached window can keep the
+/// same signed-in session after it starts in its own engine folder.
+pub async fn dump_session_cookies(app: AppHandle) -> Vec<crate::importer::ImportedCookie> {
+    let (tx, rx) = tokio::sync::oneshot::channel::<Vec<crate::importer::ImportedCookie>>();
+    let scheduled = app.clone().run_on_main_thread(move || {
+        let blocked = app.try_state::<Arc<SharedState>>().map(|st| {
+            if st.is_ghost_window {
+                return true;
+            }
+            let active = st.active_tab_id.lock().unwrap().clone();
+            st.tabs.lock().unwrap().iter().any(|t| {
+                active.as_deref() == Some(t.id.as_str()) && (t.incognito || t.container_id.is_some())
+            })
+        }).unwrap_or(true);
+        if blocked {
+            let _ = tx.send(Vec::new());
+            return;
+        }
+        HOST.with(|h| {
+            let host = h.borrow();
+            // Only the ordinary browsing profile may be handed to a normal satellite.
+            let target_wv = host.active_tab_id.as_ref().and_then(|id| {
+                host.tabs.get(id).and_then(|t| {
+                    if t.incognito {
+                        None
+                    } else {
+                        Some(t.webview.clone())
+                    }
+                })
+            });
+            let Some(wv) = target_wv else {
+                let _ = tx.send(Vec::new());
+                return;
+            };
+            let tx_cell = std::rc::Rc::new(RefCell::new(Some(tx)));
+            let tx_cb = tx_cell.clone();
+            let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |err, json| {
+                if let Some(tx) = tx_cb.borrow_mut().take() {
+                    if err.is_ok() {
+                        let _ = tx.send(crate::importer::parse_cdp_cookies(&json));
+                    } else {
+                        let _ = tx.send(Vec::new());
+                    }
+                }
+                Ok(())
+            }));
+            let hmethod = HSTRING::from("Network.getAllCookies");
+            let hparams = HSTRING::from("{}");
+            unsafe {
+                if wv.CallDevToolsProtocolMethod(&hmethod, &hparams, &handler).is_err() {
+                    if let Some(tx) = tx_cell.borrow_mut().take() {
+                        let _ = tx.send(Vec::new());
+                    }
+                }
+            }
+        });
+    });
+    if scheduled.is_err() {
+        return Vec::new();
+    }
+    rx.await.unwrap_or_default()
+}
+
+static PENDING_HANDOFF_COOKIES: std::sync::Mutex<Vec<crate::importer::ImportedCookie>> =
+    std::sync::Mutex::new(Vec::new());
+
+fn apply_cookies_to_webview(wv: &ICoreWebView2, cookies: &[crate::importer::ImportedCookie]) {
+    for c in cookies {
+        let mut obj = serde_json::json!({
+            "name": c.name,
+            "value": c.value,
+            "domain": c.host,
+            "path": if c.path.is_empty() { "/" } else { c.path.as_str() },
+            "secure": c.is_secure,
+            "httpOnly": c.is_http_only,
+        });
+        if c.expires_utc > 0 {
+            obj["expires"] = serde_json::json!(c.expires_utc as f64);
+        }
+        if let Ok(params) = serde_json::to_string(&obj) {
+            let hparams = HSTRING::from(params.as_str());
+            let noop = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+            unsafe {
+                let _ = wv.CallDevToolsProtocolMethod(w!("Network.setCookie"), &hparams, &noop);
+            }
+        }
+    }
+}
+
+/// Hold satellite handoff cookies until a normal browsing-profile tab WebView exists.
+pub fn queue_session_cookies(cookies: Vec<crate::importer::ImportedCookie>) {
+    if cookies.is_empty() {
+        return;
+    }
+    // Applied later, when the first ordinary browsing-profile tab WebView is created.
+    *PENDING_HANDOFF_COOKIES.lock().unwrap_or_else(|e| e.into_inner()) = cookies;
+}
+
+fn apply_pending_handoff_cookies(webview: &ICoreWebView2, incognito: bool) {
+    if incognito {
+        return;
+    }
+    let mut pending = PENDING_HANDOFF_COOKIES.lock().unwrap_or_else(|e| e.into_inner());
+    if pending.is_empty() {
+        return;
+    }
+    apply_cookies_to_webview(webview, &pending);
+    pending.clear();
+}
+
 /// Apply opted-in imported cookies into WebView2's cookie jar via CDP `Network.setCookie`
 /// (only called when the user explicitly opts into Cookies on the Import screen).
 pub fn import_cookies_cdp(app: &AppHandle, cookies: Vec<crate::importer::ImportedCookie>) {
@@ -2449,26 +2598,7 @@ pub fn import_cookies_cdp(app: &AppHandle, cookies: Vec<crate::importer::Importe
             let Some(wv) = target_wv else {
                 return;
             };
-            for c in cookies {
-                let mut obj = serde_json::json!({
-                    "name": c.name,
-                    "value": c.value,
-                    "domain": c.host,
-                    "path": if c.path.is_empty() { "/" } else { c.path.as_str() },
-                    "secure": c.is_secure,
-                    "httpOnly": c.is_http_only,
-                });
-                if c.expires_utc > 0 {
-                    obj["expires"] = serde_json::json!(c.expires_utc as f64);
-                }
-                if let Ok(params) = serde_json::to_string(&obj) {
-                    let hparams = HSTRING::from(params.as_str());
-                    let noop = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
-                    unsafe {
-                        let _ = wv.CallDevToolsProtocolMethod(w!("Network.setCookie"), &hparams, &noop);
-                    }
-                }
-            }
+            apply_cookies_to_webview(&wv, &cookies);
         });
     });
 }
@@ -2839,6 +2969,15 @@ fn create_tab_controller_inner(
                 }
                 apply_bounds_to_active(&host);
             });
+            let tab_has_container = state_cb
+                .tabs
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|t| t.id == tab_id_cb && t.container_id.is_some());
+            if !incognito && !tab_has_container {
+                apply_pending_handoff_cookies(&webview, incognito);
+            }
             if !incognito {
                 ext_sync_once(&app_cb, &state_cb);
             }
@@ -2995,6 +3134,7 @@ fn attach_accelerator_shortcuts(controller: &ICoreWebView2Controller, app: AppHa
         let action: Option<&str> = match (ctrl, shift, alt, vk) {
             (true, false, false, 0x54) => Some("new_tab"),          // Ctrl+T
             (true, true, false, 0x54) => Some("reopen_closed"),     // Ctrl+Shift+T
+            (true, true, false, 0x44) => Some("duplicate_tab"),     // Ctrl+Shift+D
             (true, true, false, 0x4E) => Some("new_incognito"),     // Ctrl+Shift+N
             (true, true, false, 0x47) => Some("new_ghost"),         // Ctrl+Shift+G
             (true, false, false, 0x57) => Some("close_tab"),        // Ctrl+W
@@ -3004,6 +3144,9 @@ fn attach_accelerator_shortcuts(controller: &ICoreWebView2Controller, app: AppHa
             (true, false, false, 0x4C) => Some("focus_omnibox"),    // Ctrl+L
             (false, false, true, 0x44) => Some("focus_omnibox"),    // Alt+D
             (true, false, false, 0x46) => Some("find_in_page"),     // Ctrl+F
+            (true, false, false, 0x47) => Some("find_next"),        // Ctrl+G
+            (false, false, false, 0x72) => Some("find_next"),       // F3
+            (false, true, false, 0x72) => Some("find_prev"),        // Shift+F3
             (true, false, false, 0x48) => Some("panel_history"),    // Ctrl+H
             (true, false, false, 0x4A) => Some("panel_downloads"),  // Ctrl+J
             (true, false, false, 0x44) => Some("bookmark"),         // Ctrl+D
@@ -4292,6 +4435,16 @@ fn configure_webview_security_and_handlers(
                                 s.reader_font = f.to_string(); changed = true;
                             }
                         }
+                        if let Some(theme) = val.get("theme").and_then(|v| v.as_str()) {
+                            if matches!(theme, "night" | "sepia" | "paper") && s.reader_theme != theme {
+                                s.reader_theme = theme.to_string(); changed = true;
+                            }
+                        }
+                        if let Some(spacing) = val.get("spacing").and_then(|v| v.as_str()) {
+                            if matches!(spacing, "compact" | "normal" | "relaxed") && s.reader_spacing != spacing {
+                                s.reader_spacing = spacing.to_string(); changed = true;
+                            }
+                        }
                     }
                     if changed {
                         state_wm.persist();
@@ -4309,7 +4462,7 @@ fn configure_webview_security_and_handlers(
                         t.blocked_count = t.blocked_count.saturating_add(1);
                     }
                     drop(tabs);
-                    let _ = app_wm.emit("tabs-changed", ());
+                    emit_tabs_changed_throttled(&app_wm);
                 }
                 "moon_cookie_banner_blocked" => {
                     let mut tabs = state_wm.tabs.lock().unwrap();
@@ -4318,7 +4471,7 @@ fn configure_webview_security_and_handlers(
                         t.blocked_count = t.blocked_count.saturating_add(1);
                     }
                     drop(tabs);
-                    let _ = app_wm.emit("tabs-changed", ());
+                    emit_tabs_changed_throttled(&app_wm);
                 }
                 "moon_find_result" => {
                     let _ = app_wm.emit("find-result", val);

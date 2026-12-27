@@ -53,10 +53,7 @@ pub fn load_registry() -> Vec<ExtensionRecord> {
 pub fn save_registry(list: &[ExtensionRecord]) {
     let _ = std::fs::create_dir_all(ext_root());
     if let Ok(s) = serde_json::to_string_pretty(list) {
-        let tmp = registry_path().with_extension("json.tmp");
-        if std::fs::write(&tmp, s).is_ok() {
-            let _ = std::fs::rename(&tmp, registry_path());
-        }
+        let _ = crate::state::write_atomic(&registry_path(), s.as_bytes());
     }
 }
 

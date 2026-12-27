@@ -74,6 +74,8 @@ class TabOrganizerActions(
     val onAssignGroup: (String, String) -> Unit,
     val onRenameGroup: (String, String) -> Unit,
     val onUngroup: (String) -> Unit,
+    val onCloseOthers: (String) -> Unit = {},
+    val onCloseRight: (String) -> Unit = {},
 )
 
 /**
@@ -310,6 +312,14 @@ private fun OrganizedTabRow(
                         text = { Text(stringResource(if (tab.muted) R.string.tab_unmute else R.string.tab_mute)) },
                         leadingIcon = { Icon(if (tab.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, contentDescription = null) },
                         onClick = { menu = false; actions.onMute(tab.id) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.tab_close_others)) },
+                        onClick = { menu = false; actions.onCloseOthers(tab.id) }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.tab_close_right)) },
+                        onClick = { menu = false; actions.onCloseRight(tab.id) }
                     )
                     if (!tab.pinned) {
                         DropdownMenuItem(

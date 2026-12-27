@@ -358,7 +358,7 @@ class VaultManager(
             "iv" to Base64.getEncoder().encodeToString(iv),
             "wrapped" to Base64.getEncoder().encodeToString(wrapped)
         )
-        bioKeyFile.writeText(gson.toJson(payload))
+        com.moonbrowser.android.storage.AtomicFiles.writeText(bioKeyFile, gson.toJson(payload))
     }
 
     fun disableBiometric() {
@@ -566,13 +566,7 @@ class VaultManager(
         val s = salt ?: error("Vault salt missing.")
         val env = encryptPayload(VaultPayload(version = 1, entries = entries.toList()), mk, s)
         vaultFile.parentFile?.mkdirs()
-        val tmp = File(vaultFile.parentFile, vaultFile.name + ".tmp")
-        tmp.writeText(gson.toJson(env))
-        java.nio.file.Files.move(
-            tmp.toPath(),
-            vaultFile.toPath(),
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING
-        )
+        com.moonbrowser.android.storage.AtomicFiles.writeText(vaultFile, gson.toJson(env))
     }
 
     private fun encryptPayload(payload: VaultPayload, key: ByteArray, saltBytes: ByteArray): VaultFileEnvelope {

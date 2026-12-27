@@ -33,6 +33,28 @@ object TabOrganizer {
     fun canClose(tab: TabState?, featureEnabled: Boolean): Boolean =
         !(featureEnabled && tab != null && tab.pinned)
 
+    /** Maps a newest-first UI index onto the closed-tab stack (oldest at 0). */
+    fun idsToClose(tabs: List<TabState>, anchorId: String, others: Boolean): List<String> {
+        val anchor = tabs.indexOfFirst { it.id == anchorId }
+        if (anchor < 0) return emptyList()
+        return tabs.mapIndexedNotNull { idx, tab ->
+            if (tab.id == anchorId || tab.pinned) null
+            else if (others || idx > anchor) tab.id
+            else null
+        }
+    }
+
+    fun canRetryDownload(status: String, url: String): Boolean {
+        if (status != "failed" && status != "cancelled" && status != "missing") return false
+        val u = url.trim()
+        return (u.startsWith("http://") || u.startsWith("https://")) && u.none { it.isISOControl() }
+    }
+
+    fun closedStackIndex(stackSize: Int, indexFromNewest: Int): Int? {
+        if (stackSize <= 0 || indexFromNewest < 0 || indexFromNewest >= stackSize) return null
+        return stackSize - 1 - indexFromNewest
+    }
+
     /**
      * Moves [tabId] by [delta] positions (-1 = up, +1 = down) within its own pin partition,
      * so pinned tabs always stay above unpinned ones. No-op at the edges.
@@ -112,4 +134,15 @@ object TabOrganizer {
         }
         return rows
     }
+
+    fun libraryMatches(title: String?, url: String?, folder: String?, query: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return true
+        return (title ?: "").contains(q, true) ||
+            (url ?: "").contains(q, true) ||
+            (folder ?: "").contains(q, true)
+    }
+
+    fun filterLibrary(rows: List<Triple<String, String, String>>, query: String): List<String> =
+        rows.filter { libraryMatches(it.first, it.second, it.third, query) }.map { it.second }
 }

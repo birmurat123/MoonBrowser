@@ -398,8 +398,14 @@ async function bmShowFolderMenu(f, x, y) {
 function moonOpenChoice(items, x, y, opts = {}) {
   return new Promise((resolve) => {
     let chosen = null;
-    const wrap = (list) => list.map(it => it.sep ? it : Object.assign({}, it, { run: () => { chosen = it.action; } }));
-    moonOpenMenu(wrap(items), x, y, Object.assign({}, opts, { onClose: () => resolve(chosen) }));
+    const wrap = (list) => list.map(it => {
+      if (!it || it.sep) return it;
+      const next = Object.assign({}, it, { run: () => { chosen = it.action; } });
+      if (Array.isArray(it.sub)) next.sub = wrap(it.sub);
+      return next;
+    });
+    // Menus close before the chosen row runs, so resolve after that click finishes.
+    moonOpenMenu(wrap(items), x, y, Object.assign({}, opts, { onClose: () => queueMicrotask(() => resolve(chosen)) }));
   });
 }
 
@@ -825,6 +831,10 @@ async function moonShowTabMenu(t, x, y) {
     items.push({ sep: true });
     items.push({ label: tr('Sleep Tab'), action: 'sleep' });
     items.push({ label: tr('Close Tab'), action: 'close' });
+    if (tabs.length > 1) {
+      items.push({ label: tr('Close Other Tabs'), action: 'close_others' });
+      items.push({ label: tr('Close Tabs to the Right'), action: 'close_right' });
+    }
   }
   const act = await moonOpenChoice(items, x, y);
   if (act) handleTabContextAction(t.id, act);

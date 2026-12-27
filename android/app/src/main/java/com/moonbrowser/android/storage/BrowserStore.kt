@@ -99,13 +99,7 @@ class BrowserStore internal constructor(
     fun save(state: PersistedBrowserState) {
         try {
             stateFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
-            val tmp = File(stateFile.parentFile, "browser_state.json.tmp")
-            tmp.writeText(gson.toJson(state))
-            java.nio.file.Files.move(
-                tmp.toPath(),
-                stateFile.toPath(),
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING
-            )
+            AtomicFiles.writeText(stateFile, gson.toJson(state))
         } catch (_: Exception) {
             // ignore disk errors
         }

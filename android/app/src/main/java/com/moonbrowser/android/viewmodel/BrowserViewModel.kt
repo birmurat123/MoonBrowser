@@ -36,6 +36,7 @@ import com.moonbrowser.android.storage.UpdateChecker
 import com.moonbrowser.android.vault.VaultManager
 import com.moonbrowser.android.media.BackgroundPlaybackService
 import com.moonbrowser.android.web.BackgroundPlayback
+import com.moonbrowser.android.web.TabSleepPolicy
 import com.moonbrowser.android.web.TabWebViewPool
 import com.moonbrowser.android.web.UserscriptManager
 import com.moonbrowser.android.web.ConsoleLogEntry
@@ -59,6 +60,7 @@ import com.moonbrowser.android.storage.BackupImportResult
 import com.moonbrowser.android.storage.BackupPortability
 import com.moonbrowser.android.R
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +80,7 @@ data class BrowserUiState(
     val tabs: List<TabState> = emptyList(),
     val activeTabId: String = "",
     val closedTabsCount: Int = 0,
+    val closedTabs: List<ClosedTab> = emptyList(),
     val settings: BrowserSettings = BrowserSettings(),
     val bookmarks: List<Bookmark> = emptyList(),
     val history: List<HistoryEntry> = emptyList(),
@@ -248,7 +251,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 val cutoff = System.currentTimeMillis() - (timeoutMin * 60_000L)
                 val activeId = _uiState.value.activeTabId
                 val toSleep = _uiState.value.tabs.filter {
-                    !it.sleeping && it.id != activeId && it.url != "moon://newtab" && it.lastActiveMs <= cutoff
+                    TabSleepPolicy.shouldAutoSleep(it, activeId, cutoff)
                 }
                 if (toSleep.isNotEmpty()) {
                     toSleep.forEach { webPool.sleepTab(it.id) }
@@ -768,9 +771,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val existing = st.bookmarks.map { it.url.trim().trimEnd('/').lowercase() }.toMutableSet()
             val next = ArrayList(st.bookmarks)
             for ((title, url) in parsed) {
+                if (url.any { it.isISOControl() } || url.length > 4096) {
+                    skipped++
+                    continue
+                }
+                val safeTitle = title.filterNot { it.isISOControl() }.trim().take(500).ifBlank { url }
                 val key = url.trim().trimEnd('/').lowercase()
                 if (existing.add(key)) {
-                    next.add(Bookmark(title = title, url = url))
+                    next.add(Bookmark(title = safeTitle, url = url.trim()))
                     added++
                 } else {
                     skipped++
@@ -827,7 +835,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
-        return webPool.getOrCreate(tab.id, tab.url, tab.incognito || tab.isGhost, uiContext, tab.isGhost)
+        val wv = webPool.getOrCreate(tab.id, tab.url, tab.incognito || tab.isGhost, uiContext, tab.isGhost)
+        webPool.pauseBackgroundTabs(tab.id)
+        return wv
     }
 
     fun checkGhostProxyNow(tryDefaultOrbot: Boolean = false) {
@@ -1007,7 +1017,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             )
         }
-        persist()
+        persistSoon()
+        webPool.pauseBackgroundTabs(tabId)
     }
 
     fun closeTab(tabId: String) {
@@ -1047,6 +1058,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 tabs = nextTabs,
                 activeTabId = nextActive,
                 closedTabsCount = closedStack.size,
+                closedTabs = closedTabsNewestFirst(),
                 activeSiteAdblockEnabled = adBlock.isActiveForUrl(activeUrl),
                 activeSiteWebRtcAllowed = host.isNotEmpty() && host in it.webrtcAllowedDomains,
                 activeSiteForceDark = host.isNotEmpty() && host in it.forceDarkDomains,
@@ -1057,7 +1069,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun reopenClosedTab() {
-        val ct = closedStack.removeLastOrNull() ?: return
+        reopenClosedTabAt(closedStack.lastIndex)
+    }
+
+    fun reopenClosedTabAt(indexFromNewest: Int) {
+        if (closedStack.isEmpty()) return
+        val stackIndex = closedStack.size - 1 - indexFromNewest
+        if (stackIndex !in closedStack.indices) return
+        val ct = closedStack.removeAt(stackIndex)
         val tab = TabState(url = ct.url, title = ct.title, pinned = ct.pinned, groupId = ct.groupId, groupName = (ct.groupName as String?) ?: "")
         val host = AdBlockEngine.extractHost(ct.url)
         _uiState.update {
@@ -1065,6 +1084,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 tabs = it.tabs + tab,
                 activeTabId = tab.id,
                 closedTabsCount = closedStack.size,
+                closedTabs = closedTabsNewestFirst(),
                 activeSiteAdblockEnabled = adBlock.isActiveForUrl(ct.url),
                 activeSiteWebRtcAllowed = host.isNotEmpty() && host in it.webrtcAllowedDomains,
                 activeSiteForceDark = host.isNotEmpty() && host in it.forceDarkDomains,
@@ -1073,6 +1093,44 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         persist()
     }
+
+    fun closeOtherTabs(tabId: String) {
+        val ids = TabOrganizer.idsToClose(_uiState.value.tabs, tabId, others = true)
+        ids.forEach { closeTab(it) }
+    }
+
+    fun closeTabsToTheRight(tabId: String) {
+        val ids = TabOrganizer.idsToClose(_uiState.value.tabs, tabId, others = false)
+        ids.forEach { closeTab(it) }
+    }
+
+    fun duplicateTab(tabId: String) {
+        val src = _uiState.value.tabs.find { it.id == tabId } ?: return
+        val tab = TabState(
+            url = src.url,
+            title = src.title,
+            incognito = src.incognito,
+            isGhost = src.isGhost,
+            pinned = false,
+            groupId = src.groupId,
+            groupName = src.groupName
+        )
+        val host = AdBlockEngine.extractHost(tab.url)
+        _uiState.update {
+            it.copy(
+                tabs = it.tabs + tab,
+                activeTabId = tab.id,
+                activeSiteAdblockEnabled = adBlock.isActiveForUrl(tab.url),
+                activeSiteWebRtcAllowed = host.isNotEmpty() && host in it.webrtcAllowedDomains,
+                activeSiteForceDark = host.isNotEmpty() && host in it.forceDarkDomains,
+                activeSiteZoom = it.siteZoom[host] ?: 100
+            )
+        }
+        persistSoon()
+        webPool.pauseBackgroundTabs(tab.id)
+    }
+
+    private fun closedTabsNewestFirst(): List<ClosedTab> = closedStack.toList().asReversed()
 
     fun togglePinTab(tabId: String) {
         _uiState.update { st ->
@@ -1221,6 +1279,36 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun removeSpeedDial(id: String) {
         _uiState.update { it.copy(speedDial = it.speedDial.filterNot { s -> s.id == id }) }
         persist()
+    }
+
+    fun retryDownload(entry: DownloadEntry) {
+        if (!TabOrganizer.canRetryDownload(entry.status, entry.url)) return
+        try {
+            val app = getApplication<Application>()
+            val downloadsDir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+            val filename = com.moonbrowser.android.storage.AtomicFiles.uniqueName(
+                downloadsDir,
+                TabWebViewPool.sanitizeDownloadFilename(entry.filename.ifBlank { "download" })
+            )
+            val req = DownloadManager.Request(android.net.Uri.parse(entry.url)).apply {
+                setTitle(filename)
+                setDescription("Downloading via MoonBrowser")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, filename)
+            }
+            val id = dm().enqueue(req)
+            val next = DownloadEntry(downloadManagerId = id, filename = filename, url = entry.url, ephemeral = entry.ephemeral)
+            _uiState.update { st ->
+                st.copy(
+                    downloads = listOf(next) + st.downloads.filterNot { it.id == entry.id },
+                    statusMessage = appString(R.string.download_retrying, filename)
+                )
+            }
+            startDownloadObserver()
+            persist()
+        } catch (_: Exception) {
+            _uiState.update { it.copy(statusMessage = appString(R.string.download_retry_failed)) }
+        }
     }
 
     fun cancelDownload(entry: DownloadEntry) {
@@ -1425,8 +1513,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var backgroundPlaybackStoppedByUser = false
 
     fun onAppBackgrounded(context: android.content.Context) {
+        persistBlocking()
         val st = _uiState.value
-        if (!st.settings.backgroundPlaybackEnabled) return
+        if (!st.settings.backgroundPlaybackEnabled) {
+            webPool.pauseAllTimers()
+            return
+        }
         val tab = st.activeTab ?: return
         if (backgroundPlaybackStoppedByUser) return
         if (!BackgroundPlayback.shouldRunService(true, true, tab.url)) return
@@ -1436,6 +1528,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onAppForegrounded(context: android.content.Context) {
+        _uiState.value.activeTabId.takeIf { it.isNotEmpty() }?.let { webPool.pauseBackgroundTabs(it) }
         if (!previousBackgroundPlayback && !backgroundPlaybackStoppedByUser) return
         backgroundPlaybackStoppedByUser = false
         BackgroundPlaybackService.stop(context)
@@ -2496,12 +2589,50 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private var persistSoonJob: Job? = null
+
+    private fun persistSoon() {
+        persistSoonJob?.cancel()
+        persistSoonJob = viewModelScope.launch {
+            delay(1200)
+            persist()
+        }
+    }
+
+    private val persistLock = Any()
+    private var persistGeneration = 0
+
     private fun persist() {
+        persistSoonJob?.cancel()
+        persistSoonJob = null
+        val token: Int
+        val saved: PersistedBrowserState
+        synchronized(persistLock) {
+            persistGeneration += 1
+            token = persistGeneration
+            saved = persistedSnapshot()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            synchronized(persistLock) {
+                if (token == persistGeneration) store.save(saved)
+            }
+        }
+    }
+
+    private fun persistBlocking() {
+        persistSoonJob?.cancel()
+        persistSoonJob = null
+        synchronized(persistLock) {
+            persistGeneration += 1
+            store.save(persistedSnapshot())
+        }
+    }
+
+    private fun persistedSnapshot(): PersistedBrowserState {
         val st = _uiState.value
         val normalTabs = st.tabs.filterNot { it.incognito }
         val activeIdx = normalTabs.indexOfFirst { it.id == st.activeTabId }.coerceAtLeast(0)
-        store.save(
-            PersistedBrowserState(
+        return PersistedBrowserState(
                 settings = st.settings,
                 bookmarks = st.bookmarks,
                 history = st.history,
@@ -2519,14 +2650,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 notificationsAllowedDomains = st.notificationsAllowedDomains,
                 notificationsBlockedDomains = st.notificationsBlockedDomains
             )
-        )
     }
 
     override fun onCleared() {
         super.onCleared()
         lanSyncManager.stopHost()
         stopDownloadObserver()
-        persist()
+        persistBlocking()
         markCleanExit()
         vault.lock()
         webPool.destroyAll()

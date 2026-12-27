@@ -80,6 +80,11 @@ let paletteItems = [];
 let paletteSelectedIdx = 0;
 let findBarOpen = false;
 let cachedHistory = [];
+let omniboxSuggestOpen = false;
+let omniboxSuggestItems = [];
+let omniboxSuggestIdx = -1;
+let omniboxSuggestTimer = null;
+let tabContextMenuOpen = false;
 
 // --- Subtle Optional UI Sounds (strictly OFF by default, lazy AudioContext) ---
 let uiAudioCtx = null;
@@ -110,10 +115,53 @@ function playUiSound(kind) {
 
 // --- Helpers ---
 
+let moonAskOpen = false;
+
+function moonAskText(title, initial) {
+  return new Promise((resolve) => {
+    const existing = document.getElementById('moon-ask');
+    if (existing) existing.remove();
+    moonAskOpen = true;
+    syncLayoutInsets(true);
+    const box = document.createElement('div');
+    box.id = 'moon-ask';
+    box.className = 'moon-ask';
+    box.innerHTML = `
+      <div class="moon-ask-card">
+        <strong></strong>
+        <input type="text" maxlength="28" />
+        <div class="row">
+          <button type="button" class="btn-primary btn-sm" data-ok>${escapeHtml(tr('Save'))}</button>
+          <button type="button" class="btn-ghost btn-sm" data-cancel>${escapeHtml(tr('Cancel'))}</button>
+        </div>
+      </div>`;
+    box.querySelector('strong').textContent = title;
+    const input = box.querySelector('input');
+    input.value = initial || '';
+    const finish = (value) => {
+      box.remove();
+      moonAskOpen = false;
+      syncLayoutInsets(true);
+      resolve(value);
+    };
+    box.querySelector('[data-ok]').addEventListener('click', () => finish(input.value));
+    box.querySelector('[data-cancel]').addEventListener('click', () => finish(null));
+    box.addEventListener('click', (e) => { if (e.target === box) finish(null); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); finish(input.value); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); }
+    });
+    document.body.appendChild(box);
+    input.focus();
+    input.select();
+  });
+}
+
 function showToast(msg) {
   const el = document.getElementById('toast');
   el.textContent = typeof tr === 'function' ? tr(msg) : msg;
   el.classList.remove('hidden');
+  if (typeof placeChromeToast === 'function') placeChromeToast(el);
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
@@ -220,7 +268,7 @@ function syncLayoutInsets(force = false) {
   const ghostSt = ghostTorStatus || (snapshot && snapshot.ghost_tor_status);
   const actTab = activeTab();
   const ghostBlocking = isGhost && (!ghostSt || !ghostSt.ready) && actTab && actTab.url && actTab.url !== 'moon://newtab';
-  const overlayOpen = Boolean(pendingUpdatePrompt || pendingHttpsWarning || pendingSafeGuardWarning || pendingDangerDownload || pendingTabHang || paletteOpen || ghostBlocking || onboardingOpen);
+  const overlayOpen = Boolean(pendingUpdatePrompt || pendingHttpsWarning || pendingSafeGuardWarning || pendingDangerDownload || pendingTabHang || paletteOpen || ghostBlocking || onboardingOpen || moonAskOpen);
 
   const sidePanel = document.getElementById('side-panel');
   const httpsOverlay = document.getElementById('https-overlay');
@@ -302,6 +350,52 @@ function updateNtpClock() {
   ntpClockTimer = setTimeout(updateNtpClock, Math.max(1000, msToNextMin));
 }
 
+let ntpGridKey = '';
+function moonMiddleOpensBackground() {
+  return typeof moonMiddleBackground === 'function' ? moonMiddleBackground() : true;
+}
+function moonOpenLibraryUrl(url, mode) {
+  if (!url) return;
+  if (mode === 'bg') {
+    invoke('open_tab_background', { url, incognito: false }).then(applySnapshot).then(() => showToast(tr('Opened in background'))).catch((e) => showToast(String(e)));
+  } else if (mode === 'new') {
+    invoke('create_tab', { url, incognito: false }).then(applySnapshot).catch((e) => showToast(String(e)));
+  } else {
+    invoke('navigate', { input: url }).then(applySnapshot).catch((e) => showToast(String(e)));
+  }
+}
+function moonBindLibraryKeys(container, itemSelector) {
+  if (!container) return;
+  const items = () => [...container.querySelectorAll(itemSelector)];
+  items().forEach((el) => {
+    el.tabIndex = 0;
+    el.setAttribute('role', 'button');
+  });
+  if (container.dataset.keysBound === '1') return;
+  container.dataset.keysBound = '1';
+  container.addEventListener('keydown', (e) => {
+    const list = items();
+    if (!list.length) return;
+    const active = document.activeElement;
+    const current = list.findIndex((el) => el === active || el.contains(active));
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const next = current < 0
+        ? (e.key === 'ArrowDown' ? 0 : list.length - 1)
+        : (current + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length;
+      list.forEach((el, i) => el.classList.toggle('selected', i === next));
+      list[next].focus();
+      list[next].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && current >= 0) {
+      e.preventDefault();
+      const mode = (e.ctrlKey || e.metaKey) ? (moonMiddleOpensBackground() ? 'bg' : 'new') : 'here';
+      const url = list[current].dataset.url;
+      if (url) moonOpenLibraryUrl(url, mode);
+      else list[current].click();
+    }
+  });
+}
+
 function renderNtp() {
   const tab = activeTab();
   const ntpView = document.getElementById('ntp-view');
@@ -315,13 +409,20 @@ function renderNtp() {
     }
     const grid = document.getElementById('ntp-sd-grid');
     if (grid && grid.childElementCount > 0) grid.innerHTML = '';
+    ntpGridKey = '';
     return;
   }
 
   updateNtpClock();
   const grid = document.getElementById('ntp-sd-grid');
-  grid.innerHTML = '';
   const items = (snapshot && snapshot.speed_dial) || [];
+  const gridKey = JSON.stringify([typeof uiLang === 'function' ? uiLang() : 'en', items.map((item) => [item.id, item.title, item.url])]);
+  if (gridKey === ntpGridKey && grid.childElementCount > 0) {
+    applyNtpCustomization();
+    return;
+  }
+  ntpGridKey = gridKey;
+  grid.innerHTML = '';
   for (const item of items) {
     const tile = document.createElement('div');
     tile.className = 'sd-tile';
@@ -334,10 +435,23 @@ function renderNtp() {
     if (typeof moonLoadFavicon === 'function') {
       moonLoadFavicon(item.url, tile.querySelector('.sd-icon'));
     }
+    tile.dataset.url = item.url;
+    tile.tabIndex = 0;
     tile.addEventListener('click', (e) => {
       if (e.target.closest('.sd-del')) return;
       playUiSound('click');
-      invoke('navigate', { input: item.url }).then(applySnapshot);
+      moonOpenLibraryUrl(item.url, moonOpenMode(e, moonMiddleOpensBackground()));
+    });
+    tile.addEventListener('auxclick', (e) => {
+      if (e.button !== 1 || e.target.closest('.sd-del')) return;
+      e.preventDefault();
+      moonOpenLibraryUrl(item.url, moonOpenMode(e, moonMiddleOpensBackground()));
+    });
+    tile.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+    tile.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      moonOpenLibraryUrl(item.url, (e.ctrlKey || e.metaKey) ? (moonMiddleOpensBackground() ? 'bg' : 'new') : 'here');
     });
     tile.querySelector('.sd-del').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -351,7 +465,7 @@ function renderNtp() {
   addTile.className = 'sd-tile';
   addTile.innerHTML = `
     <div class="sd-icon">+</div>
-    <div class="sd-label">Add Shortcut</div>
+    <div class="sd-label">${escapeHtml(tr('Add Shortcut'))}</div>
   `;
   addTile.addEventListener('click', () => {
     document.getElementById('ntp-add-box').classList.remove('hidden');
@@ -381,12 +495,12 @@ function handleTabContextAction(tabId, action) {
     const groupId = action.slice(9);
     invoke('assign_tab_to_group_id', { tabId, groupId }).then(applySnapshot);
   } else if (action === 'group_new') {
-    const name = window.prompt(tr('New tab group name:'), 'Research');
-    if (name && name.trim()) {
+    moonAskText(tr('New tab group name:'), 'Research').then((name) => {
+      if (!name || !name.trim()) return;
       const colors = ['#7c8cff', '#fa1e4e', '#00e5c0', '#f5b942', '#a855f7', '#3b82f6'];
       const color = colors[(snapshot?.tab_groups?.length || 0) % colors.length];
       invoke('create_custom_tab_group', { tabId, name: name.trim(), color }).then(applySnapshot);
-    }
+    });
   } else if (action.startsWith('ws:')) {
     const workspaceId = action.slice(3);
     invoke('move_tab_to_workspace', { tabId, workspaceId }).then(applySnapshot);
@@ -396,6 +510,10 @@ function handleTabContextAction(tabId, action) {
   } else if (action === 'close') {
     playUiSound('close_tab');
     invoke('close_tab', { tabId }).then(applySnapshot);
+  } else if (action === 'close_others') {
+    invoke('close_other_tabs', { tabId }).then(applySnapshot);
+  } else if (action === 'close_right') {
+    invoke('close_tabs_to_the_right', { tabId }).then(applySnapshot);
   } else if (action === 'detach') {
     invoke('detach_tab', { tabId, screenX: window.screenX + 160, screenY: window.screenY + 90 })
       .then(applySnapshot).catch(e => showToast(String(e)));
@@ -440,9 +558,8 @@ function buildTabElement(t, groupMap, isVertical) {
   div.setAttribute('tabindex', isActive ? '0' : '-1');
   div.setAttribute('aria-selected', isActive ? 'true' : 'false');
   div.setAttribute('aria-label', `${t.title || t.url || 'New Tab'}${isHub ? ', locked page' : ''}${t.sleeping ? ', sleeping' : ''}${t.muted ? ', muted' : ''}`);
-  div.title = isHub
-    ? `${t.title || t.url} — ${tr('Locked page (manage in Settings)')}`
-    : (t.pinned ? '[Pinned] ' : '') + (t.sleeping ? '[Sleeping] ' : '') + (t.title || t.url);
+  // The tab label is already visible. A native title tooltip opens over the tab menu.
+  div.removeAttribute('title');
 
   let badge = '';
   const isGhost = Boolean(snapshot && snapshot.is_ghost_window);
@@ -533,9 +650,23 @@ function buildTabElement(t, groupMap, isVertical) {
 
   div.addEventListener('contextmenu', async (e) => {
     e.preventDefault();
-    if (typeof moonShowTabMenu === 'function') { await moonShowTabMenu(t, e.clientX, e.clientY); return; }
-    const act = await invoke('show_tab_context_menu', { tabId: t.id, x: e.clientX, y: e.clientY });
-    handleTabContextAction(t.id, act);
+    tabContextMenuOpen = true;
+    document.querySelectorAll('.tab-item, .vtab-item').forEach((el) => {
+      el.removeAttribute('title');
+      el.removeAttribute('aria-label');
+    });
+    try {
+      if (typeof moonShowTabMenu === 'function') {
+        await moonShowTabMenu(t, e.clientX, e.clientY + 16);
+        return;
+      }
+      const act = await invoke('show_tab_context_menu', { tabId: t.id, x: e.clientX, y: e.clientY + 16 });
+      handleTabContextAction(t.id, act);
+    } finally {
+      tabContextMenuOpen = false;
+      lastTabStripKey = '';
+      if (snapshot) renderChrome();
+    }
   });
 
   if (snapshot.settings && snapshot.settings.tab_hover_previews) {
@@ -631,6 +762,29 @@ function updateStripFade(strip) {
   }
 }
 
+let lastTabStripKey = '';
+
+function tabStripKey() {
+  if (!snapshot) return '';
+  const groups = (snapshot.tab_groups || []).map(g => `${g.id}:${g.name}:${g.color}:${g.collapsed ? 1 : 0}`).join(',');
+  const tabs = (snapshot.tabs || []).map(t => [
+    t.id, t.title || '', t.url || '', t.loading ? 1 : 0, t.sleeping ? 1 : 0, t.pinned ? 1 : 0,
+    t.muted ? 1 : 0, t.playing_audio ? 1 : 0, t.group_id || '', t.container_id || '',
+    t.incognito ? 1 : 0, t.workspace_id || '', t.blocked_count || 0
+  ].join('\t')).join('\n');
+  return [
+    snapshot.active_tab_id || '',
+    snapshot.secondary_tab_id || '',
+    snapshot.active_workspace_id || '',
+    snapshot.settings && snapshot.settings.vertical_tabs ? 1 : 0,
+    snapshot.settings && snapshot.settings.ui_language || '',
+    snapshot.settings && snapshot.settings.show_tab_audio_indicators === false ? 0 : 1,
+    snapshot.is_ghost_window ? 1 : 0,
+    groups,
+    tabs
+  ].join('|');
+}
+
 function renderTabsInto(container, isVertical) {
   const scrollPos = isVertical ? container.scrollTop : container.scrollLeft;
   container.innerHTML = '';
@@ -652,13 +806,30 @@ function renderTabsInto(container, isVertical) {
       const chev = grp.collapsed ? '▸' : '▾';
       pill.textContent = chev + ' ' + grp.name + ' (' + count + ')';
       pill.title = tr('Click to collapse or expand tab group');
+      pill.setAttribute('aria-label', grp.name);
       pill.addEventListener('click', () => {
         invoke('toggle_tab_group_collapse', { groupId: grp.id }).then(applySnapshot);
+      });
+      pill.addEventListener('contextmenu', async (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof moonOpenChoice !== 'function') return;
+        const act = await moonOpenChoice([
+          { label: tr('Rename tab group'), action: 'rename' },
+          { label: grp.collapsed ? tr('Expand tab group') : tr('Collapse tab group'), action: 'toggle' },
+        ], e.clientX, e.clientY);
+        if (act === 'toggle') {
+          invoke('toggle_tab_group_collapse', { groupId: grp.id }).then(applySnapshot);
+        } else if (act === 'rename') {
+          const name = await moonAskText(tr('Rename tab group:'), grp.name);
+          if (!name || !name.trim()) return;
+          invoke('rename_tab_group', { groupId: grp.id, name: name.trim(), color: null }).then(applySnapshot);
+        }
       });
       container.appendChild(pill);
     }
     // Hide non-active tabs inside collapsed groups
-    if (grp && grp.collapsed && t.id !== snapshot.active_tab_id) {
+    if (grp && grp.collapsed && t.id !== snapshot.active_tab_id && t.id !== snapshot.secondary_tab_id) {
       continue;
     }
     container.appendChild(buildTabElement(t, groupMap, isVertical));
@@ -712,9 +883,13 @@ function renderChrome() {
 
   const tab = activeTab();
   if (!tabDragActive) {
-    renderTabsInto(document.getElementById('tabs-list'), false);
-    if (snapshot.settings.vertical_tabs) {
-      renderTabsInto(document.getElementById('vrail-tabs'), true);
+    const stripKey = tabStripKey();
+    if (stripKey !== lastTabStripKey) {
+      lastTabStripKey = stripKey;
+      renderTabsInto(document.getElementById('tabs-list'), false);
+      if (snapshot.settings.vertical_tabs) {
+        renderTabsInto(document.getElementById('vrail-tabs'), true);
+      }
     }
   }
 
@@ -1556,16 +1731,18 @@ function updateGhostBannerUi(st) {
   }
   if (ovTitle && ovMsg && ovBar && isGhost) {
     if (st && st.error) {
-      ovTitle.textContent = 'Tor Disconnected — Traffic Blocked';
+      ovTitle.textContent = tr('Tor Disconnected — Traffic Blocked');
       ovMsg.textContent = st.error;
       ovBar.style.width = '0%';
     } else {
       const pct = st ? (st.progress || 5) : 5;
       ovTitle.textContent = `Connecting to Tor (${pct}%)...`;
-      ovMsg.textContent = 'Ghost Window fails closed: no pages or DNS queries leave your device until Tor finishes bootstrapping.';
+      ovMsg.textContent = tr('Ghost Window fails closed: no pages or DNS queries leave your device until Tor finishes bootstrapping.');
       ovBar.style.width = `${pct}%`;
     }
   }
+  const retryBtn = document.getElementById('btn-ghost-retry');
+  if (retryBtn) retryBtn.classList.toggle('hidden', !(isGhost && st && st.error));
   if (banner && txt) {
     if (isGhost && (!st || !st.ready)) {
       txt.textContent = (st && st.error)
@@ -1579,14 +1756,19 @@ function updateGhostBannerUi(st) {
   }
 }
 
+let lastReaperKey = '';
 function renderReaperTabs() {
   const box = document.getElementById('ctrl-reaper-tabs');
   if (!box || !snapshot) return;
   const liveTabs = snapshot.tabs
     .filter(t => t.url && t.url !== 'moon://newtab' && (!t.sleeping || t.id === snapshot.active_tab_id))
     .sort((a, b) => (b.blocked_count || 0) - (a.blocked_count || 0));
+  const reaperKey = liveTabs.map(t => [t.id, t.title || '', t.url || '', t.playing_audio ? 1 : 0, t.id === snapshot.active_tab_id ? 1 : 0].join('\t')).join('\n')
+    + '|' + (typeof uiLang === 'function' ? uiLang() : 'en');
+  if (reaperKey === lastReaperKey && box.childElementCount > 0) return;
+  lastReaperKey = reaperKey;
   if (liveTabs.length === 0) {
-    box.innerHTML = '<p class="muted">No active web tabs running.</p>';
+    box.innerHTML = `<p class="muted">${escapeHtml(tr('No active web tabs running.'))}</p>`;
     return;
   }
   box.innerHTML = '';
@@ -1598,11 +1780,11 @@ function renderReaperTabs() {
       <div class="row-between">
         <div style="min-width:0;flex:1;">
           <div class="list-item-title">${isAct ? '● ' : ''}${escapeHtml(t.title || t.url)}</div>
-          <div class="list-item-sub">${t.playing_audio ? '🔊 Audio · ' : ''}${escapeHtml(t.url)}</div>
+          <div class="list-item-sub">${t.playing_audio ? '🔊 ' : ''}${escapeHtml(t.url)}</div>
         </div>
-        <div class="row">
-          ${!isAct ? '<button class="btn-secondary btn-sm ht-sleep">Sleep</button>' : ''}
-          <button class="btn-danger btn-sm ht-kill">Close</button>
+        <div class="row reaper-actions">
+          ${!isAct ? `<button class="btn-secondary btn-sm ht-sleep">${escapeHtml(tr('Sleep'))}</button>` : ''}
+          <button class="btn-danger btn-sm ht-kill">${escapeHtml(tr('Close'))}</button>
         </div>
       </div>
     `;
@@ -1677,6 +1859,7 @@ function scheduleSnapshotRefresh() {
 // --- Panels ---
 
 function stopControlPolling() {
+  lastReaperKey = '';
   if (controlPollTimer) {
     clearInterval(controlPollTimer);
     controlPollTimer = null;
@@ -1733,23 +1916,47 @@ async function renderPanel() {
   } else if (openPanel === 'extensions') {
     await renderExtensionsPanel(titleEl, body);
   } else if (openPanel === 'history') {
-    titleEl.textContent = 'History';
+    titleEl.textContent = tr('History');
     const hist = await invoke('get_history');
     cachedHistory = hist;
+    let closed = [];
+    try { closed = await invoke('list_closed_tabs'); } catch (_) { closed = []; }
     body.innerHTML = `
       <div class="row-between">
-        <input id="hist-search" type="text" placeholder="Filter history..." style="flex:1;" />
-        <button id="btn-clear-hist" class="btn-danger btn-sm">Clear</button>
+        <input id="hist-search" type="text" placeholder="${escapeHtml(tr('Filter history...'))}" style="flex:1;" />
+        <button id="btn-clear-hist" class="btn-danger btn-sm">${escapeHtml(tr('Clear'))}</button>
       </div>
+      <div id="closed-tabs-wrap"></div>
       <div id="hist-list" style="display:flex;flex-direction:column;gap:8px;"></div>
     `;
+    const closedWrap = document.getElementById('closed-tabs-wrap');
+    if (closed.length) {
+      const head = document.createElement('div');
+      head.className = 'muted';
+      head.style.cssText = 'font-size:12px;margin:8px 0 4px;';
+      head.textContent = tr('Recently closed');
+      closedWrap.appendChild(head);
+      for (const ct of closed.slice(0, 12)) {
+        const row = document.createElement('div');
+        row.className = 'list-item';
+        row.style.cursor = 'pointer';
+        row.innerHTML = `<div class="list-item-title">${escapeHtml(ct.title || ct.url)}</div><div class="list-item-sub">${escapeHtml(ct.url)}</div>`;
+        row.addEventListener('click', async () => {
+          applySnapshot(await invoke('reopen_closed_tab_at', { index: ct.index }));
+          if (openPanel === 'history') renderPanel();
+        });
+        closedWrap.appendChild(row);
+      }
+    }
     const renderHistList = (q) => {
       const container = document.getElementById('hist-list');
-      const filtered = hist.filter(h =>
-        !q || h.title.toLowerCase().includes(q) || h.url.toLowerCase().includes(q)
-      );
+      const filtered = hist.filter(h => {
+        const title = String(h && h.title || '').toLowerCase();
+        const url = String(h && h.url || '').toLowerCase();
+        return !q || title.includes(q) || url.includes(q);
+      });
       if (filtered.length === 0) {
-        container.innerHTML = '<p class="muted">No history entries.</p>';
+        container.innerHTML = `<p class="muted">${escapeHtml(tr(q ? 'No matching history.' : 'No history entries.'))}</p>`;
         return;
       }
       container.innerHTML = '';
@@ -1757,21 +1964,45 @@ async function renderPanel() {
         const div = document.createElement('div');
         div.className = 'list-item';
         div.style.cursor = 'pointer';
+        div.dataset.url = h.url || '';
         div.innerHTML = `
-          <div class="list-item-title">${escapeHtml(h.title)}</div>
-          <div class="list-item-sub">${escapeHtml(h.url)}</div>
+          <div class="list-item-title">${escapeHtml(h.title || h.url || '')}</div>
+          <div class="list-item-sub">${escapeHtml(h.url || '')}</div>
         `;
-        div.addEventListener('click', () => {
-          invoke('navigate', { input: h.url }).then(applySnapshot);
+        const openHist = (e) => {
+          moonOpenLibraryUrl(h.url, moonOpenMode(e, moonMiddleOpensBackground()));
+        };
+        div.addEventListener('click', openHist);
+        div.addEventListener('auxclick', (e) => {
+          if (e.button !== 1) return;
+          e.preventDefault();
+          openHist(e);
         });
+        div.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
         container.appendChild(div);
       }
+      moonBindLibraryKeys(container, '.list-item');
     };
     renderHistList('');
-    document.getElementById('hist-search').addEventListener('input', (e) => {
+    const histSearch = document.getElementById('hist-search');
+    histSearch.addEventListener('input', (e) => {
       renderHistList(e.target.value.trim().toLowerCase());
     });
+    histSearch.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown') return;
+      const first = document.querySelector('#hist-list .list-item');
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
+      first.classList.add('selected');
+    });
     document.getElementById('btn-clear-hist').addEventListener('click', async () => {
+      const btn = document.getElementById('btn-clear-hist');
+      if (!btn.dataset.armed) {
+        btn.dataset.armed = '1';
+        btn.textContent = tr('Clear history?');
+        return;
+      }
       await invoke('clear_history');
       showToast(tr('History cleared'));
       renderPanel();
@@ -1880,6 +2111,9 @@ async function renderDownloadsPanel(body) {
     }
     if (d.state === 'in_progress') btn('⏸', 'Pause', () => invoke('pause_download', { id: d.id }));
     if (d.state === 'paused' || (d.can_resume && d.state !== 'completed' && d.state !== 'cancelled')) btn('▶', 'Resume', () => invoke('resume_download', { id: d.id }));
+    if (d.state === 'interrupted' || d.state === 'cancelled') {
+      btn(tr('Retry download'), 'Retry download', () => invoke('retry_download', { id: d.id }).then(applySnapshot).catch(err), 'btn-secondary btn-sm');
+    }
     if (active) btn('✕', 'Cancel download', () => invoke('cancel_download', { id: d.id }));
     btn('🔗', 'Copy download URL', () => {
       if (navigator.clipboard) navigator.clipboard.writeText(d.url || '').then(() => showToast(tr('Download URL copied'))).catch(err);
@@ -2009,7 +2243,8 @@ function renderShieldsPanel(titleEl, body) {
 // --- Moon Control Panel (Live RAM / CPU, Background-Only RAM Cap, Tab Reaper) ---
 
 async function renderMoonControlPanel(titleEl, body) {
-  titleEl.textContent = 'Moon Control';
+  titleEl.textContent = tr('Moon Control');
+  lastReaperKey = '';
   try {
     snapshot = await invoke('get_snapshot');
   } catch (_) {}
@@ -2018,38 +2253,38 @@ async function renderMoonControlPanel(titleEl, body) {
     <div class="stat-grid">
       <div class="stat-box">
         <span class="stat-val" id="ctrl-priv-ram">...</span>
-        <span class="stat-label">Private RAM (MB)</span>
+        <span class="stat-label">${escapeHtml(tr('Private RAM (MB)'))}</span>
       </div>
       <div class="stat-box">
         <span class="stat-val" id="ctrl-cpu">...</span>
-        <span class="stat-label">MoonBrowser CPU</span>
+        <span class="stat-label">${escapeHtml(tr('MoonBrowser CPU'))}</span>
       </div>
       <div class="stat-box">
         <span class="stat-val" id="ctrl-ws-ram">...</span>
-        <span class="stat-label">Working Set (MB)</span>
+        <span class="stat-label">${escapeHtml(tr('Working Set (MB)'))}</span>
       </div>
       <div class="stat-box">
         <span class="stat-val" id="ctrl-procs">...</span>
-        <span class="stat-label">Processes</span>
+        <span class="stat-label">${escapeHtml(tr('Processes'))}</span>
       </div>
     </div>
 
     <div class="card">
-      <strong>Soft RAM Cap (Background Tabs Only)</strong>
-      <p class="muted">When Private RAM exceeds this cap, MoonBrowser sleeps your oldest inactive background tab. Never freezes the active tab or throttles games.</p>
+      <strong>${escapeHtml(tr('Soft RAM Cap (Background Tabs Only)'))}</strong>
+      <p class="muted">${escapeHtml(tr('When Private RAM exceeds this cap, MoonBrowser sleeps your oldest inactive background tab. Never freezes the active tab or throttles games.'))}</p>
       <select id="ctrl-ram-cap">
-        <option value="0" ${s.ram_limit_mb === 0 ? 'selected' : ''}>Off (Manual / Timer Only)</option>
-        <option value="600" ${s.ram_limit_mb === 600 ? 'selected' : ''}>600 MB (Ultra Light)</option>
-        <option value="800" ${s.ram_limit_mb === 800 ? 'selected' : ''}>800 MB</option>
-        <option value="1024" ${s.ram_limit_mb === 1024 ? 'selected' : ''}>1024 MB (1 GB)</option>
-        <option value="1536" ${s.ram_limit_mb === 1536 ? 'selected' : ''}>1536 MB (1.5 GB)</option>
-        <option value="2048" ${s.ram_limit_mb === 2048 ? 'selected' : ''}>2048 MB (2 GB)</option>
+        <option value="0" ${s.ram_limit_mb === 0 ? 'selected' : ''}>${escapeHtml(tr('Off (Manual / Timer Only)'))}</option>
+        <option value="600" ${s.ram_limit_mb === 600 ? 'selected' : ''}>${escapeHtml(tr('600 MB (Ultra Light)'))}</option>
+        <option value="800" ${s.ram_limit_mb === 800 ? 'selected' : ''}>${escapeHtml(tr('800 MB'))}</option>
+        <option value="1024" ${s.ram_limit_mb === 1024 ? 'selected' : ''}>${escapeHtml(tr('1024 MB (1 GB)'))}</option>
+        <option value="1536" ${s.ram_limit_mb === 1536 ? 'selected' : ''}>${escapeHtml(tr('1536 MB (1.5 GB)'))}</option>
+        <option value="2048" ${s.ram_limit_mb === 2048 ? 'selected' : ''}>${escapeHtml(tr('2048 MB (2 GB)'))}</option>
       </select>
-      <button id="btn-ctrl-sleep-all" class="btn-primary btn-sm">Sleep All Inactive Tabs Now</button>
+      <button id="btn-ctrl-sleep-all" class="btn-primary btn-sm">${escapeHtml(tr('Sleep All Inactive Tabs Now'))}</button>
     </div>
 
     <div class="card">
-      <strong>Tab Reaper (Live Tabs)</strong>
+      <strong>${escapeHtml(tr('Tab Reaper (Live Tabs)'))}</strong>
       <div id="ctrl-reaper-tabs" style="display:flex;flex-direction:column;gap:6px;"></div>
     </div>
   `;
@@ -2059,12 +2294,12 @@ async function renderMoonControlPanel(titleEl, body) {
     const next = { ...snapshot.settings, ram_limit_mb: cap };
     const snap = await invoke('update_settings', { settings: next });
     applySnapshot(snap);
-    showToast(cap > 0 ? `Background RAM cap set to ${cap} MB` : 'RAM cap turned off');
+    showToast(cap > 0 ? tr('Background RAM cap set to {n} MB').replace('{n}', String(cap)) : tr('RAM cap turned off'));
   });
 
   document.getElementById('btn-ctrl-sleep-all').addEventListener('click', async () => {
     const count = await invoke('sleep_inactive_tabs_now');
-    showToast(count > 0 ? `Slept ${count} inactive tab(s)` : 'No inactive tabs to sleep');
+    showToast(count > 0 ? tr('Slept {n} inactive tab(s)').replace('{n}', String(count)) : tr('No inactive tabs to sleep'));
     await refreshSnapshot();
     renderReaperTabs();
   });
@@ -2088,6 +2323,7 @@ async function renderMoonControlPanel(titleEl, body) {
 
   renderReaperTabs();
   await refreshStats();
+  if (openPanel !== 'control') return;
   stopControlPolling();
   controlPollTimer = setInterval(refreshStats, 2000);
 }
@@ -2341,7 +2577,7 @@ function formatTotpDisplay(code) {
 
 async function renderVaultPanel(titleEl, body) {
   stopControlPolling();
-  titleEl.textContent = 'Password Vault';
+  titleEl.textContent = tr('Password Vault');
   const st = await invoke('vault_status');
   if (snapshot) snapshot.vault_status = st;
 
@@ -2439,8 +2675,9 @@ async function renderVaultPanel(titleEl, body) {
         <input id="ve-user" type="text" value="${escapeHtml(e.username)}" placeholder="user@example.com" />
         <label class="field-label">Password</label>
         <div class="row">
-          <input id="ve-pass" type="text" value="${escapeHtml(e.password)}" style="flex:1;font-family:monospace;" />
-          <button id="btn-ve-gen" class="btn-secondary btn-sm">Gen</button>
+          <input id="ve-pass" type="password" value="${escapeHtml(e.password)}" style="flex:1;font-family:monospace;" />
+          <button id="btn-ve-show" class="btn-ghost btn-sm">${escapeHtml(tr('Show'))}</button>
+          <button id="btn-ve-gen" class="btn-secondary btn-sm">${escapeHtml(tr('Generate'))}</button>
         </div>
         <div id="ve-strength" class="strength-wrap"></div>
         <label class="field-label">2FA TOTP Secret (optional — Base32 or otpauth:// URI)</label>
@@ -2464,6 +2701,12 @@ async function renderVaultPanel(titleEl, body) {
     };
     updateEditStrength();
     document.getElementById('ve-pass').addEventListener('input', updateEditStrength);
+    document.getElementById('btn-ve-show').addEventListener('click', () => {
+      const field = document.getElementById('ve-pass');
+      const show = field.type === 'password';
+      field.type = show ? 'text' : 'password';
+      document.getElementById('btn-ve-show').textContent = show ? tr('Hide') : tr('Show');
+    });
     document.getElementById('btn-ve-gen').addEventListener('click', async () => {
       document.getElementById('ve-pass').value = await invoke('vault_generate_password');
       updateEditStrength();
@@ -2595,10 +2838,10 @@ async function renderVaultPanel(titleEl, body) {
           <label><input type="checkbox" id="gen-ph-cap" checked /> Capitalize</label>
           <label><input type="checkbox" id="gen-ph-num" checked /> Include Number</label>
           <select id="gen-ph-sep" style="width:auto;padding:2px 6px;">
-            <option value="-">Hyphen (-)</option>
-            <option value="_">Underscore (_)</option>
-            <option value=".">Dot (.)</option>
-            <option value=" ">Space</option>
+            <option value="-">${escapeHtml(tr('Hyphen (-)'))}</option>
+            <option value="_">${escapeHtml(tr('Underscore (_)'))}</option>
+            <option value=".">${escapeHtml(tr('Dot (.)'))}</option>
+            <option value=" ">${escapeHtml(tr('Space'))}</option>
           </select>
         </div>
       </div>
@@ -2607,13 +2850,16 @@ async function renderVaultPanel(titleEl, body) {
 
     <div id="vault-transfer-box" class="card hidden"></div>
 
-    <input id="v-search" type="text" value="${escapeHtml(vaultSearch)}" placeholder="Search ${vaultEntries.length} saved logins..." aria-label="Search saved logins" />
+    <input id="v-search" type="text" value="${escapeHtml(vaultSearch)}" placeholder="${escapeHtml(tr('Search saved logins...'))}" aria-label="${escapeHtml(tr('Search saved logins...'))}" />
     <div id="v-entries" style="display:flex;flex-direction:column;gap:8px;"></div>
   `;
 
   document.getElementById('btn-v-add').addEventListener('click', () => {
     let origin = '';
-    try { origin = new URL(curUrl).origin; } catch (_) {}
+    try {
+      const parsed = new URL(curUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') origin = parsed.origin;
+    } catch (_) {}
     vaultEditing = { id: null, origin, username: '', password: '', notes: '', totp_secret: '' };
     renderVaultPanel(titleEl, body);
   });
@@ -2844,12 +3090,16 @@ async function renderVaultPanel(titleEl, body) {
   const renderList = () => {
     const q = vaultSearch.trim().toLowerCase();
     const filtered = vaultEntries.filter(e =>
-      !q || e.domain.toLowerCase().includes(q) || e.username.toLowerCase().includes(q) || e.origin.toLowerCase().includes(q)
+      !q || (e.domain || '').toLowerCase().includes(q) || (e.username || '').toLowerCase().includes(q) || (e.origin || '').toLowerCase().includes(q) || (e.notes || '').toLowerCase().includes(q)
     );
     const listEl = document.getElementById('v-entries');
     if (!listEl) return;
+    if (vaultEntries.length === 0) {
+      listEl.innerHTML = `<p class="muted">${escapeHtml(tr('No saved logins yet.'))}</p>`;
+      return;
+    }
     if (filtered.length === 0) {
-      listEl.innerHTML = '<p class="muted">No saved passwords match.</p>';
+      listEl.innerHTML = `<p class="muted">${escapeHtml(tr('No saved passwords match.'))}</p>`;
       return;
     }
     listEl.innerHTML = '';
@@ -2923,7 +3173,13 @@ async function renderVaultPanel(titleEl, body) {
         vaultEditing = { ...item };
         renderVaultPanel(titleEl, body);
       });
-      div.querySelector('.act-del').addEventListener('click', async () => {
+      div.querySelector('.act-del').addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        if (btn.dataset.confirm !== '1') {
+          btn.dataset.confirm = '1';
+          btn.textContent = tr('Delete?');
+          return;
+        }
         await invoke('vault_delete', { id: item.id });
         showToast(tr('Entry deleted'));
         renderVaultPanel(titleEl, body);
@@ -2932,10 +3188,20 @@ async function renderVaultPanel(titleEl, body) {
     }
   };
   renderList();
-  document.getElementById('v-search').addEventListener('input', (e) => {
+  const vaultSearchEl = document.getElementById('v-search');
+  vaultSearchEl.addEventListener('input', (e) => {
     vaultSearch = e.target.value;
     renderList();
   });
+  vaultSearchEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && vaultSearch) {
+      e.preventDefault();
+      vaultSearch = '';
+      vaultSearchEl.value = '';
+      renderList();
+    }
+  });
+  vaultSearchEl.focus();
 
   // Live 1s TOTP countdown ONLY while Vault panel is open AND at least one entry has a TOTP secret
   if (hasTotpEntries && openPanel === 'vault') {
@@ -3290,10 +3556,10 @@ function renderFullSettingsPage(view) {
                 ${sw('set-compact-tabs', 'Compact Tab Strip', Boolean(s.compact_tabs), 'Fit more tabs on screen with tighter padding.', 'compact tabs dense strip')}
                 <label class="field-label">${escapeHtml(tr('UI Scale (Zoom-Aware Toolbar & Panels)'))}</label>
                 <select id="set-ui-scale" aria-label="UI scale">
-                  <option value="90" ${(s.ui_scale || 100) === 90 ? 'selected' : ''}>90% (Compact)</option>
-                  <option value="100" ${(s.ui_scale || 100) === 100 ? 'selected' : ''}>100% (Default)</option>
-                  <option value="110" ${(s.ui_scale || 100) === 110 ? 'selected' : ''}>110% (Comfortable)</option>
-                  <option value="125" ${(s.ui_scale || 100) === 125 ? 'selected' : ''}>125% (Large)</option>
+                  <option value="90" ${(s.ui_scale || 100) === 90 ? 'selected' : ''}>${escapeHtml(tr('90% (Compact)'))}</option>
+                  <option value="100" ${(s.ui_scale || 100) === 100 ? 'selected' : ''}>${escapeHtml(tr('100% (Default)'))}</option>
+                  <option value="110" ${(s.ui_scale || 100) === 110 ? 'selected' : ''}>${escapeHtml(tr('110% (Comfortable)'))}</option>
+                  <option value="125" ${(s.ui_scale || 100) === 125 ? 'selected' : ''}>${escapeHtml(tr('125% (Large)'))}</option>
                 </select>
               </div>
 
@@ -3372,21 +3638,21 @@ function renderFullSettingsPage(view) {
                 <label class="field-label">${escapeHtml(tr('Memory Budget (Auto-sleep background tabs above cap)'))}</label>
                 <select id="set-ram-limit">
                   <option value="0" ${(s.ram_limit_mb || 0) === 0 ? 'selected' : ''}>${escapeHtml(tr('Off (Manual / Timer Only)'))}</option>
-                  <option value="600" ${s.ram_limit_mb === 600 ? 'selected' : ''}>600 MB (Ultra Light)</option>
-                  <option value="800" ${s.ram_limit_mb === 800 ? 'selected' : ''}>800 MB</option>
-                  <option value="1024" ${s.ram_limit_mb === 1024 ? 'selected' : ''}>1024 MB (1 GB — Default)</option>
-                  <option value="1536" ${s.ram_limit_mb === 1536 ? 'selected' : ''}>1536 MB (1.5 GB)</option>
-                  <option value="2048" ${s.ram_limit_mb === 2048 ? 'selected' : ''}>2048 MB (2 GB)</option>
+                  <option value="600" ${s.ram_limit_mb === 600 ? 'selected' : ''}>${escapeHtml(tr('600 MB (Ultra Light)'))}</option>
+                  <option value="800" ${s.ram_limit_mb === 800 ? 'selected' : ''}>${escapeHtml(tr('800 MB'))}</option>
+                  <option value="1024" ${s.ram_limit_mb === 1024 ? 'selected' : ''}>${escapeHtml(tr('1024 MB (1 GB — Default)'))}</option>
+                  <option value="1536" ${s.ram_limit_mb === 1536 ? 'selected' : ''}>${escapeHtml(tr('1536 MB (1.5 GB)'))}</option>
+                  <option value="2048" ${s.ram_limit_mb === 2048 ? 'selected' : ''}>${escapeHtml(tr('2048 MB (2 GB)'))}</option>
                 </select>
                 <label class="field-label">${escapeHtml(tr('Auto-sleep inactive tabs after'))}</label>
                 <select id="set-sleep">
-                  <option value="1" ${s.sleep_timeout_minutes === 1 ? 'selected' : ''}>1 minute</option>
-                  <option value="3" ${s.sleep_timeout_minutes === 3 ? 'selected' : ''}>3 minutes</option>
-                  <option value="5" ${s.sleep_timeout_minutes === 5 ? 'selected' : ''}>5 minutes (default)</option>
-                  <option value="10" ${s.sleep_timeout_minutes === 10 ? 'selected' : ''}>10 minutes</option>
-                  <option value="15" ${s.sleep_timeout_minutes === 15 ? 'selected' : ''}>15 minutes</option>
-                  <option value="30" ${s.sleep_timeout_minutes === 30 ? 'selected' : ''}>30 minutes</option>
-                  <option value="0" ${s.sleep_timeout_minutes === 0 ? 'selected' : ''}>Never</option>
+                  <option value="1" ${s.sleep_timeout_minutes === 1 ? 'selected' : ''}>${escapeHtml(tr('1 minute'))}</option>
+                  <option value="3" ${s.sleep_timeout_minutes === 3 ? 'selected' : ''}>${escapeHtml(tr('3 minutes'))}</option>
+                  <option value="5" ${s.sleep_timeout_minutes === 5 ? 'selected' : ''}>${escapeHtml(tr('5 minutes (default)'))}</option>
+                  <option value="10" ${s.sleep_timeout_minutes === 10 ? 'selected' : ''}>${escapeHtml(tr('10 minutes'))}</option>
+                  <option value="15" ${s.sleep_timeout_minutes === 15 ? 'selected' : ''}>${escapeHtml(tr('15 minutes'))}</option>
+                  <option value="30" ${s.sleep_timeout_minutes === 30 ? 'selected' : ''}>${escapeHtml(tr('30 minutes'))}</option>
+                  <option value="0" ${s.sleep_timeout_minutes === 0 ? 'selected' : ''}>${escapeHtml(tr('Never'))}</option>
                 </select>
                 ${sw('set-restore-tabs', 'Session restore (lazy-load tabs on startup)', Boolean(s.restore_tabs_on_startup), 'Reopens previous tabs asleep so startup stays instant.', 'session restore startup lazy')}
               </div>
@@ -3592,7 +3858,7 @@ function renderFullSettingsPage(view) {
                   ${sw('set-ext-on', 'Enable extensions', s.extensions_enabled !== false, '', 'extensions addons')}
                   <div class="row"><button id="btn-manage-ext" class="btn-secondary btn-sm">${escapeHtml(tr('Manage extensions'))}</button></div>
                 ` : ''}
-                <div class="muted" style="font-size:12px;">Settings files never contain passwords, history or cookies.</div>
+                <div class="muted" style="font-size:12px;">${escapeHtml(tr('Settings files never contain passwords, history or cookies.'))}</div>
                 <div class="row" style="gap:6px;flex-wrap:wrap;">
                   <button id="btn-set-export" class="btn-secondary btn-sm">${escapeHtml(tr('Export settings'))}</button>
                   <button id="btn-set-import" class="btn-secondary btn-sm">${escapeHtml(tr('Import settings'))}</button>
@@ -4374,7 +4640,7 @@ function renderAboutUpdate(view) {
   const btn = view.querySelector('#btn-upd-restart');
   if (btn) {
     btn.textContent = tr('Update & Restart (v{v})').replace('{v}', ver);
-    btn.disabled = aboutUpdateBusy || !lastUpdateCheck.asset_url;
+    btn.disabled = aboutUpdateBusy || !(lastUpdateCheck && lastUpdateCheck.asset_url);
   }
   progress.classList.toggle('hidden', !aboutUpdateBusy);
   if (aboutUpdateBusy) view.querySelector('#upd-inline-stage').textContent = aboutStageLabel(aboutUpdateStage, ver, 0);
@@ -4515,12 +4781,15 @@ const PALETTE_COMMANDS = [
   { id: 'new_incognito', title: 'New Private Tab', sub: 'Ctrl+Shift+N', run: () => openNewTab(true) },
   { id: 'new_ghost', title: 'New Ghost Window (Tor)', sub: 'Ctrl+Shift+G · IP Masked via Tor', run: () => invoke('open_ghost_window').catch(e => showToast('Ghost Window error: ' + e)) },
   { id: 'reopen_closed', title: 'Reopen Closed Tab', sub: 'Ctrl+Shift+T', run: () => invoke('reopen_closed_tab').then(applySnapshot) },
+  { id: 'duplicate_tab', title: 'Duplicate Tab', sub: 'Ctrl+Shift+D', run: () => { const t = activeTab(); if (t) invoke('duplicate_tab', { tabId: t.id }).then(applySnapshot); } },
   { id: 'split_screen', title: 'Toggle Split Screen (Two Tabs Side by Side)', sub: 'Layout', run: () => invoke('toggle_split_screen', { tabId: null }).then(applySnapshot) },
   { id: 'vertical_tabs', title: 'Toggle Vertical Tabs', sub: 'Layout', run: () => toggleVerticalTabs() },
   { id: 'shields', title: 'Open Moon Shield Panel', sub: 'Privacy', run: () => togglePanel('shields') },
   { id: 'force_dark', title: 'Toggle Force Dark Mode for Current Site', sub: 'Display', run: () => invoke('toggle_site_force_dark').then(applySnapshot) },
   { id: 'moon_control', title: 'Open Moon Control (Live RAM / CPU & Tab Reaper)', sub: 'Performance', run: () => togglePanel('control') },
   { id: 'reader_mode', title: 'Toggle Reader Mode', sub: 'Reading', run: () => invoke('toggle_reader_mode') },
+  { id: 'profiles', title: 'Open Profiles', sub: 'Settings', run: () => openSettingsPage('profiles') },
+  { id: 'profiles_minimal', title: 'Reset Profiles to Minimal', sub: 'Settings', run: () => invoke('toggle_profile', { profile: 'minimal', enabled: true }).then(applySnapshot).then(() => showToast(tr('Profiles reset to Minimal'))) },
   { id: 'pip', title: 'Video Pop-out (Picture-in-Picture)', sub: 'Media', run: () => invoke('trigger_pip') },
   { id: 'shot_visible', title: 'Screenshot — Visible Area (PNG)', sub: 'Capture', run: () => takeScreenshot(false) },
   { id: 'shot_full', title: 'Screenshot — Full Page (PNG)', sub: 'Capture', run: () => takeScreenshot(true) },
@@ -4538,6 +4807,8 @@ const PALETTE_COMMANDS = [
   { id: 'bookmarks', title: 'Open Bookmarks', sub: 'Panel', run: () => togglePanel('bookmarks') },
   { id: 'bookmark_manager', title: 'Open Full Bookmark Manager', sub: 'Ctrl+Shift+O', run: () => openInternalPage('moon://bookmarks') },
   { id: 'history', title: 'Open History', sub: 'Ctrl+H', run: () => togglePanel('history') },
+  { id: 'closed_tabs', title: 'Recently Closed Tabs', sub: 'History', run: () => togglePanel('history') },
+  { id: 'find_next', title: 'Find Next', sub: 'F3 / Ctrl+G', run: () => { if (!findBarOpen) openFindBar(); invoke('find_in_page', { query: document.getElementById('find-input')?.value || '', forward: true }); } },
   { id: 'downloads', title: 'Open Downloads', sub: 'Ctrl+J', run: () => togglePanel('downloads') },
   { id: 'vault', title: 'Open Password Vault', sub: 'Security', run: () => togglePanel('vault') },
   { id: 'settings', title: 'Open Settings', sub: 'Preferences', run: () => togglePanel('settings') },
@@ -4562,6 +4833,96 @@ async function openCommandPalette(tabOnly = false) {
   inp.focus();
 }
 
+async function ensureOmniboxHistory() {
+  if (cachedHistory.length || (snapshot && snapshot.is_ghost_window)) return;
+  try { cachedHistory = await invoke('get_history'); } catch (_) { cachedHistory = []; }
+}
+
+function hideOmniboxSuggest() {
+  if (!omniboxSuggestOpen && omniboxSuggestItems.length === 0) return;
+  omniboxSuggestOpen = false;
+  omniboxSuggestItems = [];
+  omniboxSuggestIdx = -1;
+  const box = document.getElementById('omnibox-suggest');
+  if (box) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+  }
+  syncLayoutInsets(true);
+}
+
+function moveOmniboxSuggest(delta) {
+  if (!omniboxSuggestItems.length) return;
+  omniboxSuggestIdx = (omniboxSuggestIdx + delta + omniboxSuggestItems.length) % omniboxSuggestItems.length;
+  const rows = document.querySelectorAll('#omnibox-suggest .omnibox-hit');
+  rows.forEach((row, idx) => row.classList.toggle('selected', idx === omniboxSuggestIdx));
+  rows[omniboxSuggestIdx]?.scrollIntoView({ block: 'nearest' });
+  const hit = omniboxSuggestItems[omniboxSuggestIdx];
+  const omnibox = document.getElementById('omnibox');
+  if (hit && omnibox) omnibox.value = hit.url;
+}
+
+function scheduleOmniboxSuggest() {
+  clearTimeout(omniboxSuggestTimer);
+  omniboxSuggestTimer = setTimeout(() => { renderOmniboxSuggest(); }, 60);
+}
+
+async function renderOmniboxSuggest() {
+  const omnibox = document.getElementById('omnibox');
+  const box = document.getElementById('omnibox-suggest');
+  if (!omnibox || !box || typeof moonRankOmnibox !== 'function') return;
+  const query = omnibox.value.trim();
+  const current = activeTab();
+  if (!query || (current && query === current.url)) {
+    hideOmniboxSuggest();
+    return;
+  }
+  await ensureOmniboxHistory();
+  const hits = moonRankOmnibox(query, {
+    tabs: snapshot ? snapshot.tabs : [],
+    bookmarks: snapshot ? snapshot.bookmarks : [],
+    history: cachedHistory,
+    includeHistory: !(snapshot && snapshot.is_ghost_window),
+    limit: 8,
+  });
+  omniboxSuggestItems = hits;
+  omniboxSuggestIdx = -1;
+  box.innerHTML = '';
+  if (!hits.length) {
+    hideOmniboxSuggest();
+    return;
+  }
+  for (const hit of hits) {
+    const row = document.createElement('div');
+    row.className = 'omnibox-hit';
+    row.setAttribute('role', 'option');
+    row.innerHTML = `
+      <div class="omnibox-hit-main">
+        <div class="omnibox-hit-title">${escapeHtml(hit.title)}</div>
+        <div class="omnibox-hit-url">${escapeHtml(hit.url)}</div>
+      </div>
+      <span class="omnibox-hit-kind">${escapeHtml(tr(hit.kind === 'tab' ? 'Tab' : hit.kind === 'bookmark' ? 'Bookmark' : 'History'))}</span>
+    `;
+    row.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const mode = moonOpenMode(e, moonMiddleOpensBackground());
+      hideOmniboxSuggest();
+      if (mode === 'here' && hit.kind === 'tab' && hit.tabId) invoke('switch_tab', { tabId: hit.tabId }).then(applySnapshot);
+      else moonOpenLibraryUrl(hit.url, mode);
+    });
+    row.addEventListener('auxclick', (e) => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      hideOmniboxSuggest();
+      moonOpenLibraryUrl(hit.url, moonOpenMode(e, moonMiddleOpensBackground()));
+    });
+    box.appendChild(row);
+  }
+  omniboxSuggestOpen = true;
+  box.classList.remove('hidden');
+  syncLayoutInsets(true);
+}
+
 function closeCommandPalette() {
   if (!paletteOpen) return;
   paletteOpen = false;
@@ -4572,12 +4933,25 @@ function closeCommandPalette() {
   syncLayoutInsets(true);
 }
 
+function movePaletteSelection(delta) {
+  if (paletteItems.length === 0) return;
+  paletteSelectedIdx = (paletteSelectedIdx + delta + paletteItems.length) % paletteItems.length;
+  const rows = document.querySelectorAll('#palette-results .pal-row');
+  rows.forEach((row, idx) => row.classList.toggle('selected', idx === paletteSelectedIdx));
+  rows[paletteSelectedIdx]?.scrollIntoView({ block: 'nearest' });
+}
+
 function renderPaletteResults(query) {
   const q = (query || '').trim().toLowerCase();
   const items = [];
 
   if (snapshot) {
-    for (const t of snapshot.tabs) {
+    const tabs = q && typeof moonRankOmnibox === 'function'
+      ? moonRankOmnibox(query, { tabs: snapshot.tabs, bookmarks: [], history: [], includeHistory: false, limit: 6 })
+          .map(hit => snapshot.tabs.find(t => t.id === hit.tabId))
+          .filter(Boolean)
+      : snapshot.tabs;
+    for (const t of tabs) {
       if (!q || (t.title || '').toLowerCase().includes(q) || (t.url || '').toLowerCase().includes(q)) {
         items.push({
           tag: t.sleeping ? 'Tab 🌙' : 'Tab',
@@ -4591,8 +4965,9 @@ function renderPaletteResults(query) {
 
   if (!paletteTabOnly) {
     for (const c of PALETTE_COMMANDS) {
-      if (!q || c.title.toLowerCase().includes(q) || c.sub.toLowerCase().includes(q)) {
-        items.push({ tag: 'Command', title: c.title, sub: c.sub, run: c.run });
+      const title = tr(c.title);
+      if (!q || title.toLowerCase().includes(q) || c.title.toLowerCase().includes(q) || c.sub.toLowerCase().includes(q)) {
+        items.push({ tag: 'Command', title, sub: c.sub, run: c.run });
       }
     }
     if (snapshot && !snapshot.is_ghost_window) {
@@ -4631,40 +5006,44 @@ function renderPaletteResults(query) {
         }
       }
     }
-    if (snapshot) {
-      for (const b of snapshot.bookmarks) {
-        if (!q || b.title.toLowerCase().includes(q) || b.url.toLowerCase().includes(q)) {
+    if (q && snapshot && typeof moonRankOmnibox === 'function') {
+      const ranked = moonRankOmnibox(query, {
+        tabs: [],
+        bookmarks: snapshot.bookmarks || [],
+        history: cachedHistory,
+        includeHistory: !snapshot.is_ghost_window,
+        limit: 8,
+      });
+      for (const hit of ranked) {
+        items.push({
+          tag: hit.kind === 'bookmark' ? 'Bookmark' : 'History',
+          title: hit.title,
+          sub: hit.url,
+          run: () => invoke('navigate', { input: hit.url }).then(applySnapshot),
+        });
+      }
+    } else if (snapshot) {
+      for (const b of snapshot.bookmarks || []) {
+        if (!q || String(b.title || '').toLowerCase().includes(q) || String(b.url || '').toLowerCase().includes(q)) {
           items.push({
             tag: 'Bookmark',
-            title: b.title,
+            title: b.title || b.url,
             sub: b.url,
             run: () => invoke('navigate', { input: b.url }).then(applySnapshot),
           });
         }
       }
     }
-    if (q) {
-      for (const h of cachedHistory.slice(0, 60)) {
-        if (h.title.toLowerCase().includes(q) || h.url.toLowerCase().includes(q)) {
-          items.push({
-            tag: 'History',
-            title: h.title,
-            sub: h.url,
-            run: () => invoke('navigate', { input: h.url }).then(applySnapshot),
-          });
-          if (items.length > 18) break;
-        }
-      }
-      items.push({
-        tag: 'Web',
-        title: `Open or Search "${query.trim()}"`,
-        sub: 'Navigate in active tab',
-        run: () => invoke('navigate', { input: query.trim() }).then(applySnapshot),
-      });
-    }
   }
 
-  paletteItems = items.slice(0, 16);
+  const searchItem = (q && !paletteTabOnly) ? {
+    tag: 'Web',
+    title: `${tr('Open or Search')} "${query.trim()}"`,
+    sub: tr('Navigate in active tab'),
+    run: () => invoke('navigate', { input: query.trim() }).then(applySnapshot),
+  } : null;
+  paletteItems = items.slice(0, searchItem ? 15 : 16);
+  if (searchItem) paletteItems.push(searchItem);
   if (paletteSelectedIdx >= paletteItems.length) paletteSelectedIdx = 0;
 
   const box = document.getElementById('palette-results');
@@ -4694,7 +5073,7 @@ async function toggleVerticalTabs() {
   const next = { ...snapshot.settings, vertical_tabs: !snapshot.settings.vertical_tabs };
   const snap = await invoke('update_settings', { settings: next });
   applySnapshot(snap);
-  showToast(next.vertical_tabs ? 'Vertical tabs enabled' : 'Horizontal tabs enabled');
+  showToast(tr(next.vertical_tabs ? 'Vertical tabs enabled' : 'Horizontal tabs enabled'));
 }
 
 async function copyCleanActiveUrl() {
@@ -4771,11 +5150,26 @@ function closeFindBar() {
   syncLayoutInsets(true);
 }
 
+function visibleTabCycle() {
+  if (!snapshot) return [];
+  const activeWs = snapshot.active_workspace_id || 'general';
+  const groupMap = new Map((snapshot.tab_groups || []).map(g => [g.id, g]));
+  const tabs = snapshot.is_ghost_window
+    ? snapshot.tabs
+    : snapshot.tabs.filter(t => (t.workspace_id || 'general') === activeWs);
+  return tabs.filter(t => {
+    const grp = t.group_id ? groupMap.get(t.group_id) : null;
+    if (grp && grp.collapsed && t.id !== snapshot.active_tab_id && t.id !== snapshot.secondary_tab_id) return false;
+    return true;
+  });
+}
+
 function switchTabByOffset(delta) {
-  if (!snapshot || snapshot.tabs.length < 2) return;
-  const idx = snapshot.tabs.findIndex(t => t.id === snapshot.active_tab_id);
-  const nextIdx = (idx + delta + snapshot.tabs.length) % snapshot.tabs.length;
-  invoke('switch_tab', { tabId: snapshot.tabs[nextIdx].id }).then(applySnapshot);
+  const tabs = visibleTabCycle();
+  if (tabs.length < 2) return;
+  const idx = tabs.findIndex(t => t.id === snapshot.active_tab_id);
+  const nextIdx = (idx + delta + tabs.length) % tabs.length;
+  invoke('switch_tab', { tabId: tabs[nextIdx].id }).then(applySnapshot);
 }
 
 function switchTabByNumber(n) {
@@ -4823,6 +5217,11 @@ function handleShortcutAction(act) {
     case 'reopen_closed':
       invoke('reopen_closed_tab').then(applySnapshot);
       break;
+    case 'duplicate_tab': {
+      const t = activeTab();
+      if (t) invoke('duplicate_tab', { tabId: t.id }).then(applySnapshot);
+      break;
+    }
     case 'close_tab': {
       const t = activeTab();
       if (t) {
@@ -4845,6 +5244,13 @@ function handleShortcutAction(act) {
     case 'find_in_page':
       openFindBar();
       break;
+    case 'find_next':
+    case 'find_prev': {
+      if (!findBarOpen) openFindBar();
+      const q = document.getElementById('find-input')?.value || '';
+      invoke('find_in_page', { query: q, forward: act !== 'find_prev' });
+      break;
+    }
     case 'panel_history':
       togglePanel('history');
       break;
@@ -4967,7 +5373,7 @@ function bindToolbarEvents() {
     else if (action === 'print_pdf') invoke('print_page');
     else if (action === 'sleep_tabs') {
       const count = await invoke('sleep_inactive_tabs_now');
-      showToast(count > 0 ? `Put ${count} inactive tab(s) to sleep` : 'No inactive tabs to sleep');
+      showToast(count > 0 ? tr('Slept {n} inactive tab(s)').replace('{n}', String(count)) : tr('No inactive tabs to sleep'));
       refreshSnapshot();
     } else if (action === 'exit') invoke('win_close');
     else if (action === 'extensions') togglePanel('extensions');
@@ -5036,13 +5442,42 @@ function bindToolbarEvents() {
   });
 
   const omnibox = document.getElementById('omnibox');
-  omnibox.addEventListener('focus', () => omnibox.select());
+  omnibox.addEventListener('focus', () => {
+    omnibox.select();
+    ensureOmniboxHistory();
+  });
+  omnibox.addEventListener('input', () => scheduleOmniboxSuggest());
+  omnibox.addEventListener('blur', () => {
+    setTimeout(() => hideOmniboxSuggest(), 120);
+  });
   omnibox.addEventListener('keydown', (e) => {
+    if (omniboxSuggestOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      moveOmniboxSuggest(e.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      hideOmniboxSuggest();
+      const tab = activeTab();
+      omnibox.value = !tab || tab.url === 'moon://newtab' ? '' : (tab.url || '');
+      omnibox.blur();
+      return;
+    }
     if (e.key === 'Enter') {
       pendingHttpsWarning = null;
       document.getElementById('https-overlay').classList.add('hidden');
       syncLayoutInsets();
-      invoke('navigate', { input: omnibox.value }).then(applySnapshot);
+      const picked = omniboxSuggestOpen && omniboxSuggestIdx >= 0 ? omniboxSuggestItems[omniboxSuggestIdx] : null;
+      const background = e.ctrlKey || e.metaKey;
+      hideOmniboxSuggest();
+      if (background && picked) {
+        moonOpenLibraryUrl(picked.url, moonMiddleOpensBackground() ? 'bg' : 'new');
+      } else if (picked && picked.kind === 'tab' && picked.tabId) {
+        invoke('switch_tab', { tabId: picked.tabId }).then(applySnapshot);
+      } else {
+        invoke('navigate', { input: picked ? picked.url : omnibox.value }).then(applySnapshot);
+      }
       omnibox.blur();
     }
   });
@@ -5089,7 +5524,7 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
   document.getElementById('btn-panel-control').addEventListener('click', () => togglePanel('control'));
   document.getElementById('btn-sleep-now').addEventListener('click', async () => {
     const count = await invoke('sleep_inactive_tabs_now');
-    showToast(count > 0 ? `Put ${count} inactive tab(s) to sleep` : 'No inactive tabs to sleep');
+    showToast(count > 0 ? tr('Slept {n} inactive tab(s)').replace('{n}', String(count)) : tr('No inactive tabs to sleep'));
     refreshSnapshot();
   });
   document.getElementById('btn-panel-bookmarks').addEventListener('click', () => togglePanel('bookmarks'));
@@ -5117,7 +5552,11 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
   document.getElementById('btn-ntp-add-save').addEventListener('click', async () => {
     const title = document.getElementById('ntp-add-title').value.trim();
     const url = document.getElementById('ntp-add-url').value.trim();
-    if (!url) return;
+    if (!url) { showToast(tr('Enter a shortcut address')); return; }
+    if (typeof moonShortcutAddressOk === 'function' && !moonShortcutAddressOk(url)) {
+      showToast(tr('Shortcut address is not allowed'));
+      return;
+    }
     const snap = await invoke('add_speed_dial', { title, url });
     document.getElementById('ntp-add-title').value = '';
     document.getElementById('ntp-add-url').value = '';
@@ -5127,8 +5566,12 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
 
   // Find bar
   const findInp = document.getElementById('find-input');
+  let findDebounce = null;
   findInp.addEventListener('input', () => {
-    invoke('find_in_page', { query: findInp.value, forward: true });
+    clearTimeout(findDebounce);
+    findDebounce = setTimeout(() => {
+      invoke('find_in_page', { query: findInp.value, forward: true });
+    }, 140);
   });
   findInp.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
@@ -5157,16 +5600,10 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
       closeCommandPalette();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      if (paletteItems.length > 0) {
-        paletteSelectedIdx = (paletteSelectedIdx + 1) % paletteItems.length;
-        renderPaletteResults(palInp.value);
-      }
+      movePaletteSelection(1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      if (paletteItems.length > 0) {
-        paletteSelectedIdx = (paletteSelectedIdx - 1 + paletteItems.length) % paletteItems.length;
-        renderPaletteResults(palInp.value);
-      }
+      movePaletteSelection(-1);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const item = paletteItems[paletteSelectedIdx];
@@ -5278,7 +5715,9 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
     pendingHttpsWarning = null;
     document.getElementById('https-overlay').classList.add('hidden');
     syncLayoutInsets();
-    invoke('nav_back');
+    const cur = activeTab();
+    if (cur && cur.can_go_back) invoke('nav_back');
+    else invoke('navigate', { input: 'moon://newtab' }).then(applySnapshot);
   });
 
   // Moon SafeGuard interstitial actions
@@ -5333,14 +5772,36 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
         invoke('exit_fullscreen');
         return;
       }
+      const httpsOverlay = document.getElementById('https-overlay');
+      const safeguardOverlay = document.getElementById('safeguard-overlay');
+      const dangerOverlay = document.getElementById('danger-dl-overlay');
+      const hangOverlay = document.getElementById('tab-hang-overlay');
+      if (httpsOverlay && !httpsOverlay.classList.contains('hidden')) {
+        document.getElementById('btn-https-back')?.click();
+        return;
+      }
+      if (safeguardOverlay && !safeguardOverlay.classList.contains('hidden')) {
+        document.getElementById('btn-safeguard-back')?.click();
+        return;
+      }
+      if (dangerOverlay && !dangerOverlay.classList.contains('hidden')) {
+        document.getElementById('btn-danger-dl-keep-blocked')?.click();
+        return;
+      }
+      if (hangOverlay && !hangOverlay.classList.contains('hidden')) {
+        document.getElementById('btn-tab-hang-wait')?.click();
+        return;
+      }
       if (pendingUpdatePrompt) closeUpdateModal();
       else if (paletteOpen) closeCommandPalette();
+      else if (omniboxSuggestOpen) hideOmniboxSuggest();
       else if (findBarOpen) closeFindBar();
       else if (openPanel) togglePanel(openPanel);
       return;
     }
     if (e.ctrlKey && !e.shiftKey && k === 't') { e.preventDefault(); handleShortcutAction('new_tab'); }
     else if (e.ctrlKey && e.shiftKey && k === 't') { e.preventDefault(); handleShortcutAction('reopen_closed'); }
+    else if (e.ctrlKey && e.shiftKey && k === 'd') { e.preventDefault(); handleShortcutAction('duplicate_tab'); }
     else if (e.ctrlKey && e.shiftKey && k === 'n') { e.preventDefault(); handleShortcutAction('new_incognito'); }
     else if (e.ctrlKey && e.shiftKey && k === 'g') { e.preventDefault(); handleShortcutAction('new_ghost'); }
     else if (e.ctrlKey && k === 'w') { e.preventDefault(); handleShortcutAction('close_tab'); }
@@ -5348,6 +5809,12 @@ if (btnAudioBoost) btnAudioBoost.addEventListener('click', () => {
     else if (e.ctrlKey && e.shiftKey && k === 'a') { e.preventDefault(); handleShortcutAction('tab_search'); }
     else if ((e.ctrlKey && k === 'l') || (e.altKey && k === 'd') || e.key === 'F6') { e.preventDefault(); handleShortcutAction('focus_omnibox'); }
     else if (e.ctrlKey && k === 'f') { e.preventDefault(); handleShortcutAction('find_in_page'); }
+    else if (e.key === 'F3' || (e.ctrlKey && k === 'g')) {
+      e.preventDefault();
+      if (!findBarOpen) openFindBar();
+      const q = document.getElementById('find-input')?.value || '';
+      invoke('find_in_page', { query: q, forward: !e.shiftKey });
+    }
     else if (e.ctrlKey && e.shiftKey && k === 'r') { e.preventDefault(); handleShortcutAction('reader_mode'); }
     else if ((e.ctrlKey && !e.shiftKey && k === 'r') || e.key === 'F5') { e.preventDefault(); handleShortcutAction('reload'); }
     else if (e.ctrlKey && k === 'h') { e.preventDefault(); handleShortcutAction('panel_history'); }
@@ -5503,7 +5970,8 @@ async function init() {
   await listen('find-result', (event) => {
     const el = document.getElementById('find-count');
     if (el && event.payload) {
-      el.textContent = event.payload.query ? `${event.payload.total || 0} matches` : '0 matches';
+      const total = event.payload.total || 0;
+      el.textContent = event.payload.query ? `${total} ${total === 1 ? tr('match') : tr('matches')}` : tr('0 matches');
     }
   });
 
@@ -5556,6 +6024,13 @@ async function init() {
   await listen('ghost-tor-status', (event) => {
     updateGhostBannerUi(event.payload);
   });
+  const ghostRetry = document.getElementById('btn-ghost-retry');
+  if (ghostRetry) {
+    ghostRetry.textContent = tr('Retry Ghost Window');
+    ghostRetry.addEventListener('click', () => {
+      invoke('retry_ghost_window').catch((e) => showToast(String(e)));
+    });
+  }
 
   await listen('import-progress', (event) => {
     onboardingImportProgress = event.payload;
@@ -5741,3 +6216,10 @@ function openWorkspacePopover(anchorEl) {
     document.addEventListener('keydown', onKeyDown, true);
   }, 0);
 }
+
+window.addEventListener('unhandledrejection', (event) => {
+  event.preventDefault();
+  const reason = event.reason;
+  const msg = reason && reason.message ? reason.message : String(reason || '');
+  if (msg && typeof showToast === 'function') showToast(msg);
+});

@@ -1,6 +1,34 @@
-# MoonBrowser v1.1.30 — Test & Benchmark Report
+# MoonBrowser — Test & Benchmark Report
 
 > For exact reproducible steps, hardware/OS baselines, and the separation between independent third-party tests and project-run benchmarks, see [BENCHMARK-METHODOLOGY.md](BENCHMARK-METHODOLOGY.md).
+
+## Current source verification (v1.1.34 tree, 27 Dec 2026)
+
+This section describes the current desktop + Android architecture and the automated checks run on this tree. Historical release measurements below are unchanged.
+
+**Architecture (current):**
+- Desktop UI is a Tauri 2 chrome (`windows/src`) talking to a Rust host (`windows/src-tauri`). Windows pages run in WebView2; Linux pages run in WebKitGTK 4.1.
+- Ghost Windows use a separate Tor profile and fail closed until Tor is ready. Optional features stay off by default.
+- Detached (satellite) windows on Windows now start in their own engine folder so they no longer share the main window's audio process. Session cookies are handed off in a short-lived file under the local data directory, and only from the ordinary browsing profile. Private, container, and Ghost sessions are not copied. Handoff cookies are applied to the satellite browsing profile after the first normal tab WebView exists. Ghost Windows are unchanged.
+- Android is a native Kotlin app with a pooled WebView, Moon Shield, optional LAN Sync, and a local vault. Background WebViews pause on tab switch; session writes for tab switches are coalesced.
+- Download progress polling on Windows runs only while a download is active. Shield counter UI updates are coalesced.
+- The Windows download poller parks while idle instead of waking every 2 seconds. Working-set trims run after startup, tab suspend/close, and minimize, not on a 30-second timer while the user is browsing. The tab strip is rebuilt only when the visible tab signature changes. Android auto-sleep leaves pinned tabs awake.
+- Critical desktop and Android files (session, bookmarks, history, settings, downloads, vault, filter lists) are written to a temp file, flushed, then renamed. Plain http(s) host extraction uses a fast path and falls back to the full URL parser. Android downloads that would overwrite an existing file get a ` (n)` suffix.
+- Navigation scheme checks ignore embedded control characters and block SVG data URLs. New Tab background and extension install IPC require an absolute user-chosen path. Android cancels unknown app schemes, and phone/mail/map links open another app only after a user gesture. Session state is written as compact JSON.
+- Task Manager grouping of MoonBrowser and its WebView2 processes is decided by Windows and the WebView2 runtime. The Processes tab groups those processes when WebView2 publishes this app as the work-unit owner. The Details tab always lists `msedgewebview2.exe` separately. AppUserModelID affects the taskbar, not Task Manager. A job object does not create that grouping and can interfere with the WebView2 sandbox, so none was added. Detached windows keep their own engine folder, so they can appear as a separate WebView2 group.
+
+| Check | Details | Result |
+|-------|---------|--------|
+| **Rust tests (Linux)** | `cargo test --locked` in `windows/src-tauri` | **136 PASS / 0 FAIL** *(1 ignored)* |
+| **Frontend i18n tests** | `node --test windows/frontend-tests/i18n.test.mjs` | **6 / 6 PASS** |
+| **JavaScript syntax** | `node --check` on `windows/src/*.js` and all 11 locale files | **PASS** |
+| **Android unit tests** | `./gradlew testDebugUnitTest` | **93 run, 92 passed, 0 failed, 1 skipped** |
+| **Settings translations** | 18 previously missing settings strings present in all 11 locale files; locale key sets match | **PASS** |
+| **Save-path checks** | Screenshot, PDF, PNG, bookmarks, settings, and vault export/import IPC reject relative / unexpected paths; vault files use `.moonvault` | **PASS** (unit tests) |
+
+Windows `cargo test` and the NSIS installer build run in GitHub Actions on this pull request. Interactive Windows stream capture of a detached window was not re-measured on this Linux agent.
+
+---
 
 **Publisher:** birmurat  
 **Test Environment:** Windows 11 (x64) test laptop (RTX 4080, 120 Hz display, 32 logical cores), Windows 11 NSIS installer (`MoonBrowser_1.1.26_x64-setup.exe`, `5.74 MB`), Linux x86_64 builds (`moonbrowser_1.1.26_amd64.deb`, `4.17 MB` + `MoonBrowser-1.1.26-x86_64.AppImage`, `143.84 MB`, Ubuntu 22.04 WebKitGTK 4.1 with automated `Xvfb 1280×800` headless GUI test), and Android release APK (`MoonBrowser-1.1.26-android.apk`, `3.55 MB`, `versionCode = 28`), clean isolated test profiles. Note: interactive browser benchmarks below list the exact version (`v1.1.24` / `v1.1.23`) and measurement conditions on every row; `v1.1.26` keeps the Minimal default profile identical with all new profile tools and Movie Hub strictly opt-in (zero overhead when off), clean isolated test profiles.

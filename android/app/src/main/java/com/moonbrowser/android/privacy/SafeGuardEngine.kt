@@ -171,7 +171,7 @@ class SafeGuardEngine(private val listsDir: File?) {
                 if (resp.isSuccessful) {
                     val body = resp.body?.string().orEmpty()
                     if (body.lineSequence().count() >= 10) {
-                        File(dir, OPENPHISH_FILENAME).writeText(body)
+                        com.moonbrowser.android.storage.AtomicFiles.writeText(File(dir, OPENPHISH_FILENAME), body)
                         reloadFromDisk()
                     }
                 }

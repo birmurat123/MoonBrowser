@@ -117,7 +117,13 @@ class LanSyncManager {
         onMergedRemote: (LanSyncPayload) -> Unit
     ): Int {
         stopHost()
-        val bindPort = if (port in 1024..65535) port else DEFAULT_PORT
+        // Port 0 asks the OS for a free ephemeral port. Tests use that so they do not
+        // collide with the default LAN Sync port. Other out-of-range values still fall back.
+        val bindPort = when {
+            port == 0 -> 0
+            port in 1024..65535 -> port
+            else -> DEFAULT_PORT
+        }
         val ss = ServerSocket(bindPort)
         ss.reuseAddress = true
         serverSocket = ss

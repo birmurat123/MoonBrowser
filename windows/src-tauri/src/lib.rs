@@ -754,6 +754,15 @@ pub struct BrowserSnapshot {
     pub platform: String,
 }
 
+/// `None` means the Windows download poller should park until a download starts.
+pub fn download_poll_wait_ms(downloads_active: bool) -> Option<u64> {
+    if downloads_active {
+        Some(500)
+    } else {
+        None
+    }
+}
+
 fn build_snapshot(state: &SharedState) -> BrowserSnapshot {
     static SNAPSHOT_SEQ: AtomicU64 = AtomicU64::new(1);
     let seq = SNAPSHOT_SEQ.fetch_add(1, Ordering::SeqCst);
@@ -1131,7 +1140,7 @@ fn switch_tab(
         }
     }
     webview_mgr::activate_tab(&app, state.inner().clone(), tab_id);
-    state.persist();
+    state.persist_soon();
     build_snapshot(&state)
 }
 
@@ -1209,13 +1218,109 @@ fn close_tab(
 }
 
 #[tauri::command]
+fn close_other_tabs(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    tab_id: String,
+) -> BrowserSnapshot {
+    let ids = {
+        let tabs = state.tabs.lock().unwrap();
+        tab_ids_to_close(&tabs, &tab_id, true)
+    };
+    let mut snap = build_snapshot(&state);
+    for id in ids {
+        snap = close_tab(app.clone(), state.clone(), id);
+    }
+    snap
+}
+
+#[tauri::command]
+fn close_tabs_to_the_right(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    tab_id: String,
+) -> BrowserSnapshot {
+    let ids = {
+        let tabs = state.tabs.lock().unwrap();
+        tab_ids_to_close(&tabs, &tab_id, false)
+    };
+    let mut snap = build_snapshot(&state);
+    for id in ids {
+        snap = close_tab(app.clone(), state.clone(), id);
+    }
+    snap
+}
+
+#[tauri::command]
+fn retry_download(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    id: String,
+) -> Result<BrowserSnapshot, String> {
+    let url = {
+        let dls = state.downloads.lock().unwrap();
+        let item = dls.iter().find(|d| d.id == id).ok_or_else(|| "Download not found.".to_string())?;
+        if item.state != "interrupted" && item.state != "cancelled" {
+            return Err("Only an interrupted or cancelled download can be retried.".to_string());
+        }
+        item.url.clone()
+    };
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("This download cannot be retried.".to_string());
+    }
+    Ok(navigate(app, state, url))
+}
+
+#[tauri::command]
 fn reopen_closed_tab(app: AppHandle, state: State<'_, Arc<SharedState>>) -> BrowserSnapshot {
-    let maybe_closed = state.closed_tabs.lock().unwrap().pop();
+    reopen_closed_tab_at(app, state, None)
+}
+
+#[derive(serde::Serialize)]
+struct ClosedTabInfo {
+    index: usize,
+    url: String,
+    title: String,
+}
+
+#[tauri::command]
+fn list_closed_tabs(state: State<'_, Arc<SharedState>>) -> Vec<ClosedTabInfo> {
+    state
+        .closed_tabs
+        .lock()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(index, ct)| ClosedTabInfo {
+            index,
+            url: ct.url.clone(),
+            title: if ct.title.is_empty() { ct.url.clone() } else { ct.title.clone() },
+        })
+        .collect()
+}
+
+#[tauri::command]
+fn reopen_closed_tab_at(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    index: Option<usize>,
+) -> BrowserSnapshot {
+    let maybe_closed = {
+        let mut closed = state.closed_tabs.lock().unwrap();
+        match index {
+            Some(i) if i < closed.len() => Some(closed.remove(i)),
+            Some(_) => None,
+            None => closed.pop(),
+        }
+    };
     if let Some(ct) = maybe_closed {
         let mut tab = TabMeta::new(ct.url, false, false);
         tab.title = ct.title;
         tab.pinned = ct.pinned;
         tab.group_id = ct.group_id;
+        tab.workspace_id = ct.workspace_id;
+        tab.container_id = ct.container_id;
         let id = tab.id.clone();
         state.tabs.lock().unwrap().push(tab);
         *state.active_tab_id.lock().unwrap() = Some(id.clone());
@@ -1718,6 +1823,9 @@ fn import_userscript_file(
     state: State<'_, Arc<SharedState>>,
     path: String,
 ) -> Result<userscripts::UserscriptMeta, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["js"]) {
+        return Err("Choose a .js userscript file.".to_string());
+    }
     let p = std::path::PathBuf::from(&path);
     if !p.is_file() {
         return Err("Selected file does not exist".to_string());
@@ -1976,7 +2084,7 @@ fn toggle_site_force_dark(app: AppHandle, state: State<'_, Arc<SharedState>>) ->
 
 #[tauri::command]
 fn toggle_reader_mode(app: AppHandle, state: State<'_, Arc<SharedState>>) {
-    let (accent, size, width, font) = {
+    let (accent, size, width, font, theme, spacing) = {
         let s = state.settings.lock().unwrap();
         let accent = match s.theme_preset.as_str() {
             "eclipse_red" => "#ff4d6d".to_string(),
@@ -1984,9 +2092,26 @@ fn toggle_reader_mode(app: AppHandle, state: State<'_, Arc<SharedState>>) {
             "custom" if s.accent_color.starts_with('#') => s.accent_color.clone(),
             _ => "#7c8cff".to_string(),
         };
-        (accent, s.reader_font_size, s.reader_width.clone(), s.reader_font.clone())
+        (
+            accent,
+            s.reader_font_size,
+            s.reader_width.clone(),
+            s.reader_font.clone(),
+            s.reader_theme.clone(),
+            s.reader_spacing.clone(),
+        )
     };
-    webview_mgr::toggle_reader_mode(&app, &accent, size, &width, &font);
+    webview_mgr::toggle_reader_mode(&app, &accent, size, &width, &font, &theme, &spacing);
+}
+
+#[tauri::command]
+fn retry_ghost_window(app: AppHandle, state: State<'_, Arc<SharedState>>) -> Result<(), String> {
+    if !state.is_ghost_window {
+        return Err("Retry is only available in a Ghost Window.".to_string());
+    }
+    open_ghost_window()?;
+    app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2113,6 +2238,9 @@ fn print_page(app: AppHandle) {
 
 #[tauri::command]
 async fn save_page_pdf(app: AppHandle, path: String) -> Result<(), String> {
+    if !audit_hardening::is_safe_user_save_path(&path, &["pdf"]) {
+        return Err("Choose a PDF file.".to_string());
+    }
     webview_mgr::save_active_tab_pdf(app, path).await
 }
 
@@ -2122,6 +2250,9 @@ async fn capture_screenshot(
     path: String,
     full_page: bool,
 ) -> Result<String, String> {
+    if !audit_hardening::is_safe_user_save_path(&path, &["png"]) {
+        return Err("Choose a PNG file for the screenshot.".to_string());
+    }
     webview_mgr::capture_active_tab_screenshot(app, path, full_page).await
 }
 
@@ -2697,6 +2828,9 @@ fn vault_export(
     path: String,
     export_password: String,
 ) -> Result<(), String> {
+    if !audit_hardening::is_safe_user_save_path(&path, &["json", "vault", "moonvault"]) {
+        return Err("Choose a vault export file.".to_string());
+    }
     state
         .vault
         .lock()
@@ -2710,6 +2844,9 @@ fn vault_import(
     path: String,
     import_password: String,
 ) -> Result<usize, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["json", "vault", "moonvault"]) {
+        return Err("Choose a vault file.".to_string());
+    }
     state
         .vault
         .lock()
@@ -2823,6 +2960,45 @@ const MAX_IMPORT_SPEED_DIAL_ADD: usize = 12;
 
 fn normalize_url_key(url: &str) -> String {
     url.trim().trim_end_matches('/').to_ascii_lowercase()
+}
+
+fn sanitize_imported_bookmark(title: &str, url: &str) -> Option<(String, String)> {
+    if url.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    let url = url.trim();
+    if url.len() > 4096 {
+        return None;
+    }
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return None;
+    }
+    let title: String = title.chars().filter(|c| !c.is_control()).take(500).collect();
+    let title = title.trim();
+    Some((
+        if title.is_empty() { url.to_string() } else { title.to_string() },
+        url.to_string(),
+    ))
+}
+
+fn tab_ids_to_close(tabs: &[TabMeta], anchor_id: &str, others: bool) -> Vec<String> {
+    let Some(anchor) = tabs.iter().position(|t| t.id == anchor_id) else {
+        return Vec::new();
+    };
+    tabs.iter()
+        .enumerate()
+        .filter(|(idx, tab)| {
+            if tab.id == anchor_id || tab.pinned || is_hub_url(&tab.url) {
+                return false;
+            }
+            if others {
+                true
+            } else {
+                *idx > anchor
+            }
+        })
+        .map(|(_, tab)| tab.id.clone())
+        .collect()
 }
 
 fn normalize_origin_key(url: &str) -> Option<String> {
@@ -2947,6 +3123,9 @@ fn merge_imported_bookmarks_with_folders(
     let mut candidates: Vec<(String, String, String)> = Vec::new();
 
     for (title, url, folder) in raw_items {
+        let Some((title, url)) = sanitize_imported_bookmark(&title, &url) else {
+            continue;
+        };
         let key = normalize_url_key(&url);
         let clean_folder = clean_folder_path(&folder);
         candidates.push((title.clone(), url.clone(), clean_folder.clone()));
@@ -3457,6 +3636,9 @@ fn import_bookmarks_file(
     state: State<'_, Arc<SharedState>>,
     path: String,
 ) -> Result<ImportResult, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["html", "htm", "json"]) {
+        return Err("Choose a bookmarks file ending in .html or .json.".to_string());
+    }
     let items = importer::parse_bookmarks_file_with_folders(&PathBuf::from(path))?;
     let res = merge_imported_bookmarks_with_folders(&state, items);
     let _ = app.emit("tabs-changed", ());
@@ -3496,6 +3678,9 @@ fn export_bookmarks(state: State<'_, Arc<SharedState>>, path: String, format: St
             bms.iter().map(|b| (b.title.clone(), b.url.clone(), b.folder.clone())).collect();
         importer::export_netscape_html(&items)
     };
+    if !audit_hardening::is_safe_user_save_path(&path, &["html", "htm", "json"]) {
+        return Err("Choose a bookmarks file ending in .html or .json.".to_string());
+    }
     std::fs::write(&path, out).map_err(|e| format!("Could not write file: {}", e))?;
     Ok(bms.len())
 }
@@ -3865,12 +4050,18 @@ fn export_settings(state: State<'_, Arc<SharedState>>, path: String) -> Result<(
         "speed_dial": speed_dial,
     }))
     .map_err(|e| e.to_string())?;
+    if !audit_hardening::is_safe_user_save_path(&path, &["json"]) {
+        return Err("Choose a settings file ending in .json.".to_string());
+    }
     std::fs::write(&path, out).map_err(|e| format!("Could not write file: {}", e))
 }
 
 /// Read an exported settings file and return it for the UI to review and apply.
 #[tauri::command]
 fn import_settings(app: AppHandle, state: State<'_, Arc<SharedState>>, path: String) -> Result<BrowserSettings, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["json"]) {
+        return Err("Choose a settings file ending in .json.".to_string());
+    }
     let meta = std::fs::metadata(&path).map_err(|e| e.to_string())?;
     if meta.len() > 2 * 1024 * 1024 {
         return Err("Settings file is too large.".to_string());
@@ -4018,6 +4209,9 @@ fn install_extension_from_file(
     if !cfg!(target_os = "windows") || state.is_ghost_window {
         return Err("Extensions are available on Windows, outside the Ghost Window.".into());
     }
+    if !audit_hardening::is_safe_user_abs_path(&path) {
+        return Err("Choose an extension file or folder.".into());
+    }
     let p = PathBuf::from(&path);
     let key = extensions::safe_key("local", &uuid::Uuid::new_v4().to_string());
     let dir = extensions::ext_root().join(&key);
@@ -4027,6 +4221,9 @@ fn install_extension_from_file(
         }
         copy_dir_limited(&p, &dir, 0)?;
     } else {
+        if !audit_hardening::is_safe_user_read_path(&path, &["crx", "zip"]) {
+            return Err("Choose a .crx or .zip extension package.".into());
+        }
         let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
         if meta.len() > 100 * 1024 * 1024 {
             return Err("Extension package is too large.".into());
@@ -4160,7 +4357,7 @@ fn move_tab(app: AppHandle, state: State<'_, Arc<SharedState>>, tab_id: String, 
 
 /// Tear a tab off into its own window, or hand it to the main window when dropped onto it.
 #[tauri::command]
-fn detach_tab(
+async fn detach_tab(
     app: AppHandle,
     window: tauri::WebviewWindow,
     state: State<'_, Arc<SharedState>>,
@@ -4209,6 +4406,16 @@ fn detach_tab(
         cmd.arg("--pos")
             .arg(format!("{},{}", (screen_x - 120.0).round(), (screen_y - 18.0).round()))
             .arg(&url);
+        let container = state
+            .tabs
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|t| t.id == tab_id)
+            .and_then(|t| t.container_id.clone());
+        if let Some(handoff) = prepare_satellite_cookie_handoff(&app, incognito || container.is_some()).await {
+            cmd.arg("--cookie-handoff").arg(handoff);
+        }
         cmd.spawn().map_err(|e| e.to_string())?;
     }
     if total <= 1 {
@@ -5017,7 +5224,13 @@ fn ntp_bg_path() -> PathBuf {
 /// Store a custom New Tab background (local image file, copied into MoonBrowser's data folder).
 #[tauri::command]
 fn set_ntp_background(app: AppHandle, state: State<'_, Arc<SharedState>>, path: String) -> Result<BrowserSnapshot, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["png", "jpg", "jpeg", "webp", "gif"]) {
+        return Err("Choose a PNG, JPG, WEBP or GIF image.".to_string());
+    }
     let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err("Choose a PNG, JPG, WEBP or GIF image.".to_string());
+    }
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let mime = match ext.as_str() {
         "png" => "image/png",
@@ -5075,6 +5288,9 @@ fn import_passwords_csv(
     state: State<'_, Arc<SharedState>>,
     path: String,
 ) -> Result<ImportResult, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["csv", "txt"]) {
+        return Err("Choose a CSV password file.".to_string());
+    }
     let mut rows = importer::parse_passwords_csv_file(&PathBuf::from(path))?;
     let total_found = rows.len();
     let mut vault = state.vault.lock().unwrap();
@@ -5188,7 +5404,12 @@ fn search_url_for(state: State<'_, Arc<SharedState>>, query: String) -> String {
 
 /// Open a web URL in a new MoonBrowser window (satellite) or in a Ghost Window.
 #[tauri::command]
-fn open_url_in_new_window(state: State<'_, Arc<SharedState>>, url: String, ghost: bool) -> Result<(), String> {
+async fn open_url_in_new_window(
+    app: AppHandle,
+    state: State<'_, Arc<SharedState>>,
+    url: String,
+    ghost: bool,
+) -> Result<(), String> {
     let url = url.trim().to_string();
     if !(url.starts_with("http://") || url.starts_with("https://")) || url.len() > 8192 {
         return Err("Only web links can be opened in a new window.".to_string());
@@ -5202,16 +5423,108 @@ fn open_url_in_new_window(state: State<'_, Arc<SharedState>>, url: String, ghost
         cmd.arg("--ghost");
     } else {
         cmd.arg("--satellite");
+        let skip_handoff = {
+            let active = state.active_tab_id.lock().unwrap().clone();
+            state.tabs.lock().unwrap().iter().any(|t| {
+                active.as_deref() == Some(t.id.as_str()) && (t.incognito || t.container_id.is_some())
+            })
+        };
+        if let Some(handoff) = prepare_satellite_cookie_handoff(&app, skip_handoff).await {
+            cmd.arg("--cookie-handoff").arg(handoff);
+        }
     }
     cmd.arg(&url);
     cmd.spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 
+fn cookie_handoff_arg() -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    let i = args.iter().position(|a| a == "--cookie-handoff")?;
+    args.get(i + 1).cloned()
+}
+
+async fn prepare_satellite_cookie_handoff(app: &AppHandle, incognito: bool) -> Option<String> {
+    if incognito {
+        return None;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = app;
+        return None;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let cookies = webview_mgr::dump_session_cookies(app.clone()).await;
+        if cookies.is_empty() {
+            return None;
+        }
+        let token = Uuid::new_v4().simple().to_string();
+        let path = state::satellite_handoff_dir().join(format!("{token}.json"));
+        let payload: Vec<serde_json::Value> = cookies
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "host": c.host,
+                    "name": c.name,
+                    "value": c.value,
+                    "path": c.path,
+                    "expires_utc": c.expires_utc,
+                    "is_secure": c.is_secure,
+                    "is_http_only": c.is_http_only,
+                })
+            })
+            .collect();
+        let raw = serde_json::to_vec(&payload).ok()?;
+        if raw.len() > 2 * 1024 * 1024 {
+            return None;
+        }
+        std::fs::write(&path, raw).ok()?;
+        Some(path.to_string_lossy().into_owned())
+    }
+}
+
+fn load_cookie_handoff() -> Vec<importer::ImportedCookie> {
+    let Some(raw_path) = cookie_handoff_arg() else {
+        return Vec::new();
+    };
+    let Some(path) = state::is_safe_satellite_handoff_path(&raw_path) else {
+        return Vec::new();
+    };
+    let Ok(meta) = std::fs::metadata(&path) else {
+        return Vec::new();
+    };
+    if meta.len() > 2 * 1024 * 1024 {
+        let _ = std::fs::remove_file(&path);
+        return Vec::new();
+    }
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let _ = std::fs::remove_file(&path);
+    let Ok(vals) = serde_json::from_str::<Vec<serde_json::Value>>(&raw) else {
+        return Vec::new();
+    };
+    vals.into_iter()
+        .take(4000)
+        .filter_map(|v| {
+            Some(importer::ImportedCookie {
+                host: v.get("host")?.as_str()?.to_string(),
+                name: v.get("name")?.as_str()?.to_string(),
+                value: v.get("value")?.as_str()?.to_string(),
+                path: v.get("path").and_then(|p| p.as_str()).unwrap_or("/").to_string(),
+                expires_utc: v.get("expires_utc").and_then(|n| n.as_i64()).unwrap_or(0),
+                is_secure: v.get("is_secure").and_then(|b| b.as_bool()).unwrap_or(false),
+                is_http_only: v.get("is_http_only").and_then(|b| b.as_bool()).unwrap_or(false),
+            })
+        })
+        .collect()
+}
+
 #[tauri::command]
 fn save_png_file(path: String, data_b64: String) -> Result<(), String> {
     use base64::Engine as _;
-    if !path.to_ascii_lowercase().ends_with(".png") || data_b64.len() > 8_000_000 {
+    if !audit_hardening::is_safe_user_save_path(&path, &["png"]) || data_b64.len() > 8_000_000 {
         return Err("Invalid PNG target.".to_string());
     }
     let bytes = base64::engine::general_purpose::STANDARD
@@ -6584,6 +6897,14 @@ pub fn run() {
     };
 
     let tor_for_exit = tor_daemon.clone();
+    let ghost_fail_closed_dir = if is_ghost_window && tor_daemon.is_none() {
+        ghost_profile_dir.clone()
+    } else {
+        None
+    };
+    if !is_ghost_window {
+        let _ = state::cleanup_stale_temp_files();
+    }
 
     install_mods::apply_from_data_dir(&shared);
     // Bounded Tokio runtime: cap worker & blocking threads so high-core CPUs don't spawn 24+ idle OS threads.
@@ -6642,6 +6963,18 @@ pub fn run() {
 
             if let Some(ref gdir) = ghost_profile_dir {
                 wb = wb.data_directory(gdir.clone());
+            } else if shared.is_satellite {
+                // Own engine folder: detached windows no longer share the main window's
+                // audio process, so a stream of only that window can include page sound.
+                // Ghost Windows stay on their Tor profile above and are unchanged.
+                #[cfg(target_os = "windows")]
+                {
+                    let token = format!("s{}", std::process::id());
+                    if let Some(dir) = state::satellite_engine_dir(&token) {
+                        let _ = std::fs::create_dir_all(&dir);
+                        wb = wb.data_directory(dir);
+                    }
+                }
             } else if let Ok(custom_dir) = std::env::var("MOON_USER_DATA_DIR") {
                 let p = PathBuf::from(custom_dir);
                 let _ = std::fs::create_dir_all(&p);
@@ -6649,8 +6982,15 @@ pub fn run() {
             }
             #[cfg(target_os = "windows")]
             if !shared.is_ghost_window {
-                let folder = std::env::var("MOON_USER_DATA_DIR").map(PathBuf::from).ok();
-                if let Some(folder) = folder.or_else(|| app.path().app_local_data_dir().ok()) {
+                let folder = if shared.is_satellite {
+                    state::satellite_engine_dir(&format!("s{}", std::process::id()))
+                } else {
+                    std::env::var("MOON_USER_DATA_DIR")
+                        .map(PathBuf::from)
+                        .ok()
+                        .or_else(|| app.path().app_local_data_dir().ok())
+                };
+                if let Some(folder) = folder {
                     audio_output::allow_device_choice(&folder);
                 }
             }
@@ -6710,6 +7050,13 @@ pub fn run() {
                 });
             }
             let _ = webview_mgr::init_host_from_main_window(&handle);
+            let satellite_private = std::env::args().any(|a| a == "--private");
+            if shared.is_satellite && !satellite_private {
+                let cookies = load_cookie_handoff();
+                if !cookies.is_empty() {
+                    webview_mgr::queue_session_cookies(cookies);
+                }
+            }
             if single_instance_enabled {
                 single_instance::start_listener(handle.clone(), shared.clone());
             }
@@ -6824,12 +7171,9 @@ pub fn run() {
                 loop {
                     tokio::time::sleep(std::time::Duration::from_secs(10)).await;
                     tick = tick.wrapping_add(1);
-                    #[cfg(target_os = "windows")]
-                    if tick % 3 == 0 && !st_sleep.has_any_active_transfer() {
-                        let _ = tauri::async_runtime::spawn_blocking(|| {
-                            let _ = sys_monitor::trim_process_tree_working_set();
-                        });
-                    }
+                    // Do not EmptyWorkingSet on a timer while the user is browsing. That lowers the
+                    // displayed working set, then forces page faults on the next interaction.
+                    // Trims still run after startup, tab suspend/close, and window minimize.
                     {
                         let awake_tabs = st_sleep.tabs.lock().unwrap().iter().filter(|t| !t.sleeping).count();
                         if awake_tabs > 1 {
@@ -6971,6 +7315,13 @@ pub fn run() {
                     if let Some(ref tor) = st.tor_daemon {
                         tor.shutdown();
                     }
+                    #[cfg(target_os = "windows")]
+                    if st.is_satellite {
+                        let token = format!("s{}", std::process::id());
+                        if let Some(dir) = state::satellite_engine_dir(&token) {
+                            let _ = std::fs::remove_dir_all(dir);
+                        }
+                    }
                 }
             }
             _ => {}
@@ -7008,7 +7359,12 @@ pub fn run() {
             duplicate_tab,
             switch_tab,
             close_tab,
+            close_other_tabs,
+            close_tabs_to_the_right,
+            retry_download,
             reopen_closed_tab,
+            reopen_closed_tab_at,
+            list_closed_tabs,
             toggle_pin_tab,
             toggle_mute_tab,
             assign_tab_group,
@@ -7041,6 +7397,7 @@ pub fn run() {
             set_site_zoom,
             toggle_site_force_dark,
             toggle_reader_mode,
+            retry_ghost_window,
             trigger_pip,
             find_in_page,
             print_page,
@@ -7179,6 +7536,9 @@ pub fn run() {
 
     if let Some(tor) = tor_for_exit {
         tor.shutdown();
+    }
+    if let Some(dir) = ghost_fail_closed_dir {
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
 
@@ -7681,6 +8041,53 @@ mod win_lifecycle {
                 .await;
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod wave9_tab_and_import_tests {
+    use super::{sanitize_imported_bookmark, tab_ids_to_close};
+    use crate::state::TabMeta;
+
+    #[test]
+    fn imported_bookmarks_reject_unsafe_urls_and_cap_titles() {
+        assert!(sanitize_imported_bookmark("x", "javascript:alert(1)").is_none());
+        assert!(sanitize_imported_bookmark("x", "https://ok.example/\n").is_none());
+        let (title, url) = sanitize_imported_bookmark(&"t".repeat(600), " https://ok.example/ ").unwrap();
+        assert_eq!(title.chars().count(), 500);
+        assert_eq!(url, "https://ok.example/");
+        let (title, _) = sanitize_imported_bookmark("  ", "https://ok.example/").unwrap();
+        assert_eq!(title, "https://ok.example/");
+    }
+
+    #[test]
+    fn close_others_and_close_to_the_right_keep_pinned_and_hub_tabs() {
+        let mut hub = TabMeta::new("moon://gaming".into(), false, false);
+        hub.id = "hub".into();
+        let mut pin = TabMeta::new("https://pin.example/".into(), false, false);
+        pin.id = "pin".into();
+        pin.pinned = true;
+        let mut a = TabMeta::new("https://a.example/".into(), false, false);
+        a.id = "a".into();
+        let mut b = TabMeta::new("https://b.example/".into(), false, false);
+        b.id = "b".into();
+        let mut c = TabMeta::new("https://c.example/".into(), false, false);
+        c.id = "c".into();
+        let tabs = vec![hub, pin, a, b, c];
+        assert_eq!(tab_ids_to_close(&tabs, "b", true), vec!["a".to_string(), "c".to_string()]);
+        assert_eq!(tab_ids_to_close(&tabs, "a", false), vec!["b".to_string(), "c".to_string()]);
+        assert!(tab_ids_to_close(&tabs, "missing", true).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod download_idle_tests {
+    use super::download_poll_wait_ms;
+
+    #[test]
+    fn download_poller_parks_while_idle_and_polls_while_active() {
+        assert_eq!(download_poll_wait_ms(false), None);
+        assert_eq!(download_poll_wait_ms(true), Some(500));
     }
 }
 

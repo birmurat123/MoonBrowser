@@ -1,6 +1,7 @@
 package com.moonbrowser.android.ui
 import androidx.compose.ui.res.stringResource
 import com.moonbrowser.android.R
+import com.moonbrowser.android.web.OmniboxSuggest
 
 import android.app.Activity
 import android.content.ClipData
@@ -23,6 +24,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -138,6 +141,21 @@ fun BrowserScreen(
     var omniboxFocused by remember { mutableStateOf(false) }
     var findBarOpen by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
+
+    BackHandler(enabled = fullscreenView == null) {
+        when {
+            state.httpsWarning != null -> vm.dismissHttpsWarning()
+            state.safeGuardWarning != null -> vm.dismissSafeGuardWarning()
+            findBarOpen -> {
+                findBarOpen = false
+                findQuery = ""
+                vm.clearFind()
+            }
+            activeSheet != ActiveSheet.NONE -> activeSheet = ActiveSheet.NONE
+            state.activeTab?.canGoBack == true -> vm.goBack()
+            else -> (context as? Activity)?.moveTaskToBack(true)
+        }
+    }
     var defaultBannerHiddenSession by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.pendingSyncCode) {
@@ -150,6 +168,17 @@ fun BrowserScreen(
     val shouldSecureScreen = (activeTab?.isGhost == true) || (activeSheet == ActiveSheet.VAULT)
     LaunchedEffect(shouldSecureScreen) {
         onSecureScreenChanged(shouldSecureScreen)
+    }
+
+    val omniboxHits = remember(omniboxText, omniboxFocused, state.tabs, state.bookmarks, state.history, activeTab?.url, activeTab?.isGhost, activeTab?.incognito) {
+        if (!omniboxFocused || omniboxText.isBlank() || omniboxText == activeTab?.url) emptyList()
+        else OmniboxSuggest.rank(
+            query = omniboxText,
+            tabs = state.tabs.map { Triple(it.id, it.title, it.url) },
+            bookmarks = state.bookmarks.map { it.title to it.url },
+            history = state.history.map { it.title to it.url },
+            includeHistory = activeTab?.isGhost != true && activeTab?.incognito != true
+        )
     }
 
     fun playUiClickIfEnabled() {
@@ -332,6 +361,37 @@ fun BrowserScreen(
                 }
     }
 
+    val omniboxSuggestList: @Composable () -> Unit = {
+        if (omniboxHits.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(cs.surface)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                omniboxHits.forEach { hit ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                playUiClickIfEnabled()
+                                omniboxFocused = false
+                                focusManager.clearFocus()
+                                keyboard?.hide()
+                                if (hit.kind == "tab" && hit.tabId != null) vm.switchTab(hit.tabId)
+                                else vm.navigate(hit.url)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(hit.title, color = cs.onSurface, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${hit.kind} · ${hit.url}", color = MoonMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+
     Scaffold(
         containerColor = cs.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -342,7 +402,10 @@ fun BrowserScreen(
                     .background(cs.surface)
                     .statusBarsPadding()
             ) {
-                if (!bottomToolbarOn) addressRow()
+                if (!bottomToolbarOn) {
+                    addressRow()
+                    omniboxSuggestList()
+                }
 
                 // Find in Page Bar
                 if (!state.showOnboarding && !state.isDefaultBrowser && !state.settings.defaultBrowserPromptDismissed && !defaultBannerHiddenSession && activeTab?.isGhost != true) {
@@ -402,7 +465,7 @@ fun BrowserScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                "👻 Ghost · Tor/Orbot Active · America/New_York (en-US)",
+                                stringResource(R.string.ghost_active_status),
                                 color = Color(0xFFE0C8FF),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -419,12 +482,12 @@ fun BrowserScreen(
                         if (ghostStatusExpanded) {
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "Proxy: " + state.ghostProxyStatus,
+                                stringResource(R.string.ghost_proxy_line, state.ghostProxyStatus),
                                 color = Color(0xFFD4C2F0),
                                 fontSize = 11.sp
                             )
                             Text(
-                                "Timezone & Locale: America/New_York (en-US) · Userscripts & Hubs: Blocked",
+                                stringResource(R.string.ghost_privacy_line),
                                 color = Color(0xFFD4C2F0),
                                 fontSize = 11.sp
                             )
@@ -437,13 +500,13 @@ fun BrowserScreen(
                                     },
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Check for Leaks", fontSize = 11.sp)
+                                    Text(stringResource(R.string.ghost_check_leaks), fontSize = 11.sp)
                                 }
                                 TextButton(
                                     onClick = { ghostStatusExpanded = false },
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                                 ) {
-                                    Text("Hide", fontSize = 11.sp, color = Color(0xFFC5A3FF))
+                                    Text(stringResource(R.string.ghost_hide), fontSize = 11.sp, color = Color(0xFFC5A3FF))
                                 }
                             }
                         }
@@ -486,12 +549,14 @@ fun BrowserScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        LaunchedEffect(findQuery, findBarOpen) {
+                            if (!findBarOpen) return@LaunchedEffect
+                            kotlinx.coroutines.delay(140)
+                            vm.findInPage(findQuery)
+                        }
                         OutlinedTextField(
                             value = findQuery,
-                            onValueChange = {
-                                findQuery = it
-                                vm.findInPage(it)
-                            },
+                            onValueChange = { findQuery = it },
                             placeholder = { Text("Find in page...", fontSize = 13.sp) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -562,6 +627,7 @@ fun BrowserScreen(
                         .navigationBarsPadding()
                 ) {
                     HorizontalDivider(color = cs.outline, thickness = 1.dp)
+                    omniboxSuggestList()
                     Spacer(Modifier.height(6.dp))
                     addressRow()
                     Spacer(Modifier.height(4.dp))
@@ -688,7 +754,7 @@ fun BrowserScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("👻 GHOST TAB (FAIL-CLOSED)", color = Color(0xFFD9B8FF), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text(stringResource(R.string.ghost_fail_closed), color = Color(0xFFD9B8FF), fontWeight = FontWeight.Bold, fontSize = 16.sp)
                     Spacer(Modifier.height(10.dp))
                     Text(
                         state.ghostProxyStatus,
@@ -699,10 +765,10 @@ fun BrowserScreen(
                     Spacer(Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Button(onClick = { vm.checkGhostProxyNow(tryDefaultOrbot = true) }) {
-                            Text("Retry Orbot (127.0.0.1:9050)")
+                            Text(stringResource(R.string.ghost_retry))
                         }
                         FilledTonalButton(onClick = { activeSheet = ActiveSheet.SETTINGS }) {
-                            Text("Proxy Settings")
+                            Text(stringResource(R.string.ghost_proxy_settings))
                         }
                     }
                 }
@@ -904,6 +970,8 @@ fun BrowserScreen(
                     onNewIncognito = { vm.createTab(incognito = true); activeSheet = ActiveSheet.NONE },
                     onNewGhost = { vm.createTab(incognito = true, isGhost = true); activeSheet = ActiveSheet.NONE },
                     onReopenClosed = { vm.reopenClosedTab(); activeSheet = ActiveSheet.NONE },
+                    onReopenClosedAt = { idx -> vm.reopenClosedTabAt(idx); activeSheet = ActiveSheet.NONE },
+                    onDuplicate = { vm.duplicateTab(it); activeSheet = ActiveSheet.NONE },
                     onSleepInactive = { vm.sleepInactiveTabsNow() },
                     organizer = TabOrganizerActions(
                         onSwitch = { vm.switchTab(it); activeSheet = ActiveSheet.NONE },
@@ -913,12 +981,15 @@ fun BrowserScreen(
                         onMove = { id, d -> vm.moveTab(id, d) },
                         onAssignGroup = { id, g -> vm.assignTabGroup(id, g) },
                         onRenameGroup = { old, new -> vm.renameTabGroup(old, new) },
-                        onUngroup = { vm.ungroupTabs(it) }
+                        onUngroup = { vm.ungroupTabs(it) },
+                        onCloseOthers = { vm.closeOtherTabs(it) },
+                        onCloseRight = { vm.closeTabsToTheRight(it) }
                     )
                 )
                 ActiveSheet.BOOKMARKS -> BookmarksSheet(
                     state = state,
                     onOpen = { vm.navigate(it); activeSheet = ActiveSheet.NONE },
+                    onOpenNewTab = { vm.createTab(url = it); activeSheet = ActiveSheet.NONE },
                     onDelete = { vm.deleteBookmark(it) },
                     onOpenHistory = { activeSheet = ActiveSheet.HISTORY },
                     onOpenDownloads = { activeSheet = ActiveSheet.DOWNLOADS }
@@ -926,11 +997,13 @@ fun BrowserScreen(
                 ActiveSheet.HISTORY -> HistorySheet(
                     state = state,
                     onOpen = { vm.navigate(it); activeSheet = ActiveSheet.NONE },
+                    onOpenNewTab = { vm.createTab(url = it); activeSheet = ActiveSheet.NONE },
                     onClear = { vm.clearHistory() }
                 )
                 ActiveSheet.DOWNLOADS -> DownloadsSheet(
                     state = state,
                     onCancel = { vm.cancelDownload(it) },
+                    onRetry = { vm.retryDownload(it) },
                     onOpen = { vm.openDownload(it.id) },
                     onShowFolder = { vm.showDownloadsFolder() },
                     onCopyUrl = { vm.copyDownloadUrl(it) },
@@ -1607,14 +1680,23 @@ private fun CommandPaletteSheet(
         )
         if (query.isNotBlank()) {
             val q = query.trim()
-            state.tabs.filter { it.title.contains(q, true) || it.url.contains(q, true) }.take(4).forEach { t ->
-                ListItemRow("Tab: ${t.title}", t.url) { onSwitchTab(t.id) }
-            }
-            state.bookmarks.filter { it.title.contains(q, true) || it.url.contains(q, true) }.take(4).forEach { b ->
-                ListItemRow("Bookmark: ${b.title}", b.url) { onOpenUrl(b.url) }
-            }
-            state.history.filter { it.title.contains(q, true) || it.url.contains(q, true) }.take(4).forEach { h ->
-                ListItemRow("History: ${h.title}", h.url) { onOpenUrl(h.url) }
+            val activeGhost = state.tabs.firstOrNull { it.id == state.activeTabId }?.let { it.isGhost || it.incognito } == true
+            OmniboxSuggest.rank(
+                query = q,
+                tabs = state.tabs.map { Triple(it.id, it.title, it.url) },
+                bookmarks = state.bookmarks.map { it.title to it.url },
+                history = state.history.map { it.title to it.url },
+                includeHistory = !activeGhost,
+                limit = 8
+            ).forEach { hit ->
+                val label = when (hit.kind) {
+                    "tab" -> "Tab: ${hit.title}"
+                    "bookmark" -> "Bookmark: ${hit.title}"
+                    else -> "History: ${hit.title}"
+                }
+                ListItemRow(label, hit.url) {
+                    if (hit.kind == "tab" && hit.tabId != null) onSwitchTab(hit.tabId) else onOpenUrl(hit.url)
+                }
             }
             Button(onClick = { onOpenUrl(q) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Go / Search \"$q\"")
@@ -1728,6 +1810,8 @@ private fun TabsSheet(
     onNewIncognito: () -> Unit,
     onNewGhost: () -> Unit,
     onReopenClosed: () -> Unit,
+    onReopenClosedAt: (Int) -> Unit = {},
+    onDuplicate: (String) -> Unit = {},
     onSleepInactive: () -> Unit,
     organizer: TabOrganizerActions? = null
 ) {
@@ -1742,8 +1826,8 @@ private fun TabsSheet(
         // Header: title on its own line, action buttons share a full-width row below so
         // "+ Tab" is never pushed off the right edge on narrow screens or with larger fonts.
         Column {
-            Text("Tabs (${state.tabs.size})", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("JVM Heap: ${memSummary.first} MB · Live WebViews: ${memSummary.second}", color = MoonMuted, fontSize = 11.sp)
+            Text(stringResource(R.string.tabs_title, state.tabs.size), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(stringResource(R.string.tabs_memory, memSummary.first, memSummary.second), color = MoonMuted, fontSize = 11.sp)
         }
         Spacer(Modifier.height(8.dp))
         Row(
@@ -1752,25 +1836,46 @@ private fun TabsSheet(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val tabActionPadding = PaddingValues(horizontal = 4.dp)
-            FilledTonalButton(onClick = onSleepInactive, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("Sleep", fontSize = 11.sp, maxLines = 1) }
+            FilledTonalButton(onClick = onSleepInactive, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text(stringResource(R.string.tabs_sleep), fontSize = 11.sp, maxLines = 1) }
             FilledTonalButton(onClick = onNewGhost, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("👻 Ghost", fontSize = 11.sp, maxLines = 1) }
-            FilledTonalButton(onClick = onNewIncognito, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("Private", fontSize = 11.sp, maxLines = 1) }
-            Button(onClick = onNewTab, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text("+ Tab", fontSize = 11.sp, maxLines = 1) }
+            FilledTonalButton(onClick = onNewIncognito, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text(stringResource(R.string.tabs_private), fontSize = 11.sp, maxLines = 1) }
+            Button(onClick = onNewTab, modifier = Modifier.weight(1f), contentPadding = tabActionPadding) { Text(stringResource(R.string.tabs_new), fontSize = 11.sp, maxLines = 1) }
         }
         Spacer(Modifier.height(8.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                placeholder = { Text("Search tabs...") },
+                placeholder = { Text(stringResource(R.string.tabs_search)) },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
             if (state.closedTabsCount > 0) {
-                FilledTonalButton(onClick = onReopenClosed) { Text("Reopen") }
+                FilledTonalButton(onClick = onReopenClosed) { Text(stringResource(R.string.tab_reopen_closed)) }
+            }
+        }
+        if (state.closedTabs.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(stringResource(R.string.tab_recently_closed), color = MoonMuted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            state.closedTabs.take(6).forEachIndexed { idx, closed ->
+                Text(
+                    text = closed.title.ifBlank { closed.url },
+                    color = cs.onSurface,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onReopenClosedAt(idx) }
+                        .padding(vertical = 6.dp)
+                )
             }
         }
         Spacer(Modifier.height(10.dp))
+        if (filtered.isEmpty() && search.isNotBlank()) {
+            Text(stringResource(R.string.tabs_no_match), color = MoonMuted, fontSize = 13.sp)
+            Spacer(Modifier.height(8.dp))
+        }
         if (state.settings.tabGroupsEnabled && organizer != null) {
             OrganizedTabList(
                 state = state,
@@ -1808,11 +1913,13 @@ private fun TabsSheet(
                             Box(modifier = Modifier.size(10.dp).clip(CircleShape).background(Color(grp.colorHex)))
                             Spacer(Modifier.width(6.dp))
                         }
+                        val privateLabel = stringResource(R.string.tabs_private)
+                        val sleepingLabel = stringResource(R.string.tabs_sleeping)
                         val prefix = buildString {
                             if (tab.pinned) append("📌 ")
                             if (tab.isGhost) append("[GHOST] ")
-                            else if (tab.incognito) append("[Private] ")
-                            else if (tab.sleeping) append("[Sleeping] ")
+                            else if (tab.incognito) append("[$privateLabel] ")
+                            else if (tab.sleeping) append("[$sleepingLabel] ")
                             if (tab.muted) append("🔇 ")
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -1825,19 +1932,22 @@ private fun TabsSheet(
                             )
                             Text(tab.url, color = MoonMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
+                        IconButton(onClick = { onDuplicate(tab.id) }) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = stringResource(R.string.tab_duplicate), tint = MoonMuted, modifier = Modifier.size(18.dp))
+                        }
                         IconButton(onClick = { onPin(tab.id) }) {
-                            Icon(Icons.Default.PushPin, contentDescription = "Pin", tint = if (tab.pinned) cs.primary else MoonMuted, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.PushPin, contentDescription = stringResource(if (tab.pinned) R.string.tab_unpin else R.string.tab_pin), tint = if (tab.pinned) cs.primary else MoonMuted, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { onMute(tab.id) }) {
-                            Icon(if (tab.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, contentDescription = "Mute", tint = if (tab.muted) MoonWarn else MoonMuted, modifier = Modifier.size(18.dp))
+                            Icon(if (tab.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, contentDescription = stringResource(if (tab.muted) R.string.tab_unmute else R.string.tab_mute), tint = if (tab.muted) MoonWarn else MoonMuted, modifier = Modifier.size(18.dp))
                         }
                         IconButton(onClick = { onClose(tab.id) }) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = MoonMuted)
+                            Icon(Icons.Default.Close, contentDescription = stringResource(R.string.tab_close), tint = MoonMuted)
                         }
                     }
                     // Tab Cluster color pills
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Cluster:", color = MoonMuted, fontSize = 10.sp)
+                        Text(stringResource(R.string.tabs_cluster), color = MoonMuted, fontSize = 10.sp)
                         BrowserViewModel.TAB_GROUPS.forEach { g ->
                             Box(
                                 modifier = Modifier
@@ -1856,38 +1966,55 @@ private fun TabsSheet(
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun BookmarksSheet(
     state: BrowserUiState,
     onOpen: (String) -> Unit,
+    onOpenNewTab: (String) -> Unit,
     onDelete: (String) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    var query by remember { mutableStateOf("") }
+    val filtered = state.bookmarks.filter { TabOrganizer.libraryMatches(it.title, it.url, null, query) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Bookmarks", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(stringResource(R.string.bookmarks_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Row {
-                TextButton(onClick = onOpenHistory) { Text("History") }
-                TextButton(onClick = onOpenDownloads) { Text("Downloads (${state.downloads.size})") }
+                TextButton(onClick = onOpenHistory) { Text(stringResource(R.string.history_title)) }
+                TextButton(onClick = onOpenDownloads) { Text(stringResource(R.string.downloads_count, state.downloads.size)) }
             }
         }
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(stringResource(R.string.bookmarks_search)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
         Spacer(Modifier.height(8.dp))
         if (state.bookmarks.isEmpty()) {
-            Text("No bookmarks saved yet.", color = MoonMuted)
+            Text(stringResource(R.string.bookmarks_empty), color = MoonMuted)
+        } else if (filtered.isEmpty()) {
+            Text(stringResource(R.string.bookmarks_no_match), color = MoonMuted)
         } else {
             LazyColumn(modifier = Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(state.bookmarks, key = { it.id }) { bm ->
+                items(filtered, key = { it.id }) { bm ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(cs.surfaceVariant)
-                            .clickable { onOpen(bm.url) }
+                            .combinedClickable(
+                                onClick = { onOpen(bm.url) },
+                                onLongClick = { onOpenNewTab(bm.url) },
+                                onLongClickLabel = stringResource(R.string.open_in_new_tab)
+                            )
                             .padding(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1896,7 +2023,7 @@ private fun BookmarksSheet(
                             Text(bm.url, color = MoonMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         IconButton(onClick = { onDelete(bm.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MoonDanger)
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.bookmark_delete), tint = MoonDanger)
                         }
                     }
                 }
@@ -1906,26 +2033,53 @@ private fun BookmarksSheet(
 }
 
 @Composable
-private fun HistorySheet(state: BrowserUiState, onOpen: (String) -> Unit, onClear: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun HistorySheet(
+    state: BrowserUiState,
+    onOpen: (String) -> Unit,
+    onOpenNewTab: (String) -> Unit,
+    onClear: () -> Unit
+) {
     val cs = MaterialTheme.colorScheme
     var query by remember { mutableStateOf("") }
-    val filtered = state.history.filter {
-        query.isBlank() || it.title.contains(query, true) || it.url.contains(query, true)
-    }
+    var clearArmed by remember { mutableStateOf(false) }
+    val filtered = state.history.filter { TabOrganizer.libraryMatches(it.title, it.url, null, query) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("History", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            TextButton(onClick = onClear) { Text("Clear All", color = MoonDanger) }
+            Text(stringResource(R.string.history_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            TextButton(onClick = {
+                if (!clearArmed) clearArmed = true
+                else {
+                    clearArmed = false
+                    onClear()
+                }
+            }) {
+                Text(
+                    stringResource(if (clearArmed) R.string.history_clear_confirm else R.string.history_clear),
+                    color = MoonDanger
+                )
+            }
         }
-        OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text("Search history...") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = query, onValueChange = { query = it }, placeholder = { Text(stringResource(R.string.history_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
-        if (filtered.isEmpty()) {
-            Text("No history entries.", color = MoonMuted)
+        if (state.history.isEmpty()) {
+            Text(stringResource(R.string.history_empty), color = MoonMuted)
+        } else if (filtered.isEmpty()) {
+            Text(stringResource(R.string.history_no_match), color = MoonMuted)
         } else {
             LazyColumn(modifier = Modifier.heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filtered.take(100), key = { it.id }) { item ->
                     Column(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(cs.surfaceVariant).clickable { onOpen(item.url) }.padding(10.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(cs.surfaceVariant)
+                            .combinedClickable(
+                                onClick = { onOpen(item.url) },
+                                onLongClick = { onOpenNewTab(item.url) },
+                                onLongClickLabel = stringResource(R.string.open_in_new_tab)
+                            )
+                            .padding(10.dp)
                     ) {
                         Text(item.title, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(item.url, color = MoonMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1940,6 +2094,7 @@ private fun HistorySheet(state: BrowserUiState, onOpen: (String) -> Unit, onClea
 private fun DownloadsSheet(
     state: BrowserUiState,
     onCancel: (com.moonbrowser.android.model.DownloadEntry) -> Unit,
+    onRetry: (com.moonbrowser.android.model.DownloadEntry) -> Unit,
     onOpen: (com.moonbrowser.android.model.DownloadEntry) -> Unit,
     onShowFolder: () -> Unit,
     onCopyUrl: (com.moonbrowser.android.model.DownloadEntry) -> Unit,
@@ -1950,17 +2105,17 @@ private fun DownloadsSheet(
     val fmt = { n: Long -> if (n < 0) "?" else if (n < 1048576) "%.0f KB".format(n / 1024.0) else "%.1f MB".format(n / 1048576.0) }
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Downloads", fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = onShowFolder) { Text("Folder") }
-            if (state.downloads.any { it.status != "downloading" }) TextButton(onClick = onClearCompleted) { Text("Clear completed") }
+            Text(stringResource(R.string.downloads_title), fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+            TextButton(onClick = onShowFolder) { Text(stringResource(R.string.downloads_folder)) }
+            if (state.downloads.any { it.status != "downloading" }) TextButton(onClick = onClearCompleted) { Text(stringResource(R.string.downloads_clear_completed)) }
         }
         if (state.downloads.isNotEmpty()) {
             val total = state.downloads.sumOf { maxOf(0L, if (it.totalBytes > 0) it.totalBytes else it.receivedBytes) }
-            Text("${state.downloads.size} item(s) · ${fmt(total)}", color = MoonMuted, fontSize = 12.sp)
+            Text(stringResource(R.string.downloads_items, state.downloads.size, fmt(total)), color = MoonMuted, fontSize = 12.sp)
         }
         Spacer(Modifier.height(8.dp))
         if (state.downloads.isEmpty()) {
-            Text("No downloads yet. Saved files go to Android Downloads.", color = MoonMuted)
+            Text(stringResource(R.string.downloads_empty), color = MoonMuted)
         } else {
             LazyColumn(modifier = Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(state.downloads, key = { it.id }) { d ->
@@ -1977,14 +2132,14 @@ private fun DownloadsSheet(
                             modifier = Modifier.width(40.dp)
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(d.filename, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(d.filename, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val pct = if (d.totalBytes > 0) (d.receivedBytes * 100 / d.totalBytes).toInt() else 0
                             val label = when (d.status) {
-                                "downloading" -> "$pct% · ${fmt(d.receivedBytes)} of ${fmt(d.totalBytes)}"
-                                "completed" -> "Completed · ${fmt(d.totalBytes)}"
-                                "missing" -> "File missing or moved"
-                                "failed" -> "Failed"
-                                "cancelled" -> "Cancelled"
+                                "downloading" -> stringResource(R.string.downloads_progress, pct, fmt(d.receivedBytes), fmt(d.totalBytes))
+                                "completed" -> stringResource(R.string.downloads_completed, fmt(d.totalBytes))
+                                "missing" -> stringResource(R.string.downloads_missing)
+                                "failed" -> stringResource(R.string.downloads_failed)
+                                "cancelled" -> stringResource(R.string.downloads_cancelled)
                                 else -> d.status
                             }
                             Text(label, color = if (d.status == "failed" || d.status == "missing") MoonWarn else MoonMuted, fontSize = 11.sp)
@@ -1993,8 +2148,11 @@ private fun DownloadsSheet(
                                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                             }
                         }
-                        if (done) TextButton(onClick = { onOpen(d) }) { Text("Open") }
-                        if (active) TextButton(onClick = { onCancel(d) }) { Text("Cancel", color = MoonDanger) }
+                        if (done) TextButton(onClick = { onOpen(d) }) { Text(stringResource(R.string.downloads_open)) }
+                        if (d.status == "failed" || d.status == "cancelled" || d.status == "missing") {
+                            TextButton(onClick = { onRetry(d) }) { Text(stringResource(R.string.download_retry)) }
+                        }
+                        if (active) TextButton(onClick = { onCancel(d) }) { Text(stringResource(R.string.downloads_cancel), color = MoonDanger) }
                         IconButton(onClick = { onCopyUrl(d) }) { Text("🔗") }
                         if (!active) IconButton(onClick = { onRemove(d) }) { Text("✕", color = MoonMuted) }
                     }
@@ -2060,6 +2218,7 @@ private fun VaultSheet(
             }
         }
         cm.setPrimaryClip(clip)
+        android.widget.Toast.makeText(context, context.getString(R.string.vault_copied, label), android.widget.Toast.LENGTH_SHORT).show()
         if (sensitive) {
             Handler(Looper.getMainLooper()).postDelayed({
                 try {
@@ -2088,7 +2247,7 @@ private fun VaultSheet(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Password Vault", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text(stringResource(R.string.vault_title), fontWeight = FontWeight.Bold, fontSize = 18.sp)
             if (state.vaultUnlocked && breachedCount > 0) {
                 Box(
                     modifier = Modifier
@@ -2300,9 +2459,14 @@ private fun VaultSheet(
             }
         }
 
-        OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text("Search ${state.vaultEntries.size} logins...") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = search, onValueChange = { search = it }, placeholder = { Text(stringResource(R.string.vault_search, state.vaultEntries.size)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         val filtered = state.vaultEntries.filter {
-            search.isBlank() || it.domain.contains(search, true) || it.username.contains(search, true)
+            search.isBlank() || it.domain.contains(search, true) || it.username.contains(search, true) || it.origin.contains(search, true) || it.notes.contains(search, true)
+        }
+        if (state.vaultEntries.isEmpty()) {
+            Text(stringResource(R.string.vault_empty), color = MoonMuted, fontSize = 13.sp)
+        } else if (filtered.isEmpty()) {
+            Text(stringResource(R.string.vault_no_match), color = MoonMuted, fontSize = 13.sp)
         }
         LazyColumn(modifier = Modifier.heightIn(max = 280.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(filtered, key = { it.id }) { entry ->
@@ -2358,7 +2522,10 @@ private fun VaultSheet(
                         FilledTonalButton(onClick = { copyText("Password", entry.password) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("Pass", fontSize = 11.sp) }
                         FilledTonalButton(onClick = { onCheckBreach(entry) }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("HIBP", fontSize = 11.sp) }
                         TextButton(onClick = { editing = entry }) { Text("Edit", fontSize = 11.sp) }
-                        TextButton(onClick = { onDelete(entry.id) }) { Text("Del", color = MoonDanger, fontSize = 11.sp) }
+                        var confirmDelete by remember(entry.id) { mutableStateOf(false) }
+                        TextButton(onClick = {
+                            if (!confirmDelete) confirmDelete = true else onDelete(entry.id)
+                        }) { Text(stringResource(if (confirmDelete) R.string.vault_delete_confirm else R.string.vault_delete), color = MoonDanger, fontSize = 11.sp) }
                     }
                 }
             }
@@ -2596,12 +2763,12 @@ private fun SettingsSheet(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search settings (theme, privacy, proxy, sleep…)", fontSize = 13.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search settings", modifier = Modifier.size(18.dp)) },
+            placeholder = { Text(stringResource(R.string.settings_search), fontSize = 13.sp) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = stringResource(R.string.settings_search), modifier = Modifier.size(18.dp)) },
             trailingIcon = if (searchQuery.isNotEmpty()) {
                 {
                     IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear search", modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.settings_clear_search), modifier = Modifier.size(18.dp))
                     }
                 }
             } else null,
@@ -2611,7 +2778,7 @@ private fun SettingsSheet(
 
         if (!anyMatches) {
             Text(
-                "No settings match \"$searchQuery\".",
+                stringResource(R.string.settings_no_match, searchQuery),
                 color = MoonMuted,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(vertical = 12.dp)

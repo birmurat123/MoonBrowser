@@ -333,4 +333,26 @@ class WaveTwoFeaturesTest {
         assertNull(PageTranslator.parseTranslationResponse("not json"))
         assertTrue(PageTranslator.COLLECT_OR_RESTORE_JS.contains("PRE"))
     }
+
+    @Test
+    fun closedTabNewestFirstIndexMapsToStack() {
+        assertEquals(2, TabOrganizer.closedStackIndex(3, 0))
+        assertEquals(0, TabOrganizer.closedStackIndex(3, 2))
+        assertNull(TabOrganizer.closedStackIndex(3, 3))
+        assertNull(TabOrganizer.closedStackIndex(0, 0))
+        val copy = TabState(url = "https://example.com/", title = "Example", incognito = true)
+        assertEquals("https://example.com/", copy.url)
+        assertTrue(copy.incognito)
+    }
+
+    @Test
+    fun systemBackDismissesSecurityWarningsBeforeLeavingThePage() {
+        val src = File("src/main/java/com/moonbrowser/android/ui/BrowserScreen.kt").readText()
+        val back = src.substringAfter("BackHandler(enabled = fullscreenView == null)")
+            .substringBefore("var defaultBannerHiddenSession")
+        assertTrue(back.contains("state.httpsWarning != null"))
+        assertTrue(back.contains("vm.dismissHttpsWarning()"))
+        assertTrue(back.contains("state.safeGuardWarning != null"))
+        assertTrue(back.indexOf("dismissHttpsWarning") < back.indexOf("findBarOpen"))
+    }
 }

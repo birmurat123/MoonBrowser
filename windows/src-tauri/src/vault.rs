@@ -838,10 +838,7 @@ fn write_envelope(path: &Path, env: &VaultFileEnvelope) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         let _ = fs::create_dir_all(parent);
     }
-    let tmp = path.with_extension("moonvault.tmp");
-    fs::write(&tmp, json).map_err(|e| format!("Failed to write vault file: {}", e))?;
-    fs::rename(&tmp, path).map_err(|e| format!("Failed to finalize vault file: {}", e))?;
-    Ok(())
+    crate::state::write_atomic(path, json.as_bytes()).map_err(|e| format!("Failed to write vault file: {}", e))
 }
 
 // --- Windows Hello + DPAPI implementation ---

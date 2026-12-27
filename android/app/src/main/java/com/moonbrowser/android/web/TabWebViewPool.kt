@@ -162,7 +162,7 @@ class TabWebViewPool(
         }
 
         private val RESERVED_DOWNLOAD_NAMES = setOf(
-            "CON", "PRN", "AUX", "NUL",
+            "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$",
             "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
         )
@@ -182,7 +182,7 @@ class TabWebViewPool(
                 l.startsWith("android-app:") ||
                 l.startsWith("data:text/html") ||
                 l.startsWith("data:application/xhtml") ||
-                l.startsWith("data:image/svg+xml")
+                l.startsWith("data:image/svg")
         }
 
         fun sanitizeDownloadFilename(raw: String): String {
@@ -601,6 +601,9 @@ class TabWebViewPool(
                 if (isBlockedScheme(targetUrl)) {
                     return true
                 }
+                if (!LinkGuard.allowsWebViewNavigation(targetUrl, request?.hasGesture() == true)) {
+                    return true
+                }
                 val openerUrl = popupOpenerUrls.remove(tabId)
                 if (openerUrl != null && PopupGuard.shouldBlockPopup(targetUrl, openerUrl, adBlock)) {
                     mainHandler.post { callbacks.onPopupCloseRequested(tabId) }
@@ -830,7 +833,11 @@ class TabWebViewPool(
                     return@setDownloadListener
                 }
                 val rawName = URLUtil.guessFileName(dlUrl, contentDisposition, mimetype)
-                val filename = sanitizeDownloadFilename(rawName)
+                val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val filename = com.moonbrowser.android.storage.AtomicFiles.uniqueName(
+                    downloadsDir,
+                    sanitizeDownloadFilename(rawName)
+                )
                 val dm = appContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
                 val req = DownloadManager.Request(Uri.parse(dlUrl)).apply {
                     setMimeType(mimetype)
@@ -964,6 +971,28 @@ class TabWebViewPool(
         }
     }
     fun setZoom(tabId: String, zoomPercent: Int) { activeViews[tabId]?.settings?.textZoom = zoomPercent.coerceIn(50, 200) }
+    /** Pause timers and drawing on every live tab except the one on screen. */
+    fun pauseBackgroundTabs(activeTabId: String) {
+        for ((id, wv) in activeViews) {
+            if (id == activeTabId) {
+                wv.onResume()
+                try { wv.resumeTimers() } catch (_: Throwable) {}
+            } else {
+                wv.onPause()
+            }
+        }
+    }
+
+    fun pauseAllTimers() {
+        for (wv in activeViews.values) {
+            wv.onPause()
+        }
+        try {
+            activeViews.values.firstOrNull()?.pauseTimers()
+        } catch (_: Throwable) {
+        }
+    }
+
     /** Keeps a tab's WebView rendering and timers running (used only for opt-in background playback). */
     fun keepTabRunning(tabId: String) {
         activeViews[tabId]?.let {

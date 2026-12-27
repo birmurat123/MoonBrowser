@@ -80,6 +80,8 @@ const MENU_LABELS: &[(&str, [&str; 10])] = &[
     ("Sleep Tab", ["Suspender pestaña", "タブをスリープ", "休眠标签页", "टैब स्लीप करें", "Tab schlafen legen", "Mettre l'onglet en veille", "Suspender guia", "Усыпить вкладку", "탭 절전", "Sospendi scheda"]),
     ("Disable in Settings", ["Desactivar en Ajustes", "設定でオフにする", "在设置中关闭", "सेटिंग्स में बंद करें", "In Einstellungen deaktivieren", "Désactiver dans les paramètres", "Desativar nas Configurações", "Отключить в настройках", "설정에서 끄기", "Disattiva nelle Impostazioni"]),
     ("Close Tab", ["Cerrar pestaña", "タブを閉じる", "关闭标签页", "टैब बंद करें", "Tab schließen", "Fermer l'onglet", "Fechar guia", "Закрыть вкладку", "탭 닫기", "Chiudi scheda"]),
+    ("Close Other Tabs", ["Cerrar las demás pestañas", "他のタブを閉じる", "关闭其他标签页", "अन्य टैब बंद करें", "Andere Tabs schließen", "Fermer les autres onglets", "Fechar as outras guias", "Закрыть другие вкладки", "다른 탭 닫기", "Chiudi le altre schede"]),
+    ("Close Tabs to the Right", ["Cerrar pestañas a la derecha", "右側のタブを閉じる", "关闭右侧标签页", "दाईं ओर के टैब बंद करें", "Tabs rechts schließen", "Fermer les onglets à droite", "Fechar guias à direita", "Закрыть вкладки справа", "오른쪽 탭 닫기", "Chiudi le schede a destra"]),
     ("Open link in background tab", ["Abrir enlace en una pestaña en segundo plano", "リンクをバックグラウンドタブで開く", "在后台标签页中打开链接", "लिंक को बैकग्राउंड टैब में खोलें", "Link in Hintergrund-Tab öffnen", "Ouvrir le lien dans un onglet en arrière-plan", "Abrir link em uma guia em segundo plano", "Открыть ссылку в фоновой вкладке", "백그라운드 탭에서 링크 열기", "Apri link in una scheda in background"]),
     ("Open link in Private tab", ["Abrir enlace en una pestaña privada", "リンクをプライベートタブで開く", "在无痕标签页中打开链接", "लिंक को निजी टैब में खोलें", "Link in privatem Tab öffnen", "Ouvrir le lien dans un onglet privé", "Abrir link em uma guia privada", "Открыть ссылку в приватной вкладке", "비공개 탭에서 링크 열기", "Apri link in una scheda privata"]),
     ("Search the web for selection", ["Buscar la selección en la web", "選択したテキストをウェブで検索", "在网上搜索所选内容", "चुने गए टेक्स्ट को वेब पर खोजें", "Auswahl im Web suchen", "Rechercher la sélection sur le Web", "Pesquisar a seleção na web", "Искать выделенное в интернете", "선택한 텍스트 웹에서 검색", "Cerca la selezione sul web"]),
@@ -126,8 +128,56 @@ mod tests {
         assert_eq!(menu_label("tr", "Settings", "Ayarlar"), "Ayarlar");
         assert_eq!(menu_label("ja", "Settings", "Ayarlar"), "設定");
         assert_eq!(menu_label("es", "Close Tab", "Sekmeyi Kapat"), "Cerrar pestaña");
+        assert_eq!(menu_label("de", "Close Other Tabs", "Diğer Sekmeleri Kapat"), "Andere Tabs schließen");
+        assert_eq!(menu_label("tr", "Close Tabs to the Right", "Sağdaki Sekmeleri Kapat"), "Sağdaki Sekmeleri Kapat");
         assert_eq!(menu_label("zz", "Settings", "Ayarlar"), "Settings");
         assert_eq!(menu_label("de", "Unknown label", "Bilinmeyen"), "Unknown label");
+    }
+
+    #[test]
+    fn settings_locale_files_include_required_keys_and_share_the_same_set() {
+        const REQUIRED: &[&str] = &[
+            "EasyPrivacy",
+            "Privacy & Malware Filter Lists",
+            "Dims the page around video players on demand; click or press Esc to restore.",
+            "Adds a volume boost pill in the address bar; attaches Web Audio only above 100%.",
+            "Automatically mutes background tabs when switching or playing foreground audio.",
+            "Adds a clean dark article Reader Mode toggle in the address bar.",
+            "Formats raw JSON pages into a dark collapsible tree with Copy JSON.",
+            "Adds a quick address-bar & command-palette action to copy readable page Markdown.",
+            "Turn off for instant transitions with zero animation overhead.",
+            "Fit more tabs on screen with tighter padding.",
+            "Pages are translated on this device first; nothing leaves your computer unless enabled.",
+            "Reopens previous tabs asleep so startup stays instant.",
+            "Stops deceptive popunder windows and unwanted ad redirects.",
+            "Removes video ad overlays and skips ad breaks automatically.",
+            "Blocks known phishing domains, malicious links, and revoked certificates.",
+            "Displays speaker/mute buttons on tabs playing sound.",
+            "Shows a pop-out PiP button when hovering over HTML5 videos.",
+            "Detects login forms to offer autofill from your local encrypted Vault.",
+        ];
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src/locales");
+        let mut baseline: Option<std::collections::BTreeSet<String>> = None;
+        for lang in ["tr", "es", "ja", "zh", "hi", "de", "fr", "pt", "ru", "ko", "it"] {
+            let raw = std::fs::read_to_string(root.join(format!("{lang}.js"))).unwrap_or_else(|e| panic!("{lang}: {e}"));
+            let mut keys = std::collections::BTreeSet::new();
+            for line in raw.lines() {
+                let t = line.trim();
+                if let Some(rest) = t.strip_prefix('"') {
+                    if let Some(end) = rest.find("\":") {
+                        keys.insert(rest[..end].replace("\\\"", "\""));
+                    }
+                }
+            }
+            for key in REQUIRED {
+                assert!(keys.iter().any(|k| k == key), "{lang} missing {key}");
+            }
+            if let Some(base) = &baseline {
+                assert_eq!(&keys, base, "{lang} key set differs from tr");
+            } else {
+                baseline = Some(keys);
+            }
+        }
     }
 
     #[test]

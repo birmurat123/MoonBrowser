@@ -1356,7 +1356,7 @@ pub fn build_force_dark_js(enable: bool) -> String {
 }
 
 /// Lightweight on-demand Reader Mode toggle (zero external libs, zero idle RAM when inactive).
-pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &str) -> String {
+pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &str, theme: &str, spacing: &str) -> String {
     let accent_q = serde_json::to_string(if accent.starts_with('#') { accent } else { "#7c8cff" })
         .unwrap_or_else(|_| "\"#7c8cff\"".to_string());
     let size = font_size.clamp(13, 28);
@@ -1370,6 +1370,16 @@ pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &st
     };
     let width_q = serde_json::to_string(width_key).unwrap();
     let font_q = serde_json::to_string(font_key).unwrap();
+    let theme_key = match theme {
+        "sepia" | "paper" => theme,
+        _ => "night",
+    };
+    let spacing_key = match spacing {
+        "compact" | "relaxed" => spacing,
+        _ => "normal",
+    };
+    let theme_q = serde_json::to_string(theme_key).unwrap();
+    let spacing_q = serde_json::to_string(spacing_key).unwrap();
     format!(
         r#"(function() {{
   var existing = document.getElementById('moon-reader-overlay');
@@ -1387,6 +1397,14 @@ pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &st
   var curSize = {size};
   var curWidth = {width_q};
   var curFont = {font_q};
+  var curTheme = {theme_q};
+  var curSpacing = {spacing_q};
+  var themes = {{
+    night: {{ bg: '#0d0f17', fg: '#e6ebff', muted: '#8c96b8', bar: 'rgba(18,22,36,0.96)', btn: '#1b2238', line: '#2e3859', heading: '#ffffff' }},
+    sepia: {{ bg: '#f3ead7', fg: '#3d3124', muted: '#6d5a45', bar: 'rgba(244,236,216,0.96)', btn: '#e7dcc4', line: '#d2c3a4', heading: '#2a2118' }},
+    paper: {{ bg: '#f7f6f2', fg: '#1d2130', muted: '#5c6478', bar: 'rgba(255,255,255,0.96)', btn: '#eceef3', line: '#d5d9e2', heading: '#12151f' }}
+  }};
+  var spacings = {{ compact: '1.45', normal: '1.78', relaxed: '2.05' }};
   var widths = {{ narrow: '580px', medium: '740px', wide: '940px' }};
   var fonts = {{
     sans: '"Segoe UI", system-ui, -apple-system, sans-serif',
@@ -1406,7 +1424,7 @@ pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &st
   }}
 
   function savePrefs() {{
-    postMsg({{ type: 'moon_reader_prefs', font_size: curSize, width: curWidth, font: curFont }});
+    postMsg({{ type: 'moon_reader_prefs', font_size: curSize, width: curWidth, font: curFont, theme: curTheme, spacing: curSpacing }});
   }}
 
   function pickRoot() {{
@@ -1454,8 +1472,9 @@ pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &st
 
   var overlay = document.createElement('div');
   overlay.id = 'moon-reader-overlay';
-  overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0d0f17;color:#e6ebff;overflow-y:auto;padding:74px 24px 96px;line-height:1.78;box-sizing:border-box;';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;overflow-y:auto;padding:118px 24px 96px;box-sizing:border-box;';
   overlay.style.fontFamily = fonts[curFont] || fonts.serif;
+  overlay.style.lineHeight = spacings[curSpacing] || spacings.normal;
 
   var bar = document.createElement('div');
   bar.id = 'moon-reader-bar';
@@ -1532,6 +1551,47 @@ pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &st
   styleActive(fontBtns, curFont);
   bar.appendChild(mkSep());
 
+  var themeBtns = {{}};
+  [['night','Night'],['sepia','Sepia'],['paper','Paper']].forEach(function(pair) {{
+    var b = mkBtn(pair[1], function() {{
+      curTheme = pair[0];
+      applyTheme();
+      styleActive(themeBtns, curTheme);
+      savePrefs();
+    }});
+    themeBtns[pair[0]] = b;
+    bar.appendChild(b);
+  }});
+  bar.appendChild(mkSep());
+
+  var spaceBtns = {{}};
+  [['compact','Tight'],['normal','Normal'],['relaxed','Loose']].forEach(function(pair) {{
+    var b = mkBtn(pair[1], function() {{
+      curSpacing = pair[0];
+      overlay.style.lineHeight = spacings[curSpacing] || spacings.normal;
+      styleActive(spaceBtns, curSpacing);
+      savePrefs();
+    }});
+    spaceBtns[pair[0]] = b;
+    bar.appendChild(b);
+  }});
+  styleActive(spaceBtns, curSpacing);
+  bar.appendChild(mkSep());
+
+  function applyTheme() {{
+    var t = themes[curTheme] || themes.night;
+    overlay.style.background = t.bg;
+    overlay.style.color = t.fg;
+    bar.style.background = t.bar;
+    bar.style.borderColor = accent;
+    h1.style.color = t.heading;
+    meta.style.color = t.muted;
+    meta.style.borderBottomColor = t.line;
+    sizeBadge.style.color = t.fg;
+    var heads = container.querySelectorAll('h1,h2,h3,h4');
+    for (var hi = 0; hi < heads.length; hi++) heads[hi].style.color = t.heading;
+  }}
+
   function closeReader() {{
     if (window.__moonReaderKeyHandler) {{
       document.removeEventListener('keydown', window.__moonReaderKeyHandler, true);
@@ -1546,6 +1606,20 @@ pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &st
 
   window.__moonReaderKeyHandler = function(e) {{
     if (e.key === 'Escape') {{ e.preventDefault(); e.stopPropagation(); closeReader(); }}
+    if (e.key === '+' || e.key === '=' ) {{
+      e.preventDefault();
+      curSize = Math.min(28, curSize + 1);
+      container.style.fontSize = curSize + 'px';
+      sizeBadge.textContent = curSize + 'px';
+      savePrefs();
+    }}
+    if (e.key === '-' || e.key === '_') {{
+      e.preventDefault();
+      curSize = Math.max(13, curSize - 1);
+      container.style.fontSize = curSize + 'px';
+      sizeBadge.textContent = curSize + 'px';
+      savePrefs();
+    }}
   }};
   document.addEventListener('keydown', window.__moonReaderKeyHandler, true);
 
@@ -1555,7 +1629,9 @@ pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &st
   container.appendChild(h1);
 
   var meta = document.createElement('div');
-  meta.textContent = location.hostname + ' · MoonBrowser Reader Mode';
+  var words = ((root.innerText || '').trim().match(/\S+/g) || []).length;
+  var minutes = Math.max(1, Math.round(words / 220));
+  meta.textContent = location.hostname + ' · ' + minutes + ' min read · MoonBrowser Reader Mode';
   meta.style.cssText = 'font-family:"Segoe UI",system-ui,sans-serif;font-size:12px;color:#8c96b8;margin-bottom:28px;padding-bottom:14px;border-bottom:1px solid #232a42;';
   container.appendChild(meta);
 
@@ -1625,15 +1701,29 @@ pub fn build_reader_mode_js(accent: &str, font_size: u32, width: &str, font: &st
     }});
   }}
 
+  var progress = document.createElement('div');
+  progress.id = 'moon-reader-progress';
+  progress.style.cssText = 'position:fixed;top:0;left:0;height:3px;width:0;background:' + accent + ';z-index:2147483647;';
+  overlay.addEventListener('scroll', function() {{
+    var max = overlay.scrollHeight - overlay.clientHeight;
+    var pct = max > 0 ? Math.min(100, Math.round((overlay.scrollTop / max) * 100)) : 0;
+    progress.style.width = pct + '%';
+  }});
+
+  overlay.appendChild(progress);
   overlay.appendChild(bar);
   overlay.appendChild(container);
+  applyTheme();
   document.documentElement.style.overflow = 'hidden';
   document.body.appendChild(overlay);
+  overlay.style.paddingTop = Math.max(118, Math.round(bar.getBoundingClientRect().height + 28)) + 'px';
 }})();"#,
         accent_q = accent_q,
         size = size,
         width_q = width_q,
-        font_q = font_q
+        font_q = font_q,
+        theme_q = theme_q,
+        spacing_q = spacing_q
     )
 }
 
@@ -2428,9 +2518,15 @@ pub fn build_find_in_page_js(query: &str, forward: bool) -> String {
     format!(
         r#"(function(q, back) {{
           try {{
+            var postFind = function(payload) {{
+              try {{
+                if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) window.chrome.webview.postMessage(payload);
+                else if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.moon) window.webkit.messageHandlers.moon.postMessage(payload);
+              }} catch (_) {{}}
+            }};
             if (!q) {{
               if (window.getSelection) window.getSelection().removeAllRanges();
-              window.chrome.webview.postMessage(JSON.stringify({{ type: 'moon_find_result', query: '', total: 0, found: false }}));
+              postFind(JSON.stringify({{ type: 'moon_find_result', query: '', total: 0, found: false }}));
               return;
             }}
             var found = window.find(q, false, back, true, false, false, false);
@@ -2444,7 +2540,7 @@ pub fn build_find_in_page_js(query: &str, forward: bool) -> String {
                 idx += ql.length;
               }}
             }} catch (_) {{}}
-            window.chrome.webview.postMessage(JSON.stringify({{ type: 'moon_find_result', query: q, total: total, found: Boolean(found) }}));
+            postFind(JSON.stringify({{ type: 'moon_find_result', query: q, total: total, found: Boolean(found) }}));
           }} catch (_) {{}}
         }})({}, {});"#,
         q, backwards
@@ -2990,6 +3086,18 @@ mod cosmetic_security_tests {
     use super::*;
 
     #[test]
+    fn reader_mode_script_includes_theme_spacing_and_progress() {
+        let js = build_reader_mode_js("#7c8cff", 18, "medium", "serif", "sepia", "relaxed");
+        assert!(js.contains("curTheme = \"sepia\""));
+        assert!(js.contains("curSpacing = \"relaxed\""));
+        assert!(js.contains("moon-reader-progress"));
+        assert!(js.contains("min read"));
+        let fallback = build_reader_mode_js("#7c8cff", 18, "medium", "serif", "neon", "wide");
+        assert!(fallback.contains("curTheme = \"night\""));
+        assert!(fallback.contains("curSpacing = \"normal\""));
+    }
+
+    #[test]
     fn cosmetic_selector_rejects_css_injection() {
         assert_eq!(sanitize_cosmetic_selector(".ad-banner > div#promo"), Some(".ad-banner > div#promo".to_string()));
         assert!(sanitize_cosmetic_selector("body{} @import url(https://evil.test/x.css)").is_none());
@@ -3004,5 +3112,14 @@ mod cosmetic_security_tests {
         ]);
         assert!(js.contains(".safe-banner"));
         assert!(!js.contains("@import"));
+    }
+
+    #[test]
+    fn find_in_page_reports_results_on_both_page_bridges() {
+        let js = build_find_in_page_js("moon", true);
+        assert!(js.contains("chrome.webview.postMessage"));
+        assert!(js.contains("webkit.messageHandlers.moon.postMessage"));
+        assert!(js.contains("moon_find_result"));
+        assert!(!js.contains("window.chrome.webview.postMessage(JSON.stringify"));
     }
 }

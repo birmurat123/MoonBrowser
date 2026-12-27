@@ -1160,6 +1160,8 @@ pub fn tab_menu_entries(
     v.push(None);
     v.push(Some((t(l, "Sleep Tab", "Sekmeyi Uyut"), "sleep")));
     v.push(Some((t(l, "Close Tab", "Sekmeyi Kapat"), "close")));
+    v.push(Some((t(l, "Close Other Tabs", "Diğer Sekmeleri Kapat"), "close_others")));
+    v.push(Some((t(l, "Close Tabs to the Right", "Sağdaki Sekmeleri Kapat"), "close_right")));
     v
 }
 

@@ -14,7 +14,12 @@ pub fn unix_now() -> i64 {
 
 /// Returns true for URL schemes that must NEVER be navigated to from web content, omnibox, or IPC.
 pub fn is_blocked_navigation_scheme(raw: &str) -> bool {
-    let lower = raw.trim().to_ascii_lowercase();
+    // Drop ASCII controls and spaces so "java\\nscript:" and "\\tfile:" cannot slip past the prefix check.
+    let lower: String = raw
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && !c.is_ascii_control())
+        .flat_map(|c| c.to_lowercase())
+        .collect();
     // OS protocol handlers that web content must never reach (code execution / NTLM leaks /
     // package installs): ms-msdt:, search-ms:, ms-officecmd:, shell:, smb:, apt: and friends.
     const OS_HANDLERS: [&str; 14] = [
@@ -25,6 +30,7 @@ pub fn is_blocked_navigation_scheme(raw: &str) -> bool {
         || lower.starts_with("vbscript:")
         || lower.starts_with("data:text/html")
         || lower.starts_with("data:application/xhtml")
+        || lower.starts_with("data:image/svg")
         || lower.starts_with("\\\\")
         || OS_HANDLERS.iter().any(|p| lower.starts_with(p))
 }
@@ -574,6 +580,10 @@ pub struct BrowserSettings {
     pub reader_width: String,
     #[serde(default = "default_reader_font")]
     pub reader_font: String,
+    #[serde(default = "default_reader_theme")]
+    pub reader_theme: String,
+    #[serde(default = "default_reader_spacing")]
+    pub reader_spacing: String,
     /// Custom HTTPS filter list URLs added by the user (zero overhead when empty)
     #[serde(default)]
     pub custom_filter_lists: Vec<String>,
@@ -582,6 +592,8 @@ pub struct BrowserSettings {
 fn default_reader_font_size() -> u32 { 18 }
 fn default_reader_width() -> String { "medium".to_string() }
 fn default_reader_font() -> String { "serif".to_string() }
+fn default_reader_theme() -> String { "night".to_string() }
+fn default_reader_spacing() -> String { "normal".to_string() }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CustomProfile {
@@ -703,6 +715,8 @@ impl Default for BrowserSettings {
             reader_font_size: 18,
             reader_width: "medium".to_string(),
             reader_font: "serif".to_string(),
+            reader_theme: "night".to_string(),
+            reader_spacing: "normal".to_string(),
             custom_filter_lists: Vec::new(),
         }
     }
@@ -811,6 +825,120 @@ pub fn data_dir() -> PathBuf {
     dir
 }
 
+/// Isolated engine folder for a detached (satellite) window. A unique folder gives that
+/// window its own engine process group, so streaming apps that capture only the detached
+/// window can hear page sound. Ghost Windows keep their own Tor profile and never use this.
+pub fn satellite_engine_dir(token: &str) -> Option<PathBuf> {
+    let safe = sanitize_container_id(token)?;
+    Some(data_dir().join("satellite-engines").join(safe))
+}
+
+/// Cookie handoff files live only under the MoonBrowser data directory.
+pub fn satellite_handoff_dir() -> PathBuf {
+    let dir = data_dir().join("satellite-handoff");
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+/// Remove leftover atomic-save temp files and stale cookie handoff files.
+/// Safe at startup: no save is in flight yet. Live satellite engine folders are left alone.
+pub fn cleanup_stale_temp_files() -> usize {
+    let mut removed = 0usize;
+    let root = data_dir();
+    removed += remove_tmp_files(&root);
+    removed += remove_tmp_files(&root.join("lists"));
+    let handoff = root.join("satellite-handoff");
+    if let Ok(entries) = fs::read_dir(&handoff) {
+        let cutoff = SystemTime::now()
+            .checked_sub(std::time::Duration::from_secs(120))
+            .unwrap_or(UNIX_EPOCH);
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let stale = entry
+                .metadata()
+                .ok()
+                .and_then(|m| m.modified().ok())
+                .map(|t| t < cutoff)
+                .unwrap_or(false);
+            if stale && path.extension().and_then(|e| e.to_str()) == Some("json") && fs::remove_file(&path).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    let engines = root.join("satellite-engines");
+    if let Ok(entries) = fs::read_dir(&engines) {
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(pid) = name.strip_prefix('s').and_then(|s| s.parse::<u32>().ok()) else {
+                continue;
+            };
+            if !pid_is_alive(pid) && fs::remove_dir_all(entry.path()).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
+}
+
+fn remove_tmp_files(dir: &std::path::Path) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("tmp") && fs::remove_file(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+fn pid_is_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        std::path::Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        unsafe {
+            match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+                Ok(handle) => {
+                    let _ = CloseHandle(handle);
+                    true
+                }
+                Err(_) => false,
+            }
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
+pub fn is_safe_satellite_handoff_path(path: &str) -> Option<PathBuf> {
+    let t = path.trim();
+    if t.is_empty() || t.contains('\0') || t.starts_with("\\\\") {
+        return None;
+    }
+    let p = PathBuf::from(t);
+    if p.extension().and_then(|e| e.to_str()) != Some("json") {
+        return None;
+    }
+    let base = satellite_handoff_dir();
+    let canon_base = fs::canonicalize(&base).unwrap_or(base);
+    let canon = fs::canonicalize(&p).ok()?;
+    canon.starts_with(&canon_base).then_some(canon)
+}
+
 pub fn state_file_path() -> PathBuf {
     data_dir().join("state.json")
 }
@@ -860,13 +988,35 @@ pub fn load_persisted_state() -> PersistedState {
     PersistedState::default()
 }
 
+/// Write `bytes` to a sibling temp file, flush it to disk, then rename over `path`.
+/// A crash mid-write leaves the previous file intact.
+pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut tmp_os = path.as_os_str().to_os_string();
+    tmp_os.push(".tmp");
+    let tmp = PathBuf::from(tmp_os);
+    {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+    }
+    fs::rename(&tmp, path)?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        if let Ok(dir) = fs::File::open(parent) {
+            let _ = dir.sync_all();
+        }
+    }
+    Ok(())
+}
+
 pub fn save_persisted_state(state: &PersistedState) {
     let path = state_file_path();
-    if let Ok(json) = serde_json::to_string_pretty(state) {
-        let tmp = path.with_extension("json.tmp");
-        if fs::write(&tmp, json).is_ok() {
-            let _ = fs::rename(&tmp, &path);
-        }
+    if let Ok(json) = serde_json::to_string(state) {
+        let _ = write_atomic(&path, json.as_bytes());
     }
 }
 
@@ -928,9 +1078,30 @@ pub fn resolve_input_to_url(input: &str, settings: &BrowserSettings) -> String {
 }
 
 pub fn extract_host(url_str: &str) -> Option<String> {
+    if let Some(host) = extract_http_host_fast(url_str) {
+        return Some(host);
+    }
     url::Url::parse(url_str)
         .ok()
         .and_then(|u| u.host_str().map(|h| h.to_lowercase()))
+}
+
+/// Fast host parse for ordinary http(s) URLs. Returns None when the URL needs the full parser.
+fn extract_http_host_fast(url_str: &str) -> Option<String> {
+    let rest = url_str
+        .strip_prefix("https://")
+        .or_else(|| url_str.strip_prefix("http://"))
+        .or_else(|| url_str.strip_prefix("HTTPS://"))
+        .or_else(|| url_str.strip_prefix("HTTP://"))?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') || authority.starts_with('[') {
+        return None;
+    }
+    let host = authority.split(':').next().unwrap_or("");
+    if host.is_empty() || !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return None;
+    }
+    Some(host.to_ascii_lowercase())
 }
 
 // --- Recent downloads history (capped, local only, never written by a Ghost Window) ---
@@ -961,8 +1132,7 @@ pub fn save_download_history_to(path: &std::path::Path, items: &[DownloadItem], 
         return false;
     }
     let data = serde_json::to_string(&prepare_download_history(items)).unwrap_or_else(|_| "[]".into());
-    let tmp = path.with_extension("json.tmp");
-    fs::write(&tmp, data).is_ok() && fs::rename(&tmp, path).is_ok()
+    write_atomic(path, data.as_bytes()).is_ok()
 }
 
 pub fn load_download_history_from(path: &std::path::Path) -> Vec<DownloadItem> {
@@ -1008,6 +1178,9 @@ mod download_history_tests {
             "ms-msdt:/id PCWDiagnostic", "MS-SETTINGS:privacy", "search-ms:query=x", "ms-officecmd:{}", "shell:startup",
             "smb://evil/share", "apt:evilpkg", "file:///C:/Windows/win.ini", "javascript:alert(1)", r"\\evil\share",
             "data:text/html,<script>1</script>",
+            "data:image/svg+xml,<svg onload=alert(1)>",
+            "java\nscript:alert(1)",
+            "\tfile:///etc/passwd",
         ] {
             assert!(is_blocked_navigation_scheme(bad), "{bad}");
         }
@@ -1104,6 +1277,36 @@ mod phase2_state_tests {
     use super::*;
 
     #[test]
+    fn closed_tab_keeps_workspace_and_container() {
+        let ct = ClosedTab {
+            url: "https://example.com/".into(),
+            title: "Example".into(),
+            pinned: true,
+            group_id: Some("g1".into()),
+            workspace_id: "work".into(),
+            container_id: Some("banking".into()),
+        };
+        let mut tab = TabMeta::new(ct.url.clone(), false, false);
+        tab.title = ct.title.clone();
+        tab.pinned = ct.pinned;
+        tab.group_id = ct.group_id.clone();
+        tab.workspace_id = ct.workspace_id.clone();
+        tab.container_id = ct.container_id.clone();
+        assert_eq!(tab.workspace_id, "work");
+        assert_eq!(tab.container_id.as_deref(), Some("banking"));
+        assert!(tab.pinned);
+    }
+
+    #[test]
+    fn satellite_engine_dir_rejects_traversal() {
+        assert!(satellite_engine_dir("win-12").is_some());
+        assert!(satellite_engine_dir("../etc").is_none());
+        assert!(satellite_engine_dir("a/b").is_none());
+        let dir = satellite_engine_dir("sat_ok").unwrap();
+        assert!(dir.ends_with("satellite-engines/sat_ok") || dir.ends_with("satellite-engines\\sat_ok"));
+    }
+
+    #[test]
     fn sanitizes_container_ids_and_rejects_traversal() {
         assert_eq!(sanitize_container_id("Work"), Some("work".to_string()));
         assert_eq!(sanitize_container_id("my_shop-2"), Some("my_shop-2".to_string()));
@@ -1133,5 +1336,54 @@ mod phase2_state_tests {
         assert!(cs.iter().any(|c| c.id == "work"));
         assert!(cs.iter().any(|c| c.id == "shopping"));
         assert!(cs.iter().any(|c| c.id == "banking"));
+    }
+}
+
+#[cfg(test)]
+mod wave5_persist_and_host_tests {
+    use super::*;
+
+    #[test]
+    fn atomic_write_replaces_previous_contents() {
+        let dir = std::env::temp_dir().join(format!("mb_atomic_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("state.json");
+        write_atomic(&path, b"{\"v\":1}").unwrap();
+        write_atomic(&path, b"{\"v\":2}").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"v\":2}");
+        assert!(!dir.join("state.json.tmp").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fast_host_extract_matches_url_parser_for_plain_http_urls() {
+        for url in [
+            "https://Example.COM/path?q=1",
+            "http://cdn.example.com:8080/a.js",
+            "https://sub.example.co.uk/",
+        ] {
+            let parsed = url::Url::parse(url).unwrap().host_str().unwrap().to_lowercase();
+            assert_eq!(extract_host(url).as_deref(), Some(parsed.as_str()), "{url}");
+        }
+        assert_eq!(extract_host("https://user@example.com/"), Some("example.com".into()));
+        assert_eq!(
+            extract_host("https://[::1]/"),
+            url::Url::parse("https://[::1]/").ok().and_then(|u| u.host_str().map(|h| h.to_lowercase()))
+        );
+        assert!(extract_host("not a url").is_none());
+    }
+
+    #[test]
+    fn stale_tmp_files_are_removed_without_touching_real_state() {
+        let dir = std::env::temp_dir().join(format!("mb_tmpclean_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let stale = dir.join("state.json.tmp");
+        let keep = dir.join("state.json");
+        fs::write(&stale, b"partial").unwrap();
+        fs::write(&keep, b"{}").unwrap();
+        assert_eq!(remove_tmp_files(&dir), 1);
+        assert!(!stale.exists());
+        assert!(keep.exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

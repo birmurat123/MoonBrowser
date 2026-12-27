@@ -142,7 +142,7 @@ class WaveFourFeaturesTest {
             updatedAt = 100L
         )
         val port = manager.startHost(
-            port = 0, // falls back to DEFAULT_PORT; pick explicit high port below
+            port = 0, // ephemeral port so the test does not collide with DEFAULT_PORT
             pinProvider = { "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" },
             localPayloadProvider = { hostState },
             onMergedRemote = { hostState = it }

@@ -7,8 +7,6 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.moonbrowser.android.model.SavedTab
 import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 data class SessionAutosaveData(
     @com.google.gson.annotations.SerializedName("savedAtEpochSec")
@@ -83,9 +81,7 @@ class CrashRecoveryStore internal constructor(filesDir: File) {
                 activeTabIndex = activeTabIndex,
                 tabs = tabs
             )
-            val tmp = File(autosaveFile.parentFile, "session_autosave.json.tmp")
-            tmp.writeText(gson.toJson(payload))
-            Files.move(tmp.toPath(), autosaveFile.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            AtomicFiles.writeText(autosaveFile, gson.toJson(payload))
             lastHash = hash
             true
         } catch (_: Exception) {

@@ -16,6 +16,18 @@ pub fn is_safe_locale_segment(loc: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// Absolute user-chosen path with no UNC, NUL, or `..` traversal.
+pub fn is_safe_user_abs_path(path: &str) -> bool {
+    let t = path.trim();
+    if t.is_empty() || t.len() > 4096 || t.contains('\0') || t.starts_with("\\\\") {
+        return false;
+    }
+    if t.contains("..") {
+        return false;
+    }
+    std::path::Path::new(t).is_absolute()
+}
+
 /// User-chosen save/export paths from the native file dialog. Rejects empty, UNC, NUL,
 /// relative traversal, and unexpected extensions so IPC cannot write arbitrary files.
 pub fn is_safe_user_save_path(path: &str, allowed_exts: &[&str]) -> bool {
@@ -446,6 +458,17 @@ mod tests {
         assert!(!is_safe_user_save_path("", &["png"]));
         assert!(is_safe_user_read_path(good, &["png"]));
         assert!(!is_safe_user_read_path("notes.json", &["json"]));
+        #[cfg(windows)]
+        {
+            assert!(is_safe_user_abs_path(r"C:\Users\Public\Documents\ext"));
+            assert!(!is_safe_user_abs_path(r"C:\Users\Public\..\Windows\ext"));
+        }
+        #[cfg(not(windows))]
+        {
+            assert!(is_safe_user_abs_path("/tmp/ext"));
+            assert!(!is_safe_user_abs_path("/tmp/../etc/ext"));
+            assert!(!is_safe_user_abs_path("relative/ext"));
+        }
         #[cfg(windows)]
         assert!(is_safe_user_save_path(r"C:\Users\Public\Documents\backup.moonvault", &["moonvault"]));
         #[cfg(not(windows))]

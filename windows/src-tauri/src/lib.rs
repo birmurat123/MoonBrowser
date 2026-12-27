@@ -4096,6 +4096,9 @@ fn install_extension_from_file(
     if !cfg!(target_os = "windows") || state.is_ghost_window {
         return Err("Extensions are available on Windows, outside the Ghost Window.".into());
     }
+    if !audit_hardening::is_safe_user_abs_path(&path) {
+        return Err("Choose an extension file or folder.".into());
+    }
     let p = PathBuf::from(&path);
     let key = extensions::safe_key("local", &uuid::Uuid::new_v4().to_string());
     let dir = extensions::ext_root().join(&key);
@@ -4105,6 +4108,9 @@ fn install_extension_from_file(
         }
         copy_dir_limited(&p, &dir, 0)?;
     } else {
+        if !audit_hardening::is_safe_user_read_path(&path, &["crx", "zip"]) {
+            return Err("Choose a .crx or .zip extension package.".into());
+        }
         let meta = std::fs::metadata(&p).map_err(|e| e.to_string())?;
         if meta.len() > 100 * 1024 * 1024 {
             return Err("Extension package is too large.".into());
@@ -5105,7 +5111,13 @@ fn ntp_bg_path() -> PathBuf {
 /// Store a custom New Tab background (local image file, copied into MoonBrowser's data folder).
 #[tauri::command]
 fn set_ntp_background(app: AppHandle, state: State<'_, Arc<SharedState>>, path: String) -> Result<BrowserSnapshot, String> {
+    if !audit_hardening::is_safe_user_read_path(&path, &["png", "jpg", "jpeg", "webp", "gif"]) {
+        return Err("Choose a PNG, JPG, WEBP or GIF image.".to_string());
+    }
     let p = PathBuf::from(&path);
+    if !p.is_file() {
+        return Err("Choose a PNG, JPG, WEBP or GIF image.".to_string());
+    }
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let mime = match ext.as_str() {
         "png" => "image/png",

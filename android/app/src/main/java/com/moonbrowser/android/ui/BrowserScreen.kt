@@ -499,12 +499,14 @@ fun BrowserScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        LaunchedEffect(findQuery, findBarOpen) {
+                            if (!findBarOpen) return@LaunchedEffect
+                            kotlinx.coroutines.delay(140)
+                            vm.findInPage(findQuery)
+                        }
                         OutlinedTextField(
                             value = findQuery,
-                            onValueChange = {
-                                findQuery = it
-                                vm.findInPage(it)
-                            },
+                            onValueChange = { findQuery = it },
                             placeholder = { Text("Find in page...", fontSize = 13.sp) },
                             singleLine = true,
                             modifier = Modifier.weight(1f)

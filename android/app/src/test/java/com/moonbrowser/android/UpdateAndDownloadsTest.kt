@@ -174,6 +174,7 @@ class UpdateAndDownloadsTest {
         assertTrue(TabWebViewPool.isBlockedScheme("content://com.example/secret"))
         assertTrue(TabWebViewPool.isBlockedScheme("intent://scan/#Intent;end"))
         assertTrue(TabWebViewPool.isBlockedScheme("data:text/html,<script>alert(1)</script>"))
+        assertTrue(TabWebViewPool.isBlockedScheme("data:image/svg+xml,<svg></svg>"))
         assertFalse(TabWebViewPool.isBlockedScheme("https://example.com/page"))
         assertFalse(TabWebViewPool.isBlockedScheme("http://localhost:8080/"))
     }

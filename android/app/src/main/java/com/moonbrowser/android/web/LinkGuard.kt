@@ -21,8 +21,21 @@ object LinkGuard {
     }
 
     fun isWebUrl(url: String): Boolean {
-        val s = schemeOf(url)
-        return s == "http" || s == "https"
+        val trimmed = url.trim()
+        return trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+    }
+
+    /**
+     * In-page navigations the WebView may handle itself. External app schemes are allowed
+     * only after a user gesture. Everything else is cancelled so a page cannot launch an app.
+     */
+    fun allowsWebViewNavigation(url: String, hasGesture: Boolean): Boolean {
+        val scheme = schemeOf(url)
+        if (scheme == "http" || scheme == "https" || scheme == "about" || scheme == "blob" || scheme == "moon") {
+            return true
+        }
+        return hasGesture && scheme in EXTERNAL_APP_SCHEMES
     }
 
     /** Schemes that legitimately belong to another app (dialer, mail, messages, maps). */

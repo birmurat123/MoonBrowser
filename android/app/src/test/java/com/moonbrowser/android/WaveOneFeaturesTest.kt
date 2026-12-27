@@ -106,6 +106,12 @@ class WaveOneFeaturesTest {
         assertEquals("https://x", LinkGuard.resolveInBrowserUrl("intent://x#Intent;scheme=https;S.browser_fallback_url=javascript%3Aalert(1);end"))
         assertNull(LinkGuard.resolveInBrowserUrl("intent://x#Intent;scheme=zxing;S.browser_fallback_url=javascript%3Aalert(1);end"))
         assertNull(LinkGuard.resolveInBrowserUrl("https://example.com/"))
+        assertFalse(LinkGuard.isWebUrl("http:javascript:alert(1)"))
+        assertTrue(LinkGuard.allowsWebViewNavigation("https://example.com", false))
+        assertTrue(LinkGuard.allowsWebViewNavigation("about:blank", false))
+        assertFalse(LinkGuard.allowsWebViewNavigation("market://details?id=x", true))
+        assertFalse(LinkGuard.allowsWebViewNavigation("tel:123", false))
+        assertTrue(LinkGuard.allowsWebViewNavigation("tel:123", true))
     }
 
     @Test

@@ -14,7 +14,12 @@ pub fn unix_now() -> i64 {
 
 /// Returns true for URL schemes that must NEVER be navigated to from web content, omnibox, or IPC.
 pub fn is_blocked_navigation_scheme(raw: &str) -> bool {
-    let lower = raw.trim().to_ascii_lowercase();
+    // Drop ASCII controls and spaces so "java\\nscript:" and "\\tfile:" cannot slip past the prefix check.
+    let lower: String = raw
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && !c.is_ascii_control())
+        .flat_map(|c| c.to_lowercase())
+        .collect();
     // OS protocol handlers that web content must never reach (code execution / NTLM leaks /
     // package installs): ms-msdt:, search-ms:, ms-officecmd:, shell:, smb:, apt: and friends.
     const OS_HANDLERS: [&str; 14] = [
@@ -25,6 +30,7 @@ pub fn is_blocked_navigation_scheme(raw: &str) -> bool {
         || lower.starts_with("vbscript:")
         || lower.starts_with("data:text/html")
         || lower.starts_with("data:application/xhtml")
+        || lower.starts_with("data:image/svg")
         || lower.starts_with("\\\\")
         || OS_HANDLERS.iter().any(|p| lower.starts_with(p))
 }
@@ -892,7 +898,7 @@ pub fn load_persisted_state() -> PersistedState {
 
 pub fn save_persisted_state(state: &PersistedState) {
     let path = state_file_path();
-    if let Ok(json) = serde_json::to_string_pretty(state) {
+    if let Ok(json) = serde_json::to_string(state) {
         let tmp = path.with_extension("json.tmp");
         if fs::write(&tmp, json).is_ok() {
             let _ = fs::rename(&tmp, &path);
@@ -1038,6 +1044,9 @@ mod download_history_tests {
             "ms-msdt:/id PCWDiagnostic", "MS-SETTINGS:privacy", "search-ms:query=x", "ms-officecmd:{}", "shell:startup",
             "smb://evil/share", "apt:evilpkg", "file:///C:/Windows/win.ini", "javascript:alert(1)", r"\\evil\share",
             "data:text/html,<script>1</script>",
+            "data:image/svg+xml,<svg onload=alert(1)>",
+            "java\nscript:alert(1)",
+            "\tfile:///etc/passwd",
         ] {
             assert!(is_blocked_navigation_scheme(bad), "{bad}");
         }

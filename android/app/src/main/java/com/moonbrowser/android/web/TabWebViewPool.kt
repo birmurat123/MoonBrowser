@@ -182,7 +182,7 @@ class TabWebViewPool(
                 l.startsWith("android-app:") ||
                 l.startsWith("data:text/html") ||
                 l.startsWith("data:application/xhtml") ||
-                l.startsWith("data:image/svg+xml")
+                l.startsWith("data:image/svg")
         }
 
         fun sanitizeDownloadFilename(raw: String): String {
@@ -599,6 +599,9 @@ class TabWebViewPool(
                     return true
                 }
                 if (isBlockedScheme(targetUrl)) {
+                    return true
+                }
+                if (!LinkGuard.allowsWebViewNavigation(targetUrl, request?.hasGesture() == true)) {
                     return true
                 }
                 val openerUrl = popupOpenerUrls.remove(tabId)

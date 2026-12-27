@@ -903,7 +903,7 @@ pub(crate) fn pid_is_alive(pid: u32) -> bool {
     }
     #[cfg(unix)]
     {
-        std::path::Path::new(&format!("/proc/{pid}")).exists()
+        unix_pid_is_alive(pid)
     }
     #[cfg(windows)]
     {
@@ -924,6 +924,22 @@ pub(crate) fn pid_is_alive(pid: u32) -> bool {
         let _ = pid;
         true
     }
+}
+
+#[cfg(unix)]
+fn unix_pid_is_alive(pid: u32) -> bool {
+    if pid > i32::MAX as u32 {
+        return false;
+    }
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    let rc = unsafe { kill(pid as i32, 0) };
+    if rc == 0 {
+        return true;
+    }
+    // EPERM means the process exists but this user cannot signal it.
+    std::io::Error::last_os_error().raw_os_error() == Some(1)
 }
 
 pub fn is_safe_satellite_handoff_path(path: &str) -> Option<PathBuf> {
@@ -1387,5 +1403,11 @@ mod wave5_persist_and_host_tests {
         assert!(!stale.exists());
         assert!(keep.exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn current_process_is_reported_alive() {
+        assert!(pid_is_alive(std::process::id()));
+        assert!(!pid_is_alive(0));
     }
 }

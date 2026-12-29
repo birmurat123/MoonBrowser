@@ -3,6 +3,7 @@ pub mod audio_output;
 pub mod audit_hardening;
 pub mod crash_safety;
 pub mod default_browser;
+pub mod engine_lock;
 pub mod extensions;
 pub mod favicons;
 pub mod hubs;
@@ -6996,6 +6997,13 @@ pub fn run() {
                 };
                 if let Some(folder) = folder {
                     audio_output::allow_device_choice(&folder);
+                    // A quick restart can find the previous instance's engine still shutting
+                    // down in this folder. Joining it would leave this window's engine without a
+                    // living parent, so Task Manager could not group it under MoonBrowser.
+                    // Ghost Windows always start in a new, empty folder and are not touched.
+                    if single_instance_enabled || shared.is_satellite {
+                        let _ = engine_lock::wait_for_engine_folder(&folder);
+                    }
                 }
             }
             if let Some((px, py)) = satellite_position() {
@@ -7549,6 +7557,9 @@ pub fn run() {
         let _ = tor_mgr::remove_ghost_session_dir(&dir);
     }
 }
+
+#[cfg(test)]
+mod app_identity_tests;
 
 #[cfg(all(test, target_os = "windows"))]
 mod engine_flag_tests {

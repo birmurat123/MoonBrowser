@@ -121,6 +121,18 @@ jobs:
           npx tauri build --config '{"bundle":{"resources":[]}}' -- --locked
           ls -lh src-tauri/target/release/bundle/nsis/*-setup.exe
 
+      # Task Manager titles the app's process group with these names.
+      - name: Check the app name in moonbrowser.exe
+        working-directory: windows/src-tauri/target/release
+        shell: pwsh
+        run: |
+          $info = (Get-Item moonbrowser.exe).VersionInfo
+          "FileDescription: $($info.FileDescription)"
+          "ProductName: $($info.ProductName)"
+          if ($info.FileDescription -ne 'MoonBrowser' -or $info.ProductName -ne 'MoonBrowser') {
+            throw 'moonbrowser.exe must describe itself as MoonBrowser'
+          }
+
   android:
     name: Android tests and build
     runs-on: ubuntu-24.04

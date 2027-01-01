@@ -23,6 +23,8 @@
 
 [Release Notes & SHA-256 Checksums](https://github.com/birmurat123/MoonBrowser/releases/latest) · [Windows Guide](docs/installing-windows.md) · [Linux Guide](docs/installing-linux.md) · [Android Guide](docs/installing-android.md) · [Changelog](CHANGELOG.md)
 
+
+Website: [birdev.men](https://birdev.men/projects/moonbrowser)
 </div>
 
 ---
